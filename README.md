@@ -1,13 +1,15 @@
-# Elpes Clinic — discovery
+# Elpes Clinic — project planning
 
-Initial project analysis and delivery proposal, prepared 23 September 2026.
+Updated after the first client meeting, 23 September 2026.
 
-- [Internal HTML index](docs/internal/index.html)
-- [Client meeting guide (Portuguese)](docs/internal/meeting-brief.html)
-- [Engineering kickoff plan (English)](docs/internal/engineering-plan.html)
+- [Current internal HTML hub](docs/internal/index.html)
+- [Updated delivery plan](docs/internal/engineering-plan.html)
+- [Next team meeting agenda — Portuguese](docs/internal/team-meeting-agenda.html)
+- [Meeting decisions and evidence](docs/internal/client-meeting-01.html)
+- [Delivery backlog](docs/internal/backlog.html)
+- [Structured backlog for Linear](internal/records/linear-backlog.json)
+- [Scope v0.2](specs/overview.md)
 
-Open the HTML files in a browser; they are self-contained and support printing.
+A new Linear team is requested; the user will publish the [copy-ready tasks](docs/internal/linear-tasks.md) manually. No live team, project or issues were created. The files distinguish confirmed scope from proposed implementation and open decisions. No patient screenshots or contact details are copied into the repository.
 
-Status: proposal only. Client answers, supplier integration tests, exact UI design, runtime, host and delivery estimate remain pending. No live Linear, external PR, CI or deployment automation has been configured.
-
-GitButler manages the local repository. The current discovery work is on `codex/discovery-and-kickoff`; its target is local until a remote forge is configured. The requested `RTK.md` was not present in the checked workspace locations and should be supplied during onboarding.
+GitButler manages local branches. Hosting, live CI and application implementation are not configured. RTK.md was not found in the checked workspace locations; obtain it during onboarding.
