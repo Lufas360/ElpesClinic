@@ -1,0 +1,562 @@
+{
+  "team_name": "Elpes Clinic",
+  "team_key_preference": "ELP",
+  "team_requirement": "Create a NEW team; never use an existing team without user direction.",
+  "project_name": "Elpes Clinic — Dashboard & Landing Page MVP",
+  "source_meeting": "2026-09-23",
+  "publication_status": "Draft only — user will create a NEW team and publish tasks manually. No live team/project/issues created.",
+  "tasks": [
+    {
+      "key": "DEC-01",
+      "workstream": "Decisions",
+      "title": "Agree Google Calendar and Newsoft booking reconciliation",
+      "owner_role": "Product + tech lead",
+      "dependencies": [],
+      "acceptance": "Document where every booking/edit/cancellation is entered, responsible staff, conflict rules and handling of stale data. Google is the new dashboard calendar; no Newsoft synchronization is assumed.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "OPS-01",
+      "workstream": "Hosting",
+      "title": "Obtain website provider contact and assess hosting capability",
+      "owner_role": "Delivery + platform",
+      "dependencies": [],
+      "acceptance": "Obtain provider identity/contact from Luis; record CMS, DNS control, runtime/database/worker support, HTTPS webhooks, staging, backups, logs, location, costs and support ownership. Produce compatible/not compatible/unknown assessment; no hosting commitment.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "ACC-01",
+      "workstream": "Access",
+      "title": "Inventory and authorize clinic-owned Meta and Google accounts",
+      "owner_role": "Integrations",
+      "dependencies": [],
+      "acceptance": "Record asset owners and access status for Google calendars, Meta business/Page/Instagram and WhatsApp number/provider. Keep tokens outside issues. Identify approval, coexistence and history limitations.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "DES-01",
+      "workstream": "Design",
+      "title": "Approve dashboard UI contract and mobile reference flows",
+      "owner_role": "Design lead",
+      "dependencies": [
+        "DEC-01"
+      ],
+      "acceptance": "Version exact tokens, shapes, components and all error/loading/empty states; review board, inbox, contact and calendar on desktop/mobile with synthetic data.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "DEL-01",
+      "workstream": "Delivery",
+      "title": "Establish specification and stacked-PR contribution rules",
+      "owner_role": "Tech lead",
+      "dependencies": [],
+      "acceptance": "Add AGENTS/RTK guidance, spec and PR templates, ownership and one-feature-per-PR rules. Link real Linear IDs; define review/merged/validated/released separately.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "CI-01",
+      "workstream": "Delivery",
+      "title": "Implement baseline automated PR checks",
+      "owner_role": "Platform",
+      "dependencies": [
+        "DEL-01"
+      ],
+      "acceptance": "Checks validate specs/issue links and relevant code/tests; run against stack parents; publish stable gate results; no privileged execution of untrusted code.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "SEC-01",
+      "workstream": "Foundation",
+      "title": "Implement staff sign-in and role permissions",
+      "owner_role": "Backend",
+      "dependencies": [
+        "DEL-01"
+      ],
+      "acceptance": "Individual accounts and agreed staff/admin permissions enforced server-side; access-denied and revoked-session tests pass.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "CRM-01",
+      "workstream": "CRM",
+      "title": "Create contact records and channel identities",
+      "owner_role": "Product engineer",
+      "dependencies": [
+        "SEC-01",
+        "DES-01"
+      ],
+      "acceptance": "Store minimum contact details, source, interest and channel identities; distinguish person from opportunity; shared phone/name alone cannot cause an automatic merge.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "CRM-02",
+      "workstream": "CRM",
+      "title": "Implement the client journey board",
+      "owner_role": "Product engineer",
+      "dependencies": [
+        "CRM-01"
+      ],
+      "acceptance": "Approved stages render as cards with manual movement and history; keyboard/mobile alternative to dragging; exact stages confirmed from client workflow.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "CRM-03",
+      "workstream": "CRM",
+      "title": "Add follow-up tasks and pending-response ownership",
+      "owner_role": "Product engineer",
+      "dependencies": [
+        "CRM-02"
+      ],
+      "acceptance": "Staff can assign next action/date and distinguish clinic response due from waiting for patient; overdue tasks are visible.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "CAL-01",
+      "workstream": "Calendar",
+      "title": "Connect the clinic Google Calendar account",
+      "owner_role": "Integration engineer",
+      "dependencies": [
+        "ACC-01",
+        "DEC-01"
+      ],
+      "acceptance": "Authorize chosen calendars using minimum access; reconnect/revocation states visible; chosen account and calendar ownership documented.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "CAL-02",
+      "workstream": "Calendar",
+      "title": "Synchronize Google events into the dashboard calendar",
+      "owner_role": "Integration engineer",
+      "dependencies": [
+        "CAL-01",
+        "SEC-01"
+      ],
+      "acceptance": "Initial/incremental reconciliation handles changed/deleted events, duplicate notifications and recovery; day/week/month views usable on mobile; timezone Europe/Lisbon.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "CAL-03",
+      "workstream": "Calendar",
+      "title": "Create a linked appointment from a contact",
+      "owner_role": "Product engineer",
+      "dependencies": [
+        "CAL-02",
+        "CRM-01"
+      ],
+      "acceptance": "Staff books against agreed availability rules; Google event and CRM appointment linked with stable IDs; ambiguous writes recover without duplicate booking.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "CAL-04",
+      "workstream": "Calendar",
+      "title": "Reschedule a linked appointment",
+      "owner_role": "Product engineer",
+      "dependencies": [
+        "CAL-03"
+      ],
+      "acceptance": "Changes update the linked Google event with explicit conflict handling and audit history; errors are visible; booking update emits a versioned event.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "CAL-05",
+      "workstream": "Calendar",
+      "title": "Cancel a linked appointment",
+      "owner_role": "Product engineer",
+      "dependencies": [
+        "CAL-03"
+      ],
+      "acceptance": "Cancellation follows agreed Google behavior, preserves audit trail and emits invalidation; retries are safe and failures visible.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "CAL-06",
+      "workstream": "Calendar",
+      "title": "Record attendance and update the journey stage",
+      "owner_role": "Product engineer",
+      "dependencies": [
+        "CAL-03",
+        "CRM-02"
+      ],
+      "acceptance": "Staff records attended/no-show; approved mapping updates the correct opportunity with history. Calendar RSVP is not treated as clinical attendance.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "MSG-01",
+      "workstream": "Messaging",
+      "title": "Prove WhatsApp Business send, receive and delivery events",
+      "owner_role": "Integration engineer",
+      "dependencies": [
+        "ACC-01"
+      ],
+      "acceptance": "On an authorized test number, validate official onboarding route, approved message, reply and delivery/failure events; document phone-app coexistence and migration limitations.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "MSG-02",
+      "workstream": "Messaging",
+      "title": "Build the shared conversation inbox",
+      "owner_role": "Product engineer",
+      "dependencies": [
+        "CRM-01",
+        "DES-01"
+      ],
+      "acceptance": "Conversation list/detail, channel label, unread/pending state, contact linking and assignment work with contract fixtures; no patient data in fixtures.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "MSG-03",
+      "workstream": "Messaging",
+      "title": "Connect WhatsApp conversations to the shared inbox",
+      "owner_role": "Integration engineer",
+      "dependencies": [
+        "MSG-01",
+        "MSG-02"
+      ],
+      "acceptance": "Inbound/reply flow and delivery failures visible in inbox; respect template/window/opt-out rules; duplicate events do not duplicate messages.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "MSG-04",
+      "workstream": "Messaging",
+      "title": "Connect Instagram conversations to the shared inbox",
+      "owner_role": "Integration engineer",
+      "dependencies": [
+        "ACC-01",
+        "MSG-02"
+      ],
+      "acceptance": "Prove permissions and supported inbound/reply flow with actual authorized test accounts; show unsupported/expired reply state and history limitations.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "MSG-05",
+      "workstream": "Messaging",
+      "title": "Connect Facebook Messenger to the shared inbox",
+      "owner_role": "Integration engineer",
+      "dependencies": [
+        "ACC-01",
+        "MSG-02"
+      ],
+      "acceptance": "Page messages arrive and replies are sent through authorized route; failures and duplicates handled. Comments/post publishing excluded unless separately agreed.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "MSG-06",
+      "workstream": "Messaging",
+      "title": "Send appointment booking confirmations",
+      "owner_role": "Integration engineer",
+      "dependencies": [
+        "MSG-03",
+        "CAL-03"
+      ],
+      "acceptance": "Approved confirmation uses current booking details; retry/ambiguous-delivery safeguards prevent blind duplicate sends; reply visible in inbox.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "MSG-07",
+      "workstream": "Messaging",
+      "title": "Handle patient confirmation and change requests",
+      "owner_role": "Product engineer",
+      "dependencies": [
+        "MSG-06",
+        "CAL-04"
+      ],
+      "acceptance": "Explicit confirmation recorded; change request becomes assigned task linked to appointment; free text does not silently alter bookings.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "DEC-02",
+      "workstream": "Decisions",
+      "title": "Confirm reminder timing and late-booking rules",
+      "owner_role": "Product",
+      "dependencies": [],
+      "acceptance": "Original request specified 48h and 24h, meeting summary reconfirms booking confirmations only. Confirm reminder scope, quiet hours, late bookings, consent and fallback before enabling reminder tasks.",
+      "priority": "Medium",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "MSG-08",
+      "workstream": "Messaging",
+      "title": "Implement stale-safe 48-hour reminders",
+      "owner_role": "Integration engineer",
+      "dependencies": [
+        "MSG-06",
+        "CAL-04",
+        "CAL-05",
+        "DEC-02"
+      ],
+      "acceptance": "Once reminder scope approved, version/status checked immediately before send; cancellation/reschedule/race tests pass; failed dispatch visible.",
+      "priority": "Medium",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "MSG-09",
+      "workstream": "Messaging",
+      "title": "Add the 24-hour reminder policy",
+      "owner_role": "Integration engineer",
+      "dependencies": [
+        "MSG-08"
+      ],
+      "acceptance": "Approved second reminder obeys late-booking/quiet-hour/opt-out policy and current appointment version; tests cover both schedules.",
+      "priority": "Medium",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "WEB-01",
+      "workstream": "Landing page",
+      "title": "Approve landing page content, imagery and CTA",
+      "owner_role": "Design + product",
+      "dependencies": [],
+      "acceptance": "Collect clinic/procedure photos and usage permission, brand assets, copy, privacy text; decide CTA to WhatsApp/site/request booking and required versus optional fields.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "WEB-02",
+      "workstream": "Landing page",
+      "title": "Build the responsive campaign landing page",
+      "owner_role": "Frontend",
+      "dependencies": [
+        "WEB-01",
+        "DES-01"
+      ],
+      "acceptance": "Approved page and CTA work on mobile/desktop; name/phone/email form has accessible validation; no unapproved patient imagery or clinical claims.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "WEB-03",
+      "workstream": "Lead intake",
+      "title": "Connect landing-page submissions to CRM opportunities",
+      "owner_role": "Backend",
+      "dependencies": [
+        "WEB-02",
+        "CRM-02"
+      ],
+      "acceptance": "Server validation, abuse controls, consent record and available campaign attribution; repeated submission safely handled; success/error feedback and recoverable failures.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "WEB-04",
+      "workstream": "Lead intake",
+      "title": "Connect existing website enquiry forms to CRM",
+      "owner_role": "Integration engineer",
+      "dependencies": [
+        "OPS-01",
+        "CRM-02"
+      ],
+      "acceptance": "Agree form/provider contract; a test enquiry creates or links contact/opportunity once, preserves source and records failures. Existing site remains operational.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "DEC-03",
+      "workstream": "Decisions",
+      "title": "Confirm native Meta lead-form intake scope",
+      "owner_role": "Product + integrations",
+      "dependencies": [
+        "ACC-01"
+      ],
+      "acceptance": "Distinguish messaging ads, landing-page traffic and native Meta forms; record which capture routes are used and whether native lead-form connector is required.",
+      "priority": "Medium",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "REP-01",
+      "workstream": "Dashboard",
+      "title": "Implement agreed activity and conversion summary",
+      "owner_role": "Product engineer",
+      "dependencies": [
+        "CRM-02",
+        "CAL-06",
+        "MSG-02"
+      ],
+      "acceptance": "Approve minimal metrics first; dashboard reports pending work/upcoming appointments and agreed cohort counts without treating unknown outcomes as attendance.",
+      "priority": "Medium",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "DEL-02",
+      "workstream": "Delivery",
+      "title": "Generate internal HTML delivery records",
+      "owner_role": "Platform",
+      "dependencies": [
+        "CI-01"
+      ],
+      "acceptance": "Render issue/PR/check/dependency/performance data with source links and freshness; preserve reviewed meeting/decision records; no patient content or update loops.",
+      "priority": "Medium",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "QA-01",
+      "workstream": "Quality",
+      "title": "Add end-to-end journey and integration failure checks",
+      "owner_role": "QA",
+      "dependencies": [
+        "WEB-03",
+        "MSG-03",
+        "MSG-04",
+        "MSG-05",
+        "CAL-06",
+        "MSG-07"
+      ],
+      "acceptance": "Synthetic enquiry flows through board, conversation, appointment and outcome; replay/revocation/conflict/mobile/access checks pass; each feature also includes its own tests.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "QA-02",
+      "workstream": "Quality",
+      "title": "Establish performance baselines and PR reporting",
+      "owner_role": "QA + platform",
+      "dependencies": [
+        "CI-01",
+        "CRM-02",
+        "CAL-02",
+        "MSG-02"
+      ],
+      "acceptance": "Agree representative load, collect reproducible UI/API/job baselines and per-PR comparisons; publish regressions in internal HTML; budgets calibrated before enforcement.",
+      "priority": "Medium",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "OPS-02",
+      "workstream": "Hosting",
+      "title": "Configure staging deployment on the approved host",
+      "owner_role": "Platform",
+      "dependencies": [
+        "OPS-01",
+        "CI-01",
+        "SEC-01"
+      ],
+      "acceptance": "Host suitability approved; isolated staging, secret management, HTTPS callbacks, jobs, logs and deployment rollback demonstrated. Existing website hosting is not automatically sufficient.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "MIG-01",
+      "workstream": "Migration",
+      "title": "Decide GT export scope and cutover requirements",
+      "owner_role": "Product + QA",
+      "dependencies": [],
+      "acceptance": "Confirm access-end date, sample export, active-contact/future-booking needs and historical conversation feasibility; record retain/import/exclude decisions.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    },
+    {
+      "key": "REL-01",
+      "workstream": "Release",
+      "title": "Complete pilot acceptance and operational handover",
+      "owner_role": "Delivery + QA",
+      "dependencies": [
+        "QA-01",
+        "QA-02",
+        "OPS-02",
+        "MIG-01",
+        "DEC-01",
+        "REP-01"
+      ],
+      "acceptance": "Client validates mobile/calendar/inbox/lead flow; approved migration work complete; restore and rollback demonstrated; Newsoft reconciliation owner named; prevent duplicate old/new reminders; support/cost owners documented.",
+      "priority": "High",
+      "status": "Planned",
+      "linear_id": null,
+      "linear_url": null
+    }
+  ]
+}
