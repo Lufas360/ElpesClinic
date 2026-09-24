@@ -26,6 +26,8 @@ Open `http://127.0.0.1:4173/#jornada` for the opportunity board or `/#agenda` fo
 
 ## Delivery tracking
 
+- [Week 1 — owners and tasks](docs/internal/week-one.md)
+
 The [Elpes Clinic Linear project](https://linear.app/sumcap/project/elpes-clinic-dashboard-and-landing-page-mvp-76597c62bd89) is in **TeenTitans**. The 38 handoff tasks were imported as **TEE-1 through TEE-38**, with 65 dependency links. The original handoff files retain their historical local references.
 
 GitButler manages focused branches and dependent stacks. Hosting, live integrations and production application implementation are not configured. `RTK.md` was not found in the checked workspace locations; obtain it during onboarding.
