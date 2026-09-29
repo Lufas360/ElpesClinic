@@ -1,0 +1,21 @@
+# Code owners give the first human review (G4b) before maintainer review. See docs/engineering/workflow.md.
+# GitHub Free doesn't request or enforce code owners on private repos; scripts/ci/codeowners.mjs does.
+# The last matching line wins. Use GitHub usernames.
+
+# Process: workflow, agent instructions, CI and review rules.
+/.github/            @Lufas360
+/.agents/            @Lufas360
+/.claude/            @Lufas360
+/scripts/            @Lufas360
+/docs/engineering/   @Lufas360
+/AGENTS.md           @Lufas360
+/CLAUDE.md           @Lufas360
+
+# Areas: uncomment and set the owners once the directories exist (TEE-40, TEE-43, TEE-42).
+# /web/              @<frontend-owner>
+# /server/           @<backend-owner>
+# /db/               @<database-owner>
+# /docs/privacy/     @<privacy-owner>
+# /design.md          @<design-owner>
+# /docs/design/       @<design-owner>
+# /frontend-preview/  @<design-owner>
