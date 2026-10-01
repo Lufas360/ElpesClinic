@@ -5,3 +5,6 @@ node_modules/
 !.env.example
 playwright-report/
 test-results/
+.gates/
+.claude/settings.local.json
+.claude/*.lock
