@@ -9,6 +9,10 @@ app = FastAPI(
     version="1.0.0"
 )
 
+# ==========================================
+# Models
+# ==========================================
+
 class LeadCreate(BaseModel):
     nome: str
     telefone: str
@@ -22,6 +26,10 @@ class MarcaçãoResponse(BaseModel):
     data_inicio: datetime
     data_fim: datetime
     estado: str
+
+# ==========================================
+# Endpoints
+# ==========================================
 
 @app.get("/")
 def read_root():
@@ -38,8 +46,6 @@ def criar_lead(lead: LeadCreate):
         "dados_recebidos": lead
     }
 
-
-# RF-08: Consultar o Google Calendar
 @app.get("/api/calendar", response_model=List[MarcaçãoResponse])
 def listar_marcacoes():
     # TODO (TEE-43): Fazer a chamada real à API do Google Calendar
