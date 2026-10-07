@@ -1,0 +1,227 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Elpes Clinic Messaging API",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "getHealth",
+        "responses": {
+          "200": {
+            "description": "Safe service health",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/HealthResponse"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "operationId": "getOpenApi",
+        "responses": {
+          "200": {
+            "description": "This OpenAPI document",
+            "content": {"application/json": {"schema": {"type": "object"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/provider/status": {
+      "get": {
+        "operationId": "getProviderStatus",
+        "responses": {
+          "200": {
+            "description": "Normalized connection states and capabilities",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ConnectionStatusResponse"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/conversations/{conversationId}/messages": {
+      "post": {
+        "operationId": "sendConversationMessage",
+        "parameters": [
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$"}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/SendMessageRequest"},
+              "example": {
+                "text": "Fictional appointment question",
+                "idempotencyKey": "request-fictional"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted by the application",
+            "content": {
+              "application/json": {
+                "schema": {"type": ["object", "null"]}
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ApiError"},
+                "examples": {
+                  "invalidContentType": {"value": {"code": "INVALID_CONTENT_TYPE"}},
+                  "unknownField": {"value": {"code": "UNKNOWN_FIELD"}},
+                  "invalidBody": {"value": {"code": "INVALID_BODY"}},
+                  "invalidId": {"value": {"code": "INVALID_ID"}}
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ApiError"},
+                "examples": {
+                  "conflict": {"value": {"code": "IDEMPOTENCY_CONFLICT"}}
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body too large",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ApiError"},
+                "example": {"code": "BODY_TOO_LARGE"}
+              }
+            }
+          },
+          "422": {
+            "description": "Unsupported capability",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ApiError"},
+                "examples": {
+                  "unsupported": {"value": {"code": "UNSUPPORTED_CAPABILITY"}}
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider disconnected",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ApiError"},
+                "examples": {
+                  "disconnected": {"value": {"code": "PROVIDER_DISCONNECTED"}}
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Ambiguous provider timeout",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ApiError"},
+                "examples": {
+                  "ambiguousTimeout": {
+                    "value": {
+                      "code": "PROVIDER_TIMEOUT",
+                      "outcomeState": "UNKNOWN"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "HealthResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["state", "code"],
+        "properties": {
+          "state": {"type": "string", "enum": ["HEALTHY", "DEGRADED"]},
+          "code": {
+            "type": "string",
+            "enum": ["OK", "DEGRADED", "PROVIDER_CONFIGURATION_MISSING"]
+          }
+        }
+      },
+      "ConnectionStatusResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["connections"],
+        "properties": {
+          "connections": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/ConnectionStatus"}
+          }
+        }
+      },
+      "ConnectionStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["connectionId", "channel", "state", "capabilities"],
+        "properties": {
+          "connectionId": {"type": "string"},
+          "channel": {"type": "string", "enum": ["WHATSAPP", "INSTAGRAM", "MESSENGER"]},
+          "state": {
+            "type": "string",
+            "enum": [
+              "NOT_CONFIGURED",
+              "CONNECTING",
+              "CONNECTED",
+              "DEGRADED",
+              "REAUTHORIZATION_REQUIRED",
+              "DISCONNECTED"
+            ]
+          },
+          "capabilities": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"type": "string"}
+          }
+        }
+      },
+      "SendMessageRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["text", "idempotencyKey"],
+        "properties": {
+          "text": {"type": "string", "minLength": 1, "pattern": ".*\\S.*"},
+          "idempotencyKey": {"type": "string", "minLength": 1, "pattern": ".*\\S.*"}
+        }
+      },
+      "ApiError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code"],
+        "properties": {
+          "code": {"type": "string"},
+          "outcomeState": {"type": ["string", "null"], "enum": ["UNKNOWN", null]}
+        }
+      }
+    }
+  }
+}
