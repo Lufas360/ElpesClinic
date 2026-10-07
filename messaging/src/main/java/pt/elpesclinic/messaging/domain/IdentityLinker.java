@@ -25,7 +25,7 @@ public final class IdentityLinker {
         return identity.transition(null, LinkState.NEEDS_REVIEW, now);
     }
 
-    public static ChannelIdentity link(
+    static ChannelIdentity link(
             ChannelIdentity identity,
             String contactId,
             long expectedVersion,
@@ -40,7 +40,7 @@ public final class IdentityLinker {
         return identity.transition(targetContactId, LinkState.LINKED, now);
     }
 
-    public static ChannelIdentity unlink(
+    static ChannelIdentity unlink(
             ChannelIdentity identity, long expectedVersion, Instant now) {
         requireCurrent(identity, expectedVersion);
         if (identity.linkState() == LinkState.UNLINKED) {
