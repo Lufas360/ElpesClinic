@@ -139,6 +139,69 @@ class ContactIdentityModelTest {
         assertNull(identity.contactId());
     }
 
+    @Test
+    void candidateReviewNeverLinksAutomatically() {
+        var identity = identity("identity-1", "meta", "whatsapp", "connection-1");
+        var later = NOW.plusSeconds(60);
+
+        var noCandidate = IdentityLinker.reviewCandidates(identity, List.of(), 0, later);
+        var oneCandidate =
+                IdentityLinker.reviewCandidates(identity, List.of("contact-1"), 0, later);
+        var multipleCandidates = IdentityLinker.reviewCandidates(
+                identity, List.of("contact-1", "contact-2"), 0, later);
+
+        assertEquals(LinkState.UNLINKED, noCandidate.linkState());
+        assertEquals(0, noCandidate.version());
+        assertEquals(LinkState.NEEDS_REVIEW, oneCandidate.linkState());
+        assertNull(oneCandidate.contactId());
+        assertEquals(LinkState.NEEDS_REVIEW, multipleCandidates.linkState());
+        assertNull(multipleCandidates.contactId());
+    }
+
+    @Test
+    void linksAndUnlinksWithoutChangingIdentityReferences() {
+        var identity = identity("identity-1", "meta", "whatsapp", "connection-1");
+        var linked = IdentityLinker.link(identity, "contact-1", 0, NOW.plusSeconds(60));
+        var unlinked = IdentityLinker.unlink(linked, 1, NOW.plusSeconds(120));
+
+        assertEquals(LinkState.LINKED, linked.linkState());
+        assertEquals("contact-1", linked.contactId());
+        assertEquals(identity.id(), linked.id());
+        assertEquals(identity.namespaceKey(), linked.namespaceKey());
+        assertEquals(identity.createdAt(), linked.createdAt());
+        assertEquals(1, linked.version());
+
+        assertEquals(LinkState.UNLINKED, unlinked.linkState());
+        assertNull(unlinked.contactId());
+        assertEquals(identity.id(), unlinked.id());
+        assertEquals(identity.namespaceKey(), unlinked.namespaceKey());
+        assertEquals(2, unlinked.version());
+    }
+
+    @Test
+    void relinksExplicitlyToAnotherContact() {
+        var identity = identity("identity-1", "meta", "whatsapp", "connection-1");
+        var linked = IdentityLinker.link(identity, "contact-1", 0, NOW.plusSeconds(60));
+        var relinked = IdentityLinker.link(linked, "contact-2", 1, NOW.plusSeconds(120));
+
+        assertEquals(LinkState.LINKED, relinked.linkState());
+        assertEquals("contact-2", relinked.contactId());
+        assertEquals(identity.id(), relinked.id());
+        assertEquals(2, relinked.version());
+    }
+
+    @Test
+    void rejectsAStaleConcurrentLink() {
+        var identity = identity("identity-1", "meta", "whatsapp", "connection-1");
+        var accepted = IdentityLinker.link(identity, "contact-1", 0, NOW.plusSeconds(60));
+
+        assertThrows(
+                IdentityVersionConflictException.class,
+                () -> IdentityLinker.link(accepted, "contact-2", 0, NOW.plusSeconds(120)));
+        assertEquals("contact-1", accepted.contactId());
+        assertEquals(1, accepted.version());
+    }
+
     private static ChannelIdentity identity(
             String id, String provider, String channel, String connectionId) {
         return ChannelIdentity.unlinked(
