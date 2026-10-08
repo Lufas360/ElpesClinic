@@ -46,7 +46,101 @@
         }
       }
     },
+    "/api/v1/conversations": {
+      "get": {
+        "operationId": "listConversations",
+        "parameters": [
+          {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}},
+          {"name": "after", "in": "query", "schema": {"type": "string", "minLength": 1, "maxLength": 2048}},
+          {"name": "channel", "in": "query", "schema": {"type": "string", "enum": ["WHATSAPP", "INSTAGRAM", "MESSENGER"]}},
+          {"name": "unread", "in": "query", "schema": {"type": "boolean", "default": false}},
+          {"name": "pending", "in": "query", "schema": {"type": "boolean", "default": false}},
+          {"name": "assignedTo", "in": "query", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized conversations matching all supplied filters",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ConversationListResponse"},
+                "example": {
+                  "conversations": [{
+                    "id": "conversation-fictional",
+                    "displayName": "Pessoa Fictícia",
+                    "channel": "WHATSAPP",
+                    "linkState": "LINKED",
+                    "contact": {"id": "contact-fictional", "displayName": "Pessoa Fictícia"},
+                    "unreadCount": 1,
+                    "pendingReply": true,
+                    "assignedStaffId": "staff-fictional",
+                    "lastMessage": {
+                      "id": "message-fictional",
+                      "direction": "INBOUND",
+                      "preview": "Mensagem fictícia",
+                      "status": "RECEIVED",
+                      "activityAt": "2026-01-02T10:00:00Z"
+                    }
+                  }],
+                  "page": {"limit": 20, "hasMore": false, "nextCursor": null}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query or opaque cursor",
+            "content": {"application/json": {
+              "schema": {"$ref": "#/components/schemas/ApiError"},
+              "examples": {
+                "invalidQuery": {"value": {"code": "INVALID_QUERY"}},
+                "invalidCursor": {"value": {"code": "INVALID_CURSOR"}}
+              }
+            }}
+          }
+        }
+      }
+    },
     "/api/v1/conversations/{conversationId}/messages": {
+      "get": {
+        "operationId": "listConversationMessages",
+        "parameters": [
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$"}
+          },
+          {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}},
+          {"name": "after", "in": "query", "schema": {"type": "string", "minLength": 1, "maxLength": 2048}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized conversation header and chronological message page",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ConversationHistoryResponse"}
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid identifier, query or opaque cursor",
+            "content": {"application/json": {
+              "schema": {"$ref": "#/components/schemas/ApiError"},
+              "examples": {
+                "invalidId": {"value": {"code": "INVALID_ID"}},
+                "invalidQuery": {"value": {"code": "INVALID_QUERY"}},
+                "invalidCursor": {"value": {"code": "INVALID_CURSOR"}}
+              }
+            }}
+          },
+          "404": {
+            "description": "Conversation is missing or inaccessible",
+            "content": {"application/json": {
+              "schema": {"$ref": "#/components/schemas/ApiError"},
+              "example": {"code": "CONVERSATION_NOT_FOUND"}
+            }}
+          }
+        }
+      },
       "post": {
         "operationId": "sendConversationMessage",
         "parameters": [
@@ -211,6 +305,90 @@
         "properties": {
           "text": {"type": "string", "minLength": 1, "pattern": ".*\\S.*"},
           "idempotencyKey": {"type": "string", "minLength": 1, "pattern": ".*\\S.*"}
+        }
+      },
+      "ConversationListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["conversations", "page"],
+        "properties": {
+          "conversations": {"type": "array", "items": {"$ref": "#/components/schemas/ConversationResponse"}},
+          "page": {"$ref": "#/components/schemas/PageResponse"}
+        }
+      },
+      "ConversationHistoryResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["conversation", "messages", "page"],
+        "properties": {
+          "conversation": {"$ref": "#/components/schemas/ConversationResponse"},
+          "messages": {"type": "array", "items": {"$ref": "#/components/schemas/MessageResponse"}},
+          "page": {"$ref": "#/components/schemas/PageResponse"}
+        }
+      },
+      "ConversationResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "displayName", "channel", "linkState", "contact", "unreadCount", "pendingReply", "assignedStaffId", "lastMessage"],
+        "properties": {
+          "id": {"type": "string"},
+          "displayName": {"type": "string"},
+          "channel": {"type": "string", "enum": ["WHATSAPP", "INSTAGRAM", "MESSENGER"]},
+          "linkState": {"type": "string", "enum": ["UNLINKED", "LINKED", "NEEDS_REVIEW"]},
+          "contact": {"anyOf": [{"$ref": "#/components/schemas/ContactResponse"}, {"type": "null"}]},
+          "unreadCount": {"type": "integer", "minimum": 0},
+          "pendingReply": {"type": "boolean"},
+          "assignedStaffId": {"type": ["string", "null"]},
+          "lastMessage": {"anyOf": [{"$ref": "#/components/schemas/LastMessageResponse"}, {"type": "null"}]}
+        }
+      },
+      "ContactResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "displayName"],
+        "properties": {
+          "id": {"type": "string"},
+          "displayName": {"type": "string"}
+        }
+      },
+      "LastMessageResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "direction", "preview", "status", "activityAt"],
+        "properties": {
+          "id": {"type": "string"},
+          "direction": {"type": "string", "enum": ["INBOUND", "OUTBOUND"]},
+          "preview": {"type": "string", "maxLength": 280},
+          "status": {"$ref": "#/components/schemas/MessageStatus"},
+          "activityAt": {"type": "string", "format": "date-time"}
+        }
+      },
+      "MessageResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "direction", "type", "content", "status", "providerOccurredAt", "serverReceivedAt"],
+        "properties": {
+          "id": {"type": "string"},
+          "direction": {"type": "string", "enum": ["INBOUND", "OUTBOUND"]},
+          "type": {"type": "string", "enum": ["TEXT", "UNSUPPORTED"]},
+          "content": {"type": "string"},
+          "status": {"$ref": "#/components/schemas/MessageStatus"},
+          "providerOccurredAt": {"type": ["string", "null"], "format": "date-time"},
+          "serverReceivedAt": {"type": "string", "format": "date-time"}
+        }
+      },
+      "MessageStatus": {
+        "type": "string",
+        "enum": ["RECEIVED", "PENDING", "ACCEPTED", "SENT", "DELIVERED", "READ", "FAILED", "UNKNOWN"]
+      },
+      "PageResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["limit", "hasMore", "nextCursor"],
+        "properties": {
+          "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+          "hasMore": {"type": "boolean"},
+          "nextCursor": {"type": ["string", "null"]}
         }
       },
       "ApiError": {

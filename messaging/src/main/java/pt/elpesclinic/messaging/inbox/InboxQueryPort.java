@@ -9,5 +9,7 @@ public interface InboxQueryPort {
     Optional<ConversationSummary> findConversation(
             InboxAccessScope scope, String conversationId);
 
+    void validateCursor(HistoryQuery query);
+
     CursorPage<Message> listMessages(HistoryQuery query);
 }

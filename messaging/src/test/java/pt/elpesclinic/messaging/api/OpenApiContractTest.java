@@ -1,6 +1,7 @@
 package pt.elpesclinic.messaging.api;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -76,6 +77,48 @@ class OpenApiContractTest {
         assertFalse(contract.toLowerCase().contains("access_token"));
         assertFalse(contract.toLowerCase().contains("phone_number_id"));
         assertFalse(contract.contains("C:\\"));
+    }
+
+    @Test
+    void documentsClosedSafeInboxReadContracts() throws IOException {
+        var contract = openApiContract();
+        var document = new ObjectMapper().readTree(contract);
+
+        var conversations = document.at("/paths/~1api~1v1~1conversations/get");
+        var history = document.at(
+                "/paths/~1api~1v1~1conversations~1{conversationId}~1messages/get");
+        assertTrue(conversations.isObject());
+        assertTrue(history.isObject());
+        assertTrue(conversations.at("/responses/200/content/application~1json/schema").isObject());
+        assertTrue(history.at("/responses/200/content/application~1json/schema").isObject());
+
+        for (var schemaName : List.of(
+                "ConversationListResponse",
+                "ConversationHistoryResponse",
+                "ConversationResponse",
+                "ContactResponse",
+                "LastMessageResponse",
+                "MessageResponse",
+                "PageResponse")) {
+            assertTrue(document.at("/components/schemas/" + schemaName).isObject(), schemaName);
+            assertFalse(document.at("/components/schemas/" + schemaName + "/additionalProperties").asBoolean(true));
+        }
+        assertEquals("date-time", document
+                .at("/components/schemas/MessageResponse/properties/serverReceivedAt/format")
+                .asText());
+        assertTrue(document
+                .at("/components/schemas/ConversationResponse/properties/channel/enum")
+                .toString()
+                .contains("WHATSAPP"));
+        assertTrue(contract.contains("INSTAGRAM"));
+        assertTrue(contract.contains("MESSENGER"));
+        assertTrue(contract.contains("INVALID_QUERY"));
+        assertTrue(contract.contains("INVALID_CURSOR"));
+        assertTrue(contract.contains("CONVERSATION_NOT_FOUND"));
+        assertTrue(contract.contains("conversation-fictional"));
+        assertFalse(contract.contains("providerEventReference"));
+        assertFalse(contract.contains("providerMessageReference"));
+        assertFalse(contract.contains("participantReference"));
     }
 
     private static String openApiContract() throws IOException {
