@@ -212,6 +212,10 @@ final class MockMessagingProviderTest {
 
     private static SendTextCommand command(String text, String idempotencyKey) {
         return new SendTextCommand(
-                NAMESPACE.connectionId(), "participant-fictional-001", text, idempotencyKey);
+                NAMESPACE.connectionId(),
+                "conversation-fictional-001",
+                "participant-fictional-001",
+                text,
+                idempotencyKey);
     }
 }

@@ -27,7 +27,11 @@ class MessagingDispatchTest {
         var result = service.sendText(
                 connection,
                 new SendTextCommand(
-                        connection.id(), "participant-fictional", "Fictional text", "idempotency-17"));
+                        connection.id(),
+                        "conversation-fictional",
+                        "participant-fictional",
+                        "Fictional text",
+                        "idempotency-17"));
 
         assertEquals(SendOutcome.unsupported(MessagingCapability.TEXT), result);
         assertEquals("UNSUPPORTED_CAPABILITY", result.code());
@@ -42,7 +46,11 @@ class MessagingDispatchTest {
                 MessagingChannel.WHATSAPP,
                 Set.of(MessagingCapability.TEXT));
         var clientCommand = new SendTextCommand(
-                connection.id(), "participant-fictional", "Fictional text", "idempotency-17");
+                connection.id(),
+                "conversation-fictional",
+                "participant-fictional",
+                "Fictional text",
+                "idempotency-17");
         var clientPreferredProvider =
                 new RecordingProvider("client-choice", MessagingChannel.WHATSAPP, SendOutcome.accepted("ignored"));
 
@@ -126,7 +134,11 @@ class MessagingDispatchTest {
         var result = service.sendText(
                 connection,
                 new SendTextCommand(
-                        connection.id(), "participant-fictional", "Fictional text", "idempotency-17"));
+                        connection.id(),
+                        "conversation-fictional",
+                        "participant-fictional",
+                        "Fictional text",
+                        "idempotency-17"));
 
         assertEquals(expectedDisposition, result.disposition());
         assertEquals(expectedMessageStatus, result.messageStatus());

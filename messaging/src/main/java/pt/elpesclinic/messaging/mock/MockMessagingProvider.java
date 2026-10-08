@@ -51,6 +51,10 @@ public final class MockMessagingProvider implements MessagingProvider {
         return namespace.channel();
     }
 
+    public ProviderNamespace namespace() {
+        return namespace;
+    }
+
     public synchronized void enqueueSendOutcome(SendOutcome outcome) {
         queuedOutcomes.addLast(Objects.requireNonNull(outcome, "outcome must not be null"));
     }
@@ -187,7 +191,7 @@ public final class MockMessagingProvider implements MessagingProvider {
                 : ProviderReference.message(namespace, outcome.providerMessageId());
         return new Message(
                 messageId,
-                stableId("conversation", command.participantId()),
+                command.conversationId(),
                 namespace,
                 null,
                 providerReference,
