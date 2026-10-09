@@ -10,6 +10,30 @@ Updated after the first client meeting, 23 September 2026.
 - [Structured backlog for Linear](internal/records/linear-backlog.json)
 - [Scope v0.2](specs/overview.md)
 
+## React application
+
+Use Node.js 22 LTS (minimum 20.19.0) and npm. From the repository root:
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the URL printed by Vite, normally `http://127.0.0.1:5173/#dashboard`.
+The six destinations use hash routes, such as `#agenda` and `#mensagens`.
+This app uses fictional data and placeholders. Booking, messaging and live metrics
+are unavailable; the dashboard's primary action opens the demonstrative Agenda.
+
+```sh
+npm run gate     # Typecheck, lint, tests and production build
+npm run build    # Production output in dist/
+npm run preview  # Serve that build, normally at http://127.0.0.1:4173
+```
+
+Vite selects another port when one is occupied; use the URL it prints. Stop the
+server with Ctrl+C. Preview styling loads Google Fonts when network access is
+available and uses local fallback fonts otherwise.
+
 ## Frontend design preview
 
 Run from the repository root:
