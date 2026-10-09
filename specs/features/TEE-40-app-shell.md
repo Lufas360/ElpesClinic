@@ -21,18 +21,24 @@ Linear: https://linear.app/sumcap/issue/TEE-40 · Owner: João · Status: approv
 | # | Given | When | Then | Checkpoint |
 | --- | --- | --- | --- | --- |
 | 1 | Dependencies are installed from the documented instructions | The developer starts the app | The app loads locally and renders the Dashboard as the main page | 1 |
-| 2 | The app shell is open on desktop or mobile | The user reads the dashboard | The layout follows the design reference without document-level horizontal overflow | 2 |
-| 3 | The dashboard is open | The user activates each page link by pointer or keyboard | Dashboard, Agenda, Mensagens, Jornada, Contactos and Campanhas are reachable | 3 |
-| 4 | The app is open at a 390px viewport | The user navigates between pages | The bottom navigation remains usable and page content stays reachable | 3 |
-| 5 | The app and reference are available | The capture command runs for a supported state | Matched desktop and mobile screenshots are saved for review | 4 |
-| 6 | The app has no back-end | Dashboard and destination pages render | Only fictional or placeholder data is shown; no real calendar or messaging operation is implied | 2, 3 |
+| 2 | The app shell is open on desktop or mobile | The user reads the dashboard | The layout follows the design reference without document-level horizontal overflow | 1 |
+| 3 | The dashboard is open | The user activates each page link by pointer or keyboard | Dashboard, Agenda, Mensagens, Jornada, Contactos and Campanhas are reachable | 1 |
+| 4 | The app is open at a 390px viewport | The user navigates between pages | The bottom navigation remains usable and page content stays reachable | 1 |
+| 5 | The app and reference are available | The capture command runs for a supported state | Matched desktop and mobile screenshots are saved for review | 2 |
+| 6 | The app has no back-end | Dashboard and destination pages render | Only fictional or placeholder data is shown; no real calendar or messaging operation is implied | 1 |
 
 ## Checkpoints
 
-1. `tee-40/1-app-skeleton` — Vite + React + TypeScript, test runner and `npm run gate` (logic)
-2. `tee-40/2-dashboard-shell` — responsive dashboard, app frame and desktop/mobile navigation (UI)
-3. `tee-40/3-page-switcher` — six navigable destinations with placeholders (UI)
-4. `tee-40/4-shots-harness` — `npm run shots` desktop/mobile capture workflow (logic)
+1. App shell (PR #17) — Vite + React + TypeScript, test runner, `npm run gate`, responsive dashboard, app frame and six navigable destinations with placeholders (UI).
+2. `tee-40/2-shots-harness` — `npm run shots` desktop/mobile capture workflow (logic).
+
+The delivery plan was reconciled on 9 October 2026 with the maintainer's inspection, sign-off and instruction to incorporate the repair into PR #17. The original skeleton, dashboard and page-switcher slices form one app-shell checkpoint; the screenshot harness remains a separate checkpoint. This updates delivery scope, not the gate requirements.
+
+### App-shell review scope
+
+The dashboard includes the heading, statistics, example appointment and desktop follow-up list. The app frame includes the sidebar and mobile bottom navigation. The other five destinations are explicit placeholders; their future feature layouts are not part of this checkpoint.
+
+Intentional reference differences: the primary action is “Ver agenda” and opens the demonstrative Agenda; the existing clinic/demo header and demo footer remain; the appointment footer explicitly labels example data. Reference contact cards, search and theme controls are deferred. Keyboard focus remains visible outside beveled actions. These differences were included in the inspected repair and its UI review.
 
 ## Out of scope and open questions
 

@@ -1,15 +1,28 @@
 import { useEffect, useState } from 'react';
 
 const pages = [
-  ['dashboard', 'Dashboard', '▦'],
-  ['agenda', 'Agenda', '▣'],
-  ['mensagens', 'Mensagens', '▤'],
-  ['jornada', 'Jornada', '◫'],
-  ['contactos', 'Contactos', '♧'],
-  ['campanhas', 'Campanhas', '◩'],
+  ['dashboard', 'Dashboard'],
+  ['agenda', 'Agenda'],
+  ['mensagens', 'Mensagens'],
+  ['jornada', 'Jornada'],
+  ['contactos', 'Contactos'],
+  ['campanhas', 'Campanhas'],
 ] as const;
 
 type Page = (typeof pages)[number][0];
+
+const iconPaths = {
+  dashboard: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  agenda: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4',
+  mensagens: 'M3 4h18v13H8l-5 4zM7 8h10M7 12h7',
+  jornada: 'M3 4h5v16H3zM10 4h5v11h-5zM17 4h4v14h-4z',
+  contactos: 'M16 21v-3a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v3M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8M17 3a4 4 0 0 1 0 7M22 21v-3a4 4 0 0 0-3-4',
+  campanhas: 'M3 8h5l12-5v18L8 16H3zM8 16l2 5M8 8v8',
+} satisfies Record<Page, string>;
+
+function Icon({ page }: { page: Page }) {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d={iconPaths[page]} /></svg>;
+}
 
 function getPage(): Page {
   const route = window.location.hash.slice(1);
@@ -21,28 +34,27 @@ function Dashboard() {
     <>
       <div className="page-heading">
         <div>
-          <p className="eyebrow">ELPES CLINIC / ESPAÇO DA EQUIPA</p>
           <h1>Uma visão de cada cuidado.</h1>
           <p className="description">
             Acompanhe o dia, as conversas e o próximo passo de cada contacto.
           </p>
         </div>
-        <button className="primary-button" type="button">
-          <span aria-hidden="true">＋</span> Nova consulta
-        </button>
+        <a className="primary-button" href="#agenda" aria-label="Ver agenda demonstrativa">
+          <span><Icon page="agenda" /> Ver agenda</span>
+        </a>
       </div>
 
       <section className="stats" aria-label="Resumo demonstrativo">
         {[
-          ['Consultas hoje', '12', '8 confirmadas · 4 por confirmar'],
-          ['Conversas pendentes', '07', '3 canais · uma única caixa'],
-          ['Novos contactos', '18', '+4 face à semana anterior'],
-          ['Em acompanhamento', '24', '6 ações previstas para hoje'],
-        ].map(([label, value, note]) => (
+          ['Consultas hoje', '12', '8 confirmadas', ' · 4 por confirmar'],
+          ['Conversas pendentes', '07', '3 canais', ' · uma única caixa'],
+          ['Novos contactos', '18', '+4', ' face à semana anterior'],
+          ['Em acompanhamento', '24', '6 ações', ' previstas para hoje'],
+        ].map(([label, value, emphasis, note]) => (
           <article className="stat frame" key={label}>
-            <p className="stat-label">{label}</p>
+            <p className="stat-label">{label}<span aria-hidden="true">↗</span></p>
             <p className="stat-value">{value}</p>
-            <p className="stat-note">{note}</p>
+            <p className="stat-note"><b>{emphasis}</b>{note}</p>
           </article>
         ))}
       </section>
@@ -53,9 +65,9 @@ function Dashboard() {
             <h2>Próxima consulta</h2>
             <a href="#agenda">Ver agenda ↗</a>
           </div>
-          <article className="appointment frame">
+          <article className="appointment">
             <div className="appointment-top">
-              <span className="badge">● Confirmada</span>
+              <span className="badge"><i className="status-dot" aria-hidden="true" />Confirmada</span>
               <span className="eyebrow">HOJE / 24 SET</span>
             </div>
             <div className="appointment-content">
@@ -71,13 +83,13 @@ function Dashboard() {
             <div className="appointment-footer">
               <p>Google Calendar <small>Exemplo demonstrativo</small></p>
               <a className="secondary-button" href="#agenda">
-                Ver consulta ↗
+                <span>Ver consulta ↗</span>
               </a>
             </div>
           </article>
         </div>
 
-        <aside>
+        <aside className="followup-panel">
           <div className="section-heading">
             <h2>A acompanhar</h2>
           </div>
@@ -123,25 +135,20 @@ export default function App() {
     <div className="app-shell">
       <aside className="sidebar frame">
         <a className="brand" href="#dashboard" aria-label="Elpes Clinic início">
-          <span className="brand-mark" aria-hidden="true">
-            E
-          </span>
-          <span>
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 13 15 4h27v10H18v7h19v9H18v7h24v7H6Z" fill="currentColor" /><path d="m6 4 8 0-8 8Z" fill="currentColor" opacity=".35" /></svg>
+          <span className="brand-wordmark">
             ELPES <small>CLINIC</small>
           </span>
         </a>
         <nav className="navigation" aria-label="Navegação principal">
-          {pages.map(([key, label, icon]) => (
+          {pages.map(([key, label]) => (
             <a
               className={`nav-link${key === page ? ' active' : ''}`}
               href={`#${key}`}
-              onClick={() => setPage(key)}
               aria-current={key === page ? 'page' : undefined}
               key={key}
             >
-              <span className="nav-icon" aria-hidden="true">
-                {icon}
-              </span>
+              <Icon page={key} />
               <span>{label}</span>
               {key === 'mensagens' && <span className="nav-count">07</span>}
             </a>
@@ -183,6 +190,7 @@ export default function App() {
               <p className="eyebrow">ELPES CLINIC / ESPAÇO DA EQUIPA</p>
               <h1>{currentPage[1]}</h1>
               <p>Esta área será implementada num próximo checkpoint.</p>
+              {page === 'agenda' && <p>Demonstração: ainda não é possível marcar consultas.</p>}
             </section>
           )}
         </main>
@@ -193,15 +201,14 @@ export default function App() {
       </div>
 
       <nav className="mobile-nav" aria-label="Navegação móvel">
-        {pages.map(([key, label, icon]) => (
+        {pages.map(([key, label]) => (
           <a
             className={`mobile-nav-link${key === page ? ' active' : ''}`}
             href={`#${key}`}
-            onClick={() => setPage(key)}
             aria-current={key === page ? 'page' : undefined}
             key={key}
           >
-            <span aria-hidden="true">{icon}</span>
+            <Icon page={key} />
             <span>{label}</span>
           </a>
         ))}
