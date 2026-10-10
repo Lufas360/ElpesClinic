@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import CalendarView from './calendar/CalendarView';
 
 const pages = [
   ['dashboard', 'Dashboard'],
@@ -185,12 +186,13 @@ export default function App() {
         <main id="main">
           {page === 'dashboard' ? (
             <Dashboard />
+          ) : page === 'agenda' ? (
+            <CalendarView />
           ) : (
             <section className="placeholder frame">
               <p className="eyebrow">ELPES CLINIC / ESPAÇO DA EQUIPA</p>
               <h1>{currentPage[1]}</h1>
               <p>Esta área será implementada num próximo checkpoint.</p>
-              {page === 'agenda' && <p>Demonstração: ainda não é possível marcar consultas.</p>}
             </section>
           )}
         </main>
