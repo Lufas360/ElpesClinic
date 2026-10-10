@@ -67,6 +67,7 @@ describe('application shell', () => {
         expect(link).toHaveAttribute('aria-current', 'page');
       });
       expect(navigation.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+      expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
     });
   });
 
@@ -101,7 +102,7 @@ describe('application shell', () => {
     expect(action).toHaveAttribute('href', '#agenda');
     fireEvent.click(action);
     await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Agenda' })).toBeInTheDocument());
-    expect(screen.getByText('Demonstração: ainda não é possível marcar consultas.')).toBeInTheDocument();
+    expect(screen.queryByText('Demonstração: ainda não é possível marcar consultas.')).not.toBeInTheDocument();
   });
 
   it('keeps the preview identity when the API answers 401', async () => {

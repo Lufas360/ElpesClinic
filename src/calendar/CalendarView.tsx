@@ -1,27 +1,49 @@
+import { useState } from 'react';
+import { demoAppointments } from './demoAppointments';
 import './calendar.css';
 
 // Fixed demonstration clock, shared with the design reference and app shell.
 const demoToday = '2026-09-24';
-const year = 2026;
-const month = 8;
-const firstWeekday = new Date(Date.UTC(year, month, 1)).getUTCDay();
-const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-const weekCount = Math.ceil((firstWeekday + daysInMonth) / 7);
 const dateLabel = new Intl.DateTimeFormat('pt-PT', {
   day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Lisbon',
 });
-const weeks = Array.from({ length: weekCount }, (_, week) =>
-  Array.from({ length: 7 }, (_, weekday) => {
-    const date = new Date(Date.UTC(year, month, week * 7 + weekday - firstWeekday + 1, 12));
-    const key = date.toISOString().slice(0, 10);
-    return {
-      key, day: date.getUTCDate(), label: dateLabel.format(date),
-      outside: date.getUTCMonth() !== month, today: key === demoToday,
-    };
-  }),
-);
+const monthLabel = new Intl.DateTimeFormat('pt-PT', {
+  month: 'long', year: 'numeric', timeZone: 'Europe/Lisbon',
+});
+const timeLabel = new Intl.DateTimeFormat('pt-PT', {
+  hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Lisbon',
+});
+const dateKey = new Intl.DateTimeFormat('en-CA', {
+  year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Europe/Lisbon',
+});
+const appointments = demoAppointments.map((appointment) => {
+  const date = new Date(appointment.startsAt);
+  const parts = Object.fromEntries(dateKey.formatToParts(date).map(({ type, value }) => [type, value]));
+  return { ...appointment, date: `${parts.year}-${parts.month}-${parts.day}`, time: timeLabel.format(date) };
+});
 
 export default function CalendarView() {
+  const [monthOffset, setMonthOffset] = useState(0);
+  const firstDay = new Date(Date.UTC(2026, 8 + monthOffset, 1, 12));
+  const month = firstDay.getUTCMonth();
+  const firstWeekday = firstDay.getUTCDay();
+  const lastDay = new Date(firstDay);
+  lastDay.setUTCMonth(month + 1, 0);
+  const weekCount = Math.ceil((firstWeekday + lastDay.getUTCDate()) / 7);
+  const label = monthLabel.format(firstDay);
+  const title = label.charAt(0).toUpperCase() + label.slice(1);
+  const monthAppointments = appointments.filter((appointment) => appointment.date.startsWith(firstDay.toISOString().slice(0, 7)));
+  const weeks = Array.from({ length: weekCount }, (_, week) =>
+    Array.from({ length: 7 }, (_, weekday) => {
+      const date = new Date(firstDay);
+      date.setUTCDate(week * 7 + weekday - firstWeekday + 1);
+      const key = date.toISOString().slice(0, 10);
+      return {
+        key, day: date.getUTCDate(), label: dateLabel.format(date),
+        outside: date.getUTCMonth() !== month, today: key === demoToday,
+      };
+    }),
+  );
   return (
     <section className="agenda-page" aria-labelledby="agenda-heading">
       <div className="page-heading">
@@ -33,7 +55,12 @@ export default function CalendarView() {
       </div>
       <div className="agenda-view-label"><span>Vista de calendário</span></div>
       <div className="agenda-toolbar">
-        <h2 id="calendar-month">Setembro de 2026</h2>
+        <div className="calendar-navigation" aria-label="Navegação do calendário">
+          <button className="calendar-control" onClick={() => setMonthOffset(0)}>Hoje</button>
+          <button className="calendar-control" aria-label="Mês anterior" title="Mês anterior" onClick={() => setMonthOffset((offset) => offset - 1)}>‹</button>
+          <h2 id="calendar-month" aria-live="polite" aria-atomic="true">{title}</h2>
+          <button className="calendar-control" aria-label="Mês seguinte" title="Mês seguinte" onClick={() => setMonthOffset((offset) => offset + 1)}>›</button>
+        </div>
         <p><i className="status-dot" aria-hidden="true" />Consultas · Europe/Lisbon</p>
       </div>
       <div className="month-scroll" role="region" aria-label="Calendário mensal, deslocável na horizontal" tabIndex={0}>
@@ -52,6 +79,16 @@ export default function CalendarView() {
                       <time dateTime={date.key} aria-label={date.label} aria-current={date.today ? 'date' : undefined}>
                         {date.day}
                       </time>
+                      {!date.outside && monthAppointments.filter((appointment) => appointment.date === date.key).map((appointment) => (
+                        <article className={`month-event${appointment.status === 'Compareceu' ? ' attended' : ''}`} key={appointment.id}
+                          aria-label={`${appointment.time} ${appointment.service} — ${appointment.contact}`}>
+                          <time dateTime={appointment.startsAt}>{appointment.time}</time> <span>{appointment.service}</span>
+                          <small>
+                            <span className="month-event-contact">{appointment.contact}</span>
+                            <span className="month-event-status">{appointment.status}</span>
+                          </small>
+                        </article>
+                      ))}
                     </div>
                   </td>
                 ))}
@@ -60,8 +97,7 @@ export default function CalendarView() {
           </tbody>
         </table>
       </div>
-      <p className="agenda-empty">Nenhuma consulta neste mês.</p>
-      <p className="description">Demonstração: ainda não é possível marcar consultas.</p>
+      {monthAppointments.length === 0 && <p className="agenda-empty">Nenhuma consulta neste mês.</p>}
     </section>
   );
 }

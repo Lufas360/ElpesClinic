@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
 
@@ -15,16 +15,24 @@ describe('empty monthly agenda', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  it('opens an honest empty calendar from the agenda route', () => {
+  it('opens the demonstration calendar and keeps empty months honest', () => {
     render(<App />);
     const main = within(screen.getByRole('main'));
 
     expect(main.getByRole('heading', { level: 1, name: 'Agenda' })).toBeInTheDocument();
     expect(main.getByRole('table', { name: 'Setembro de 2026' })).toBeInTheDocument();
-    expect(main.getByText('Nenhuma consulta neste mês.')).toBeInTheDocument();
-    expect(main.getByText('Demonstração: ainda não é possível marcar consultas.')).toBeInTheDocument();
+    expect(main.queryByText('Nenhuma consulta neste mês.')).not.toBeInTheDocument();
+    expect(main.getAllByRole('article')).toHaveLength(28);
+    expect(main.queryByText('Demonstração: ainda não é possível marcar consultas.')).not.toBeInTheDocument();
     expect(main.getByText(/Europe\/Lisbon/)).toBeInTheDocument();
-    expect(main.queryByRole('button')).not.toBeInTheDocument();
+    expect(main.queryByRole('button', { name: /Nova consulta/i })).not.toBeInTheDocument();
+
+    fireEvent.click(main.getByRole('button', { name: 'Mês seguinte' }));
+    expect(main.getByRole('table', { name: 'Outubro de 2026' })).toBeInTheDocument();
+    expect(main.getByText('Nenhuma consulta neste mês.')).toBeInTheDocument();
+    expect(main.queryByRole('article')).not.toBeInTheDocument();
+    fireEvent.click(main.getByRole('button', { name: 'Hoje' }));
+    expect(main.getByRole('table', { name: 'Setembro de 2026' })).toBeInTheDocument();
   });
 
   it('places September in five complete weeks under Sunday-first weekday headers', () => {
