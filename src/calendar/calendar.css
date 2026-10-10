@@ -1,0 +1,84 @@
+.agenda-page { min-width: 0; }
+
+.agenda-view-label {
+  display: flex;
+  min-height: 44px;
+  margin: 0 -22px;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.agenda-view-label span {
+  padding: 12px 0;
+  border-bottom: 2px solid var(--accent);
+  color: var(--strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.agenda-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 0;
+}
+
+.agenda-toolbar h2 {
+  min-width: 140px;
+  text-align: center;
+  font: 500 12px var(--body);
+}
+
+.agenda-toolbar p { margin-left: auto; font-size: 11px; }
+
+.month-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.month-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.month-calendar {
+  width: 100%;
+  min-width: 735px;
+  table-layout: fixed;
+  border-spacing: 0;
+  border-collapse: separate;
+}
+
+.month-calendar th {
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  text-align: center;
+}
+
+.month-calendar td {
+  padding: 0;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.month-calendar td:last-child { border-right: 0; }
+.month-calendar .outside { background: var(--surface); color: var(--muted); }
+.month-calendar .today { box-shadow: inset 0 2px var(--accent); background: var(--wash); }
+.month-day { min-height: 131px; padding: 7px 5px; }
+.month-day time { display: block; margin: 0 3px 7px; text-align: right; font-size: 11px; }
+.today time { color: var(--strong); font-weight: 700; }
+.agenda-empty { padding: 16px 0 4px; color: var(--muted); font-size: 12px; }
+
+@media (max-width: 1023px) {
+  .agenda-toolbar p { width: 100%; margin-left: 0; color: var(--muted); }
+}
+
+@media (max-width: 767px) {
+  .agenda-view-label { margin: 0 -14px; padding: 0 14px; }
+  .month-day { min-height: 124px; }
+}
