@@ -22,6 +22,7 @@ import pt.elpesclinic.messaging.domain.ProviderNamespace;
 import pt.elpesclinic.messaging.domain.ProviderReference;
 import pt.elpesclinic.messaging.domain.SendOutcome;
 import pt.elpesclinic.messaging.domain.SendTextCommand;
+import pt.elpesclinic.messaging.domain.WhatsAppReplyPolicy;
 import pt.elpesclinic.messaging.mock.MockInboundEvent;
 import pt.elpesclinic.messaging.mock.MockMessagingProvider;
 
@@ -40,6 +41,7 @@ public final class MockInboxFacade implements InboxQueryPort {
     private final Map<String, String> conversationIdByParticipant = new LinkedHashMap<>();
     private final Map<String, Message> messagesById = new LinkedHashMap<>();
     private final Map<String, SendRecord> sendsByIdempotencyKey = new LinkedHashMap<>();
+    private final Map<String, Boolean> recipientOptOutByConversation = new LinkedHashMap<>();
     private final Map<String, ConversationCursor> conversationCursors = new LinkedHashMap<>();
     private final Map<String, HistoryCursor> historyCursors = new LinkedHashMap<>();
     private boolean connected = true;
@@ -101,14 +103,54 @@ public final class MockInboxFacade implements InboxQueryPort {
             String conversationId,
             String text,
             String idempotencyKey) {
+        return sendReply(
+                scope,
+                conversationId,
+                text,
+                idempotencyKey,
+                WhatsAppReplyPolicy.Reply.FREE_TEXT);
+    }
+
+    /**
+     * Simulates an already approved WhatsApp template; it does not validate a Meta template.
+     */
+    public synchronized SendOutcome sendApprovedTemplate(
+            InboxAccessScope scope,
+            String conversationId,
+            String text,
+            String idempotencyKey) {
+        return sendReply(
+                scope,
+                conversationId,
+                text,
+                idempotencyKey,
+                WhatsAppReplyPolicy.Reply.APPROVED_TEMPLATE);
+    }
+
+    synchronized void setRecipientOptedOut(String conversationId, boolean optedOut) {
+        var checkedConversationId = required(conversationId, "conversationId");
+        if (!conversations.containsKey(checkedConversationId)) {
+            throw new IllegalArgumentException("Conversation not found");
+        }
+        recipientOptOutByConversation.put(checkedConversationId, optedOut);
+    }
+
+    private SendOutcome sendReply(
+            InboxAccessScope scope,
+            String conversationId,
+            String text,
+            String idempotencyKey,
+            WhatsAppReplyPolicy.Reply reply) {
         requireScope(scope);
         var checkedConversationId = required(conversationId, "conversationId");
         var checkedText = required(text, "text");
         var checkedKey = required(idempotencyKey, "idempotencyKey");
+        var checkedReply = Objects.requireNonNull(reply, "reply must not be null");
         var existing = sendsByIdempotencyKey.get(checkedKey);
         if (existing != null) {
             if (existing.conversationId.equals(checkedConversationId)
-                    && existing.text.equals(checkedText)) {
+                    && existing.text.equals(checkedText)
+                    && existing.reply == checkedReply) {
                 return existing.outcome;
             }
             return SendOutcome.rejected("IDEMPOTENCY_CONFLICT");
@@ -118,21 +160,53 @@ public final class MockInboxFacade implements InboxQueryPort {
             return SendOutcome.rejected("CONVERSATION_NOT_FOUND");
         }
 
+        if (connection.channel() == pt.elpesclinic.messaging.domain.MessagingChannel.WHATSAPP) {
+            var decision = WhatsAppReplyPolicy.decide(new WhatsAppReplyPolicy.Request(
+                    lastInboundReplyAt(checkedConversationId),
+                    recipientOptOutByConversation.getOrDefault(checkedConversationId, false),
+                    checkedReply,
+                    clock.instant()));
+            if (decision == WhatsAppReplyPolicy.Decision.OPTED_OUT) {
+                return recordLocalFailure(
+                        state,
+                        checkedConversationId,
+                        checkedText,
+                        checkedKey,
+                        checkedReply,
+                        "OPTED_OUT");
+            }
+            if (decision == WhatsAppReplyPolicy.Decision.TEMPLATE_REQUIRED) {
+                return recordLocalFailure(
+                        state,
+                        checkedConversationId,
+                        checkedText,
+                        checkedKey,
+                        checkedReply,
+                        "TEMPLATE_REQUIRED");
+            }
+        }
+
         if (!connection.capabilities().contains(MessagingCapability.TEXT)) {
             var outcome = SendOutcome.unsupported(MessagingCapability.TEXT);
             sendsByIdempotencyKey.put(
-                    checkedKey, new SendRecord(checkedConversationId, checkedText, outcome));
+                    checkedKey, new SendRecord(checkedConversationId, checkedText, checkedReply, outcome));
+            return outcome;
+        }
+        if (checkedReply == WhatsAppReplyPolicy.Reply.APPROVED_TEMPLATE
+                && !connection.capabilities().contains(MessagingCapability.TEMPLATES)) {
+            var outcome = SendOutcome.unsupported(MessagingCapability.TEMPLATES);
+            sendsByIdempotencyKey.put(
+                    checkedKey, new SendRecord(checkedConversationId, checkedText, checkedReply, outcome));
             return outcome;
         }
         if (!connected) {
-            var outcome = SendOutcome.rejected("PROVIDER_DISCONNECTED");
-            var messageId = localFailureId(checkedKey);
-            messagesById.put(
-                    messageId,
-                    localFailedMessage(state, messageId, checkedConversationId, checkedText));
-            sendsByIdempotencyKey.put(
-                    checkedKey, new SendRecord(checkedConversationId, checkedText, outcome));
-            return outcome;
+            return recordLocalFailure(
+                    state,
+                    checkedConversationId,
+                    checkedText,
+                    checkedKey,
+                    checkedReply,
+                    "PROVIDER_DISCONNECTED");
         }
 
         var outcome = provider.sendText(new SendTextCommand(
@@ -143,7 +217,7 @@ public final class MockInboxFacade implements InboxQueryPort {
                 checkedKey));
         synchronizeProviderMessages();
         sendsByIdempotencyKey.put(
-                checkedKey, new SendRecord(checkedConversationId, checkedText, outcome));
+                checkedKey, new SendRecord(checkedConversationId, checkedText, checkedReply, outcome));
         if (outcome.providerMessageId() != null) {
             state.attemptRevisionByProviderMessageId.put(
                     outcome.providerMessageId(), state.inboundRevision);
@@ -359,6 +433,33 @@ public final class MockInboxFacade implements InboxQueryPort {
                 clock.instant());
     }
 
+    private SendOutcome recordLocalFailure(
+            ConversationState state,
+            String conversationId,
+            String text,
+            String idempotencyKey,
+            WhatsAppReplyPolicy.Reply reply,
+            String code) {
+        var outcome = SendOutcome.rejected(code);
+        var messageId = localFailureId(idempotencyKey);
+        messagesById.put(
+                messageId,
+                localFailedMessage(state, messageId, conversationId, text));
+        sendsByIdempotencyKey.put(
+                idempotencyKey,
+                new SendRecord(conversationId, text, reply, outcome));
+        return outcome;
+    }
+
+    private Optional<Instant> lastInboundReplyAt(String conversationId) {
+        return messagesById.values().stream()
+                .filter(message -> message.conversationId().equals(conversationId))
+                .filter(message -> message.direction() == Message.Direction.INBOUND)
+                .map(message -> Optional.ofNullable(message.providerOccurredAt())
+                        .orElse(message.serverReceivedAt()))
+                .max(Comparator.naturalOrder());
+    }
+
     private String localFailureId(String key) {
         return stableId("local-outbound", key + "\0" + localMessageSequence++);
     }
@@ -448,7 +549,11 @@ public final class MockInboxFacade implements InboxQueryPort {
         }
     }
 
-    private record SendRecord(String conversationId, String text, SendOutcome outcome) {}
+    private record SendRecord(
+            String conversationId,
+            String text,
+            WhatsAppReplyPolicy.Reply reply,
+            SendOutcome outcome) {}
 
     private record ConversationCursor(
             InboxAccessScope scope,

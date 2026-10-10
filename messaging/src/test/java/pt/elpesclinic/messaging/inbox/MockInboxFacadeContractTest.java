@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -325,6 +326,108 @@ final class MockInboxFacadeContractTest {
 
         assertEquals("UNSUPPORTED_CAPABILITY", unsupported.code());
         assertEquals(0, unsupportedFixture.provider().providerSendAttempts());
+    }
+
+    @Test
+    void case23EligibleInboundPermitsFreeTextAndExposesItThroughTheExistingHistoryContract() {
+        var fixture = fixtureWithTextCapability();
+        var conversationId = seedConversation(fixture, "23-eligible");
+        fixture.provider().enqueueSendOutcome(
+                SendOutcome.accepted("provider-message-outbound-23-eligible"));
+
+        var outcome = fixture.facade().sendText(
+                SCOPE,
+                conversationId,
+                "Resposta livre fictícia dentro da janela.",
+                "idempotency-23-eligible");
+
+        assertEquals(SendOutcome.Disposition.ACCEPTED, outcome.disposition());
+        assertEquals(1, fixture.provider().providerSendAttempts());
+        assertEquals(
+                List.of(
+                        "Mensagem inicial fictícia 23-eligible.",
+                        "Resposta livre fictícia dentro da janela."),
+                allMessages(fixture.facade(), conversationId).stream().map(Message::content).toList());
+    }
+
+    @Test
+    void case24OptedOutRecipientsRejectFreeTextAndTemplatesBeforeAnyProviderAttempt() {
+        var fixture = fixture(Set.of(MessagingCapability.TEXT, MessagingCapability.TEMPLATES));
+        var conversationId = seedConversation(fixture, "24-opted-out");
+        fixture.facade().setRecipientOptedOut(conversationId, true);
+
+        var freeText = fixture.facade().sendText(
+                SCOPE,
+                conversationId,
+                "Resposta livre fictícia bloqueada.",
+                "idempotency-24-free-text");
+        var template = fixture.facade().sendApprovedTemplate(
+                SCOPE,
+                conversationId,
+                "Modelo aprovado fictício bloqueado.",
+                "idempotency-24-template");
+
+        assertEquals(SendOutcome.Disposition.REJECTED, freeText.disposition());
+        assertEquals("OPTED_OUT", freeText.code());
+        assertEquals(SendOutcome.Disposition.REJECTED, template.disposition());
+        assertEquals("OPTED_OUT", template.code());
+        assertEquals(0, fixture.provider().providerSendAttempts());
+        assertEquals(
+                List.of(Message.Status.FAILED, Message.Status.FAILED),
+                outboundMessages(fixture.facade(), conversationId).stream()
+                        .map(Message::status)
+                        .toList());
+    }
+
+    @Test
+    void case25FreeTextOutsideTheWindowRequiresATemplateButAnApprovedTemplateIsSent() {
+        var fixture = fixture(Set.of(MessagingCapability.TEXT, MessagingCapability.TEMPLATES));
+        var conversationId = "conversation-25-template-required";
+        fixture.facade().receive(inboundText(
+                "event-25-expired",
+                "provider-message-inbound-25-expired",
+                "participant-25-expired",
+                conversationId,
+                "Mensagem inicial fictícia antiga.",
+                FROZEN_NOW.minus(Duration.ofHours(24)).minusSeconds(1)));
+
+        var freeText = fixture.facade().sendText(
+                SCOPE,
+                conversationId,
+                "Resposta livre fictícia fora da janela.",
+                "idempotency-25-free-text");
+
+        assertEquals(SendOutcome.Disposition.REJECTED, freeText.disposition());
+        assertEquals("TEMPLATE_REQUIRED", freeText.code());
+        assertEquals(0, fixture.provider().providerSendAttempts());
+
+        fixture.provider().enqueueSendOutcome(
+                SendOutcome.accepted("provider-message-outbound-25-template"));
+        var template = fixture.facade().sendApprovedTemplate(
+                SCOPE,
+                conversationId,
+                "Modelo aprovado fictício fora da janela.",
+                "idempotency-25-template");
+
+        assertEquals(SendOutcome.Disposition.ACCEPTED, template.disposition());
+        assertEquals(1, fixture.provider().providerSendAttempts());
+    }
+
+    @Test
+    void approvedTemplatesWithoutTheTemplatesCapabilityNeverReachTheProvider() {
+        var fixture = fixtureWithTextCapability();
+        var conversationId = seedConversation(fixture, "template-capability");
+
+        var outcome = fixture.facade().sendApprovedTemplate(
+                SCOPE,
+                conversationId,
+                "Modelo aprovado fictício sem capacidade.",
+                "idempotency-template-capability");
+
+        assertEquals(SendOutcome.Disposition.UNSUPPORTED, outcome.disposition());
+        assertEquals("UNSUPPORTED_CAPABILITY", outcome.code());
+        assertEquals(0, fixture.provider().providerSendAttempts());
+        assertTrue(outboundMessages(fixture.facade(), conversationId).isEmpty());
     }
 
     @Test
