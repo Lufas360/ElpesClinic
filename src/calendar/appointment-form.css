@@ -31,6 +31,9 @@
 .booking-note { color: var(--muted); font-size: 11px; line-height: 19.5px; }
 .booking-actions { display: flex; gap: 9px; justify-content: flex-end; margin-top: 8px; }
 .booking-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.booking-error, .booking-notice { padding: 10px; border: 1px solid var(--accent); background: var(--wash); color: var(--strong); font-size: 12px; }
+.booking-notice { margin-bottom: 16px; }
+.booking-error { margin-top: 6px; }
 .sheet-handle { display: none; }
 @media (max-width: 767px), (pointer: coarse) {
   .appointment-dialog.frame { inset: auto 0 0; margin: 0; width: 100%; max-width: 100%; max-height: calc(100dvh - 48px); border-bottom: 0; }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Schemas } from './api/client';
 import { useMe } from './api/queries';
 import CalendarView from './calendar/CalendarView';
+import { demoAppointments, type DemoAppointment } from './calendar/demoAppointments';
 import HeaderSearch from './header/HeaderSearch';
 import ThemeToggle from './header/ThemeToggle';
 
@@ -151,6 +152,7 @@ export default function App() {
   const staff = useStaffIdentity();
   const [page, setPage] = useState<Page>(getPage);
   const [query, setQuery] = useState('');
+  const [appointments, setAppointments] = useState<readonly DemoAppointment[]>(demoAppointments);
 
   useEffect(() => {
     const onHashChange = () => setPage(getPage());
@@ -216,7 +218,7 @@ export default function App() {
           {page === 'dashboard' ? (
             <Dashboard />
           ) : page === 'agenda' ? (
-            <CalendarView query={query} />
+            <CalendarView query={query} records={appointments} onCreate={(appointment) => setAppointments((records) => [...records, appointment])} />
           ) : (
             <section className="placeholder frame">
               <p className="eyebrow">ELPES CLINIC / ESPAÇO DA EQUIPA</p>

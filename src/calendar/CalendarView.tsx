@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import AppointmentForm from './AppointmentForm';
-import { demoAppointments } from './demoAppointments';
+import { demoAppointments, type DemoAppointment } from './demoAppointments';
 import './calendar.css';
 
 // Fixed demonstration clock, shared with the design reference and app shell.
@@ -17,18 +17,22 @@ const timeLabel = new Intl.DateTimeFormat('pt-PT', {
 const dateKey = new Intl.DateTimeFormat('en-CA', {
   year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Europe/Lisbon',
 });
-const appointments = demoAppointments.map((appointment) => {
+const displayAppointment = (appointment: DemoAppointment) => {
   const date = new Date(appointment.startsAt);
   const parts = Object.fromEntries(dateKey.formatToParts(date).map(({ type, value }) => [type, value]));
-  return { ...appointment, date: `${parts.year}-${parts.month}-${parts.day}`, time: timeLabel.format(date) };
-});
+  return { ...appointment, date: `${parts.year.padStart(4, '0')}-${parts.month}-${parts.day}`, time: timeLabel.format(date) };
+};
 
 const normalizeSearch = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-PT').trim();
 
-export default function CalendarView({ query = '' }: { query?: string }) {
+export default function CalendarView({ query = '', records = demoAppointments, onCreate }: {
+  query?: string; records?: readonly DemoAppointment[]; onCreate: (appointment: DemoAppointment) => void;
+}) {
+  const appointments = records.map(displayAppointment).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const [monthOffset, setMonthOffset] = useState(0);
   const [bookingOpen, setBookingOpen] = useState(false);
   const bookingTrigger = useRef<HTMLButtonElement>(null);
+  const [notice, setNotice] = useState('');
   const firstDay = new Date(Date.UTC(2026, 8 + monthOffset, 1, 12));
   const month = firstDay.getUTCMonth();
   const firstWeekday = firstDay.getUTCDay();
@@ -62,7 +66,13 @@ export default function CalendarView({ query = '' }: { query?: string }) {
           <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M12 3v18M3 12h18" /></svg>Nova consulta</span>
         </button>
       </div>
-      {bookingOpen && <AppointmentForm onDismiss={() => { setBookingOpen(false); bookingTrigger.current?.focus(); }} />}
+      {bookingOpen && <AppointmentForm onDismiss={() => { setBookingOpen(false); bookingTrigger.current?.focus(); }} onCreate={(appointment, date) => {
+        onCreate(appointment);
+        setMonthOffset((Number(date.slice(0, 4)) - 2026) * 12 + Number(date.slice(5, 7)) - 9);
+        const hidden = !normalizeSearch(`${appointment.contact} ${appointment.service}`).includes(normalizeSearch(query));
+        setNotice(`Consulta guardada nesta sessão.${hidden ? ' Limpe a pesquisa para a ver no calendário.' : ''}`);
+      }} />}
+      {notice && <p className="booking-notice" role="status">{notice}</p>}
       <div className="agenda-view-label"><span>Vista de calendário</span></div>
       <div className="agenda-toolbar">
         <div className="calendar-navigation" aria-label="Navegação do calendário">
