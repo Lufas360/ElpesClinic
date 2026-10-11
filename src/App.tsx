@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Schemas } from './api/client';
 import { useMe } from './api/queries';
 import CalendarView from './calendar/CalendarView';
+import HeaderSearch from './header/HeaderSearch';
 
 const pages = [
   ['dashboard', 'Dashboard'],
@@ -146,8 +147,9 @@ function useStaffIdentity() {
 }
 
 export default function App() {
-  const [page, setPage] = useState<Page>(getPage);
   const staff = useStaffIdentity();
+  const [page, setPage] = useState<Page>(getPage);
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     const onHashChange = () => setPage(getPage());
@@ -185,7 +187,7 @@ export default function App() {
           <strong>Elpes Clinic</strong>
           <span>Equipa de receção</span>
           <div className="profile">
-            <span className="avatar" aria-hidden="true">{staff.initials}</span>
+            <span className="avatar">{staff.initials}</span>
             <span>
               {staff.name} <small>{staff.detail}</small>
             </span>
@@ -194,10 +196,10 @@ export default function App() {
       </aside>
 
       <div className="workspace">
-        <header className="topbar">
-          <span className="topbar-title">Elpes Clinic</span>
+        <header className="topbar frame">
+          <HeaderSearch query={query} onChange={setQuery} onSubmit={() => { window.location.hash = 'agenda'; }} />
           <span className="demo-tag">DADOS DEMONSTRATIVOS</span>
-          <span className="avatar top-avatar" role="img" aria-label={staff.name}>
+          <span className="avatar top-avatar" aria-label={staff.name}>
             {staff.initials}
           </span>
         </header>
@@ -212,7 +214,7 @@ export default function App() {
           {page === 'dashboard' ? (
             <Dashboard />
           ) : page === 'agenda' ? (
-            <CalendarView />
+            <CalendarView query={query} />
           ) : (
             <section className="placeholder frame">
               <p className="eyebrow">ELPES CLINIC / ESPAÇO DA EQUIPA</p>
@@ -221,10 +223,6 @@ export default function App() {
             </section>
           )}
         </main>
-        <footer className="footer">
-          <span>ELPES CLINIC / TEE-40</span>
-          <span>Dados fictícios · Sem ligações a serviços</span>
-        </footer>
       </div>
 
       <nav className="mobile-nav" aria-label="Navegação móvel">

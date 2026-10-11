@@ -6,7 +6,7 @@ Linear: https://linear.app/sumcap/issue/TEE-12 · Owner: Gonçalo · Status: app
 
 - UI: `frontend-preview/#agenda`, [design.md](../../design.md), [components](../../docs/design/components.md) §Agenda / Calendários and [overlays](../../docs/design/overlays.md).
 - Behavior: CAL-02 acceptance criteria. This approved UI slice does not complete CAL-02 synchronization or day/week views.
-- Plan approved on 10 October 2026; supervised mode. The author explicitly requested the first branch name `calendar-view`.
+- Calendar plan approved on 10 October 2026. The author explicitly requested the first branch name `calendar-view`. On 11 October the author approved adding search and theme as the next two checkpoints in batch; appointment details follow later.
 
 ## Acceptance criteria
 
@@ -15,7 +15,9 @@ Linear: https://linear.app/sumcap/issue/TEE-12 · Owner: Gonçalo · Status: app
 - [x] Portuguese headings, full accessible dates and an explicit empty state communicate the available behavior honestly. The demonstration sentence was removed at the author's request; no booking controls are shown.
 - [x] At 390px the calendar scrolls inside its own focusable container, without horizontal page overflow; content clears mobile navigation.
 - [ ] Checkpoint 2 adds month navigation, Today and appointment cards using fictional records only and explicit Europe/Lisbon display.
-- [ ] Checkpoint 3 opens a keyboard-accessible complementary detail panel and restores focus on close.
+- [ ] Checkpoint 3 adds the reference header search and slash shortcut, filtering fictional appointments by contact/service.
+- [ ] Checkpoint 4 adds the reference light/dark toggle and remembers the selected theme across reloads.
+- [ ] Checkpoint 5 opens a keyboard-accessible complementary detail panel and restores focus on close.
 
 ## Test cases
 
@@ -28,13 +30,25 @@ Linear: https://linear.app/sumcap/issue/TEE-12 · Owner: Gonçalo · Status: app
 | 5 | The viewport is 390px wide | The calendar is focused and scrolled | All columns are reachable inside the calendar container; the page and bottom navigation remain usable | 1 |
 | 6 | The demonstration calendar is open | Previous/next/Today is activated by keyboard | The correct month/year appears, including year boundaries and leap February | 2 |
 | 7 | A month has fictional appointments or none | The user navigates between months | Cards show their Lisbon date/time; an empty month remains honest | 2 |
-| 8 | A fictional appointment is selected | Details are opened and closed with keyboard or Escape | Calendar context remains visible and focus returns to its trigger | 3 |
+| 8 | A fictional appointment is selected | Details are opened and closed with keyboard or Escape | Calendar context remains visible and focus returns to its trigger | 5 |
+| 9 | Agenda has appointments | A contact or service is searched | Only matching cards remain; matching ignores accents/case and surrounding spaces; no match has a distinct empty state | 3 |
+| 10 | The app is open | Slash is pressed outside editable fields, or a search is submitted from another route | Slash focuses the header search; Enter opens Agenda with the query; typing slash in an editable field remains normal | 3 |
+| 11 | A query is active | It is cleared or the month changes | Clearing restores cards; navigation preserves the query and correctly distinguishes empty-month from filtered-empty | 3 |
+| 12 | Either theme is active | Toggle is used by keyboard and the app reloads | Palette and accessible toggle label update; preference survives reload; unavailable storage does not prevent toggling | 4 |
 
 ## Checkpoints
 
 1. `calendar-view` — responsive empty month grid and today (UI).
 2. `tee-12/2-calendar-navigation` — month navigation and fictional cards (UI).
-3. `tee-12/3-appointment-details` — complementary detail panel (UI).
+3. `tee-12/3-header-search` — reference search bar and appointment filtering (UI).
+4. `tee-12/4-theme-toggle` — reference dark palette and saved preference (UI).
+5. `tee-12/5-appointment-details` — complementary detail panel (UI, later).
+
+## Approved header behavior
+
+- Header search filters the current Agenda month live. On other routes, submitting with Enter opens Agenda with the query. It searches fictional appointment contact names and services; it does not introduce contact management or provider calls. Query stays available across month/page navigation and is not persisted.
+- The slash shortcut does not intercept modified keys or typing in input, textarea, select or contenteditable elements. Search remains labeled and keyboard operable, with a truthful filtered-empty message.
+- Theme uses the preview's white/teal and dark/orange palettes. Default is light; a saved valid preference overrides it. Storage failures are tolerated. The icon button indicates its state, names the action, and has a visible focus ring and a 44px mobile target.
 
 ## Out of scope and open questions
 

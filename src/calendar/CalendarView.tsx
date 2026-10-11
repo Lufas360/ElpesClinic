@@ -22,7 +22,9 @@ const appointments = demoAppointments.map((appointment) => {
   return { ...appointment, date: `${parts.year}-${parts.month}-${parts.day}`, time: timeLabel.format(date) };
 });
 
-export default function CalendarView() {
+const normalizeSearch = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-PT').trim();
+
+export default function CalendarView({ query = '' }: { query?: string }) {
   const [monthOffset, setMonthOffset] = useState(0);
   const firstDay = new Date(Date.UTC(2026, 8 + monthOffset, 1, 12));
   const month = firstDay.getUTCMonth();
@@ -33,6 +35,8 @@ export default function CalendarView() {
   const label = monthLabel.format(firstDay);
   const title = label.charAt(0).toUpperCase() + label.slice(1);
   const monthAppointments = appointments.filter((appointment) => appointment.date.startsWith(firstDay.toISOString().slice(0, 7)));
+  const search = normalizeSearch(query);
+  const visibleAppointments = monthAppointments.filter((appointment) => normalizeSearch(`${appointment.contact} ${appointment.service}`).includes(search));
   const weeks = Array.from({ length: weekCount }, (_, week) =>
     Array.from({ length: 7 }, (_, weekday) => {
       const date = new Date(firstDay);
@@ -79,7 +83,7 @@ export default function CalendarView() {
                       <time dateTime={date.key} aria-label={date.label} aria-current={date.today ? 'date' : undefined}>
                         {date.day}
                       </time>
-                      {!date.outside && monthAppointments.filter((appointment) => appointment.date === date.key).map((appointment) => (
+                      {!date.outside && visibleAppointments.filter((appointment) => appointment.date === date.key).map((appointment) => (
                         <article className={`month-event${appointment.status === 'Compareceu' ? ' attended' : ''}`} key={appointment.id}
                           aria-label={`${appointment.time} ${appointment.service} — ${appointment.contact}`}>
                           <time dateTime={appointment.startsAt}>{appointment.time}</time> <span>{appointment.service}</span>
@@ -98,6 +102,7 @@ export default function CalendarView() {
         </table>
       </div>
       {monthAppointments.length === 0 && <p className="agenda-empty">Nenhuma consulta neste mês.</p>}
+      {monthAppointments.length > 0 && visibleAppointments.length === 0 && <p className="agenda-empty" role="status">Nenhuma consulta corresponde à pesquisa.</p>}
     </section>
   );
 }
