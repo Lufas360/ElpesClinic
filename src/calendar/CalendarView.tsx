@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import AppointmentForm from './AppointmentForm';
 import { demoAppointments } from './demoAppointments';
 import './calendar.css';
 
@@ -26,6 +27,8 @@ const normalizeSearch = (value: string) => value.normalize('NFD').replace(/[\u03
 
 export default function CalendarView({ query = '' }: { query?: string }) {
   const [monthOffset, setMonthOffset] = useState(0);
+  const [bookingOpen, setBookingOpen] = useState(false);
+  const bookingTrigger = useRef<HTMLButtonElement>(null);
   const firstDay = new Date(Date.UTC(2026, 8 + monthOffset, 1, 12));
   const month = firstDay.getUTCMonth();
   const firstWeekday = firstDay.getUTCDay();
@@ -52,11 +55,14 @@ export default function CalendarView({ query = '' }: { query?: string }) {
     <section className="agenda-page" aria-labelledby="agenda-heading">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">ELPES CLINIC / ESPAÇO DA EQUIPA</p>
-          <h1 id="agenda-heading">Agenda</h1>
+          <h1 id="agenda-heading">Calendários</h1>
           <p className="description">Consultas, disponibilidade e acompanhamento da equipa.</p>
         </div>
+        <button ref={bookingTrigger} className="primary-button" onClick={() => setBookingOpen(true)}>
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M12 3v18M3 12h18" /></svg>Nova consulta</span>
+        </button>
       </div>
+      {bookingOpen && <AppointmentForm onDismiss={() => { setBookingOpen(false); bookingTrigger.current?.focus(); }} />}
       <div className="agenda-view-label"><span>Vista de calendário</span></div>
       <div className="agenda-toolbar">
         <div className="calendar-navigation" aria-label="Navegação do calendário">

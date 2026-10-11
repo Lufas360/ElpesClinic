@@ -19,13 +19,12 @@ describe('empty monthly agenda', () => {
     render(<App />);
     const main = within(screen.getByRole('main'));
 
-    expect(main.getByRole('heading', { level: 1, name: 'Agenda' })).toBeInTheDocument();
+    expect(main.getByRole('heading', { level: 1, name: 'Calendários' })).toBeInTheDocument();
     expect(main.getByRole('table', { name: 'Setembro de 2026' })).toBeInTheDocument();
     expect(main.queryByText('Nenhuma consulta neste mês.')).not.toBeInTheDocument();
     expect(main.getAllByRole('article')).toHaveLength(28);
     expect(main.queryByText('Demonstração: ainda não é possível marcar consultas.')).not.toBeInTheDocument();
     expect(main.getByText(/Europe\/Lisbon/)).toBeInTheDocument();
-    expect(main.queryByRole('button', { name: /Nova consulta/i })).not.toBeInTheDocument();
 
     fireEvent.click(main.getByRole('button', { name: 'Mês seguinte' }));
     expect(main.getByRole('table', { name: 'Outubro de 2026' })).toBeInTheDocument();

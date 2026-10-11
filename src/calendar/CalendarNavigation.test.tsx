@@ -178,7 +178,6 @@ describe('demonstration calendar navigation and appointments', () => {
     expect(within(calendar).getByLabelText(/30 de setembro de 2026/i)).toBeInTheDocument();
     expect(within(calendar).queryByRole('article')).not.toBeInTheDocument();
     expect(screen.getByText('Nenhuma consulta neste mês.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Nova consulta/i })).not.toBeInTheDocument();
 
     moveMonth('Mês anterior');
     expect(screen.getByRole('table', { name: 'Setembro de 2026' })).toBeInTheDocument();

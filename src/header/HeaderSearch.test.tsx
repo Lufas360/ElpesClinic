@@ -165,7 +165,7 @@ describe('header search and calendar filtering', () => {
     fireEvent.submit(searchInput().closest('form')!);
     await waitFor(() => {
       expect(window.location.hash).toBe('#agenda');
-      expect(screen.getByRole('heading', { level: 1, name: 'Agenda' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: 'Calendários' })).toBeInTheDocument();
     });
     expect(searchInput()).toHaveValue('  Joao  ');
     expect(cards()).toHaveLength(3);
