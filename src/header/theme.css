@@ -1,0 +1,19 @@
+:root { --on-accent: #ffffff; --action-ink: #ffffff; color-scheme: light; }
+:root[data-theme="dark"] {
+  --surface: #171312;
+  --panel: #151110;
+  --ink: #ffffff;
+  --muted: #b8b1ad;
+  --accent: #ff6200;
+  --strong: #ffad80;
+  --line: #ff8a4440;
+  --wash: #ff620014;
+  --glow: #ff62001a;
+  --on-accent: #151110;
+  color-scheme: dark;
+}
+.theme-toggle { display: grid; place-items: center; flex-shrink: 0; min-width: 32px; height: 32px; padding: 0; border: 1px solid var(--line); background: transparent; color: var(--ink); font: 20px var(--body); cursor: pointer; }
+.theme-toggle:hover { background: var(--wash); }
+@media (max-width: 767px) {
+  .theme-toggle { min-width: 44px; height: 44px; }
+}

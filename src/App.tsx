@@ -3,6 +3,7 @@ import type { Schemas } from './api/client';
 import { useMe } from './api/queries';
 import CalendarView from './calendar/CalendarView';
 import HeaderSearch from './header/HeaderSearch';
+import ThemeToggle from './header/ThemeToggle';
 
 const pages = [
   ['dashboard', 'Dashboard'],
@@ -199,6 +200,7 @@ export default function App() {
         <header className="topbar frame">
           <HeaderSearch query={query} onChange={setQuery} onSubmit={() => { window.location.hash = 'agenda'; }} />
           <span className="demo-tag">DADOS DEMONSTRATIVOS</span>
+          <ThemeToggle />
           <span className="avatar top-avatar" aria-label={staff.name}>
             {staff.initials}
           </span>

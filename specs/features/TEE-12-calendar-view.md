@@ -48,7 +48,7 @@ Linear: https://linear.app/sumcap/issue/TEE-12 · Owner: Gonçalo · Status: app
 
 - Header search filters the current Agenda month live. On other routes, submitting with Enter opens Agenda with the query. It searches fictional appointment contact names and services; it does not introduce contact management or provider calls. Query stays available across month/page navigation and is not persisted.
 - The slash shortcut does not intercept modified keys or typing in input, textarea, select or contenteditable elements. Search remains labeled and keyboard operable, with a truthful filtered-empty message.
-- Theme uses the preview's white/teal and dark/orange palettes. Default is light; a saved valid preference overrides it. Storage failures are tolerated. The icon button indicates its state, names the action, and has a visible focus ring and a 44px mobile target.
+- Theme uses the preview's white/teal and dark/orange palettes. Default is light; a saved valid preference overrides it (versioned local key `elpes-clinic:theme:v1`, values `light`/`dark`). Storage failures are tolerated. The root exposes `data-theme` for the selected palette. The icon button names the action “Ativar modo escuro” or “Ativar modo claro”, indicates whether dark mode is pressed, and has a visible focus ring and a 44px mobile target. Changing theme preserves the current query/month.
 
 ## Out of scope and open questions
 
