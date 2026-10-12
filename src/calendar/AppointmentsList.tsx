@@ -1,5 +1,3 @@
-import React from 'react';
-
 // Tem de ter a palavra "export" aqui!
 export interface Appointment {
   date: string;
@@ -45,7 +43,7 @@ export function AppointmentsList({ appointments }: AppointmentsListProps) {
       
       {/* Mensagem caso não existam consultas */}
       {appointments.length === 0 && (
-        <p className="empty">Nenhuma consulta neste mês.</p>
+        <p className="empty">A agenda real ainda não está ligada. Não há consultas para apresentar.</p>
       )}
     </div>
   );

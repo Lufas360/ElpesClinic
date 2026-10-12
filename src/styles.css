@@ -340,6 +340,9 @@ h1 {
   display: inline-flex;
   position: relative;
   padding: 1px;
+  border: 0;
+  background: transparent;
+  appearance: none;
   isolation: isolate;
   color: var(--panel);
   cursor: pointer;
@@ -779,6 +782,134 @@ select.control {
   white-space: nowrap;
 }
 
+.appointment-dialog {
+  position: fixed;
+  width: min(520px, calc(100% - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 60px);
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--accent);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 10px 80px #183c3c20;
+}
+
+.appointment-dialog[open] {
+  inset: 0;
+  margin: auto;
+}
+
+.appointment-dialog::backdrop {
+  background: #153b3b55;
+  backdrop-filter: blur(3px);
+}
+
+.dialog-inner {
+  position: relative;
+  padding: 32px;
+  background: radial-gradient(150% 150% at 0 0, var(--wash), transparent 90%);
+}
+
+.dialog-inner h2 {
+  margin: 12px 38px 10px 0;
+  font-size: 24px;
+  text-transform: uppercase;
+}
+
+.dialog-inner > p {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.icon-button {
+  display: grid;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 20px;
+}
+
+.icon-button:hover {
+  background: var(--wash);
+}
+
+.dialog-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+
+.form {
+  display: grid;
+  gap: 15px;
+  margin-top: 24px;
+}
+
+.form label {
+  display: grid;
+  gap: 5px;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.form input,
+.form select {
+  width: 100%;
+  min-height: 41px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--panel);
+  color: var(--ink);
+  font: 12px var(--body);
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.dialog-note {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.dialog-error {
+  padding: 9px 11px;
+  border-left: 2px solid var(--accent);
+  background: var(--wash);
+  color: var(--strong);
+  font-size: 12px;
+}
+
+.form .actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 8px;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .appointment-dialog[open] {
+    inset: auto 0 0;
+    width: 100%;
+    max-height: calc(100dvh - 48px);
+    margin: 0;
+    border-bottom: 0;
+  }
+
+  .dialog-inner {
+    padding: 30px 22px calc(25px + env(safe-area-inset-bottom));
+  }
+}
+
 @media (max-width: 767px) {
   .workspace-tabs {
     gap: 18px;
@@ -809,6 +940,14 @@ select.control {
   .table-wrap td {
     padding-right: 12px;
     padding-left: 12px;
+  }
+
+  .form-row {
+    grid-template-columns: 1fr;
+  }
+
+  .form .actions {
+    flex-wrap: wrap;
   }
 }
 
