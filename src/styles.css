@@ -583,6 +583,235 @@ h1 {
   color: var(--muted);
 }
 
+/* Agenda: tabs, toolbar and appointment list */
+.workspace-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 24px;
+  min-height: 46px;
+  padding: 0 22px;
+  margin-right: -22px;
+  margin-left: -22px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.workspace-tabs button {
+  position: relative;
+  padding: 12px 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.workspace-tabs button.active {
+  color: var(--strong);
+  font-weight: 700;
+}
+
+.workspace-tabs button.active::after {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  background: var(--accent);
+  content: '';
+}
+
+.calendar-layout,
+.calendar-workspace {
+  min-width: 0;
+  width: 100%;
+}
+
+.work-toolbar {
+  display: flex;
+  min-height: 64px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.toolbar-group {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.control {
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--ink);
+  font: 12px var(--body);
+}
+
+button.control {
+  cursor: pointer;
+}
+
+button.control:hover,
+.control:focus-visible {
+  border-color: var(--accent);
+  background: var(--wash);
+}
+
+select.control {
+  min-width: 72px;
+  cursor: pointer;
+}
+
+.month-label {
+  min-width: 140px;
+  padding: 0 8px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: center;
+}
+
+.calendar-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.calendar-key .dot {
+  width: 5px;
+  height: 5px;
+  margin-right: 4px;
+  background: var(--accent);
+  box-shadow: 0 0 5px var(--accent);
+}
+
+.calendar-key .muted {
+  color: var(--muted);
+}
+
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  padding: 0;
+}
+
+.table-wrap table {
+  width: 100%;
+  min-width: 650px;
+  border-collapse: collapse;
+  background: var(--panel);
+  color: var(--ink);
+  text-align: left;
+}
+
+.table-wrap th {
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--wash);
+  color: var(--muted);
+  font: 10px var(--heading);
+  font-weight: 500;
+  letter-spacing: .35px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.table-wrap td {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.table-wrap tbody tr:hover {
+  background: var(--surface);
+}
+
+.table-wrap td button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--strong);
+  cursor: pointer;
+  font: inherit;
+}
+
+.table-wrap td button:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--wash);
+  color: var(--strong);
+  font: 10px/1.5 var(--heading);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.empty {
+  padding: 24px 18px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .workspace-tabs {
+    gap: 18px;
+    padding: 0 14px;
+    margin-right: -14px;
+    margin-left: -14px;
+  }
+
+  .work-toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 0;
+  }
+
+  .month-label {
+    min-width: 112px;
+  }
+
+  .calendar-key {
+    margin-left: 0;
+  }
+
+  .table-wrap {
+    padding: 0;
+  }
+
+  .table-wrap th,
+  .table-wrap td {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+}
+
 .footer {
   display: flex;
   justify-content: space-between;

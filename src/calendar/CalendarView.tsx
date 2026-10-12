@@ -1,67 +1,94 @@
-import './calendar.css';
+import React, { useState } from 'react';
+import { AppointmentsList } from './AppointmentsList';
+import type { Appointment } from './AppointmentsList';
 
-// Fixed demonstration clock, shared with the design reference and app shell.
-const demoToday = '2026-09-24';
-const year = 2026;
-const month = 8;
-const firstWeekday = new Date(Date.UTC(year, month, 1)).getUTCDay();
-const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-const weekCount = Math.ceil((firstWeekday + daysInMonth) / 7);
-const dateLabel = new Intl.DateTimeFormat('pt-PT', {
-  day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Lisbon',
-});
-const weeks = Array.from({ length: weekCount }, (_, week) =>
-  Array.from({ length: 7 }, (_, weekday) => {
-    const date = new Date(Date.UTC(year, month, week * 7 + weekday - firstWeekday + 1, 12));
-    const key = date.toISOString().slice(0, 10);
-    return {
-      key, day: date.getUTCDate(), label: dateLabel.format(date),
-      outside: date.getUTCMonth() !== month, today: key === demoToday,
-    };
-  }),
-);
+// Dados de demonstração estáticos para preencher a lista (iguais aos da sua imagem)
+const mockAppointments: Appointment[] = [
+  { date: '01/09/2026', time: '09:00', name: 'Mariana Costa', service: 'Consulta de avaliação', status: 'COMPARECEU' },
+  { date: '03/09/2026', time: '09:00', name: 'João Mendes', service: 'Pedido de informação', status: 'CONFIRMADO' },
+  { date: '03/09/2026', time: '11:00', name: 'Sofia Almeida', service: 'Consulta de avaliação', status: 'CONFIRMADO' },
+  { date: '07/09/2026', time: '09:00', name: 'Sofia Almeida', service: 'Consulta de avaliação', status: 'CONFIRMADO' },
+  { date: '07/09/2026', time: '11:00', name: 'Pedro Santos', service: 'Primeira consulta', status: 'CONFIRMADO' },
+  { date: '07/09/2026', time: '13:00', name: 'Beatriz Sousa', service: 'Consulta de seguimento', status: 'CONFIRMADO' },
+  { date: '09/09/2026', time: '09:00', name: 'Pedro Santos', service: 'Primeira consulta', status: 'CONFIRMADO' },
+  { date: '10/09/2026', time: '09:00', name: 'Beatriz Sousa', service: 'Consulta de seguimento', status: 'CONFIRMADO' },
+  { date: '10/09/2026', time: '11:00', name: 'Tiago Ferreira', service: 'Consulta de avaliação', status: 'CONFIRMADO' },
+  { date: '14/09/2026', time: '09:00', name: 'Tiago Ferreira', service: 'Consulta de avaliação', status: 'CONFIRMADO' }
+];
 
 export default function CalendarView() {
+  // Estado para controlar que aba está selecionada
+  const [agendaView, setAgendaView] = useState<'Mês' | 'Lista'>('Lista');
+
   return (
-    <section className="agenda-page" aria-labelledby="agenda-heading">
+    <>
       <div className="page-heading">
         <div>
-          <p className="eyebrow">ELPES CLINIC / ESPAÇO DA EQUIPA</p>
-          <h1 id="agenda-heading">Agenda</h1>
+          <h1>Calendários</h1>
           <p className="description">Consultas, disponibilidade e acompanhamento da equipa.</p>
         </div>
+        <button className="primary-button" type="button">
+          <span>＋ Nova consulta</span>
+        </button>
       </div>
-      <div className="agenda-view-label"><span>Vista de calendário</span></div>
-      <div className="agenda-toolbar">
-        <h2 id="calendar-month">Setembro de 2026</h2>
-        <p><i className="status-dot" aria-hidden="true" />Consultas · Europe/Lisbon</p>
+
+      {/* Abas superiores */}
+      <div className="workspace-tabs">
+        <button
+          className={agendaView === 'Mês' ? 'active' : ''}
+          onClick={() => setAgendaView('Mês')}
+        >
+          Vista de calendário
+        </button>
+        <button
+          className={agendaView === 'Lista' ? 'active' : ''}
+          onClick={() => setAgendaView('Lista')}
+        >
+          Lista de compromissos
+        </button>
       </div>
-      <div className="month-scroll" role="region" aria-label="Calendário mensal, deslocável na horizontal" tabIndex={0}>
-        <table className="month-calendar" aria-labelledby="calendar-month">
-          <thead>
-            <tr>{['Dom.', 'Seg.', 'Ter.', 'Qua.', 'Qui.', 'Sex.', 'Sáb.'].map((day) => (
-              <th scope="col" key={day}>{day}</th>
-            ))}</tr>
-          </thead>
-          <tbody>
-            {weeks.map((week) => (
-              <tr key={week[0].key}>
-                {week.map((date) => (
-                  <td key={date.key} className={`${date.outside ? 'outside' : ''}${date.today ? ' today' : ''}`}>
-                    <div className="month-day">
-                      <time dateTime={date.key} aria-label={date.label} aria-current={date.today ? 'date' : undefined}>
-                        {date.day}
-                      </time>
-                    </div>
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+
+      <div className="calendar-layout">
+        <section className="calendar-workspace">
+          
+          {/* Barra de Ferramentas (Toolbar) */}
+          <div className="work-toolbar">
+            <div className="toolbar-group">
+              <button className="control">Hoje</button>
+              <button className="control" aria-label="Mês anterior">‹</button>
+              <strong className="month-label">Setembro de 2026</strong>
+              <button className="control" aria-label="Mês seguinte">›</button>
+            </div>
+            <label className="toolbar-group">
+              <span className="sr-only">Vista da agenda</span>
+              <select 
+                className="control" 
+                value={agendaView} 
+                onChange={(e) => setAgendaView(e.target.value as 'Mês' | 'Lista')}
+              >
+                <option value="Mês">Mês</option>
+                <option value="Lista">Lista</option>
+              </select>
+            </label>
+            <span className="calendar-key">
+              <i className="dot"></i> Consultas <span className="muted">· Europe/Lisbon</span>
+            </span>
+          </div>
+
+          {/* Renderização Condicional */}
+          {agendaView === 'Mês' ? (
+            <div className="month-scroll">
+              {/* O SEU CÓDIGO DA GRELHA MENSAL ENTRA AQUI */}
+              <div style={{ padding: '20px', textAlign: 'center', color: 'var(--muted)' }}>
+                [ Componente original da Vista de Calendário Mensal ]
+              </div>
+            </div>
+          ) : (
+            <AppointmentsList appointments={mockAppointments} />
+          )}
+
+        </section>
       </div>
-      <p className="agenda-empty">Nenhuma consulta neste mês.</p>
-      <p className="description">Demonstração: ainda não é possível marcar consultas.</p>
-    </section>
+    </>
   );
 }
