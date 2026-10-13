@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import AppointmentForm from './AppointmentForm';
+import { AppointmentsList } from './AppointmentsList';
 import { demoAppointments, type DemoAppointment } from './demoAppointments';
 import './calendar.css';
 
@@ -30,6 +31,7 @@ export default function CalendarView({ query = '', records = demoAppointments, o
 }) {
   const appointments = records.map(displayAppointment).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const [monthOffset, setMonthOffset] = useState(0);
+  const [agendaView, setAgendaView] = useState<'Mês' | 'Lista'>('Mês');
   const [bookingOpen, setBookingOpen] = useState(false);
   const bookingTrigger = useRef<HTMLButtonElement>(null);
   const [notice, setNotice] = useState('');
@@ -73,7 +75,10 @@ export default function CalendarView({ query = '', records = demoAppointments, o
         setNotice(`Consulta guardada nesta sessão.${hidden ? ' Limpe a pesquisa para a ver no calendário.' : ''}`);
       }} />}
       {notice && <p className="booking-notice" role="status">{notice}</p>}
-      <div className="agenda-view-label"><span>Vista de calendário</span></div>
+      <div className="agenda-view-label" role="group" aria-label="Vistas da agenda">
+        <button type="button" aria-pressed={agendaView === 'Mês'} onClick={() => setAgendaView('Mês')}>Vista de calendário</button>
+        <button type="button" aria-pressed={agendaView === 'Lista'} onClick={() => setAgendaView('Lista')}>Lista de compromissos</button>
+      </div>
       <div className="agenda-toolbar">
         <div className="calendar-navigation" aria-label="Navegação do calendário">
           <button className="calendar-control" onClick={() => setMonthOffset(0)}>Hoje</button>
@@ -81,9 +86,15 @@ export default function CalendarView({ query = '', records = demoAppointments, o
           <h2 id="calendar-month" aria-live="polite" aria-atomic="true">{title}</h2>
           <button className="calendar-control" aria-label="Mês seguinte" title="Mês seguinte" onClick={() => setMonthOffset((offset) => offset + 1)}>›</button>
         </div>
+        <label>
+          <span className="sr-only">Vista da agenda</span>
+          <select className="calendar-control" value={agendaView} onChange={(event) => setAgendaView(event.target.value === 'Lista' ? 'Lista' : 'Mês')}>
+            <option>Mês</option><option>Lista</option>
+          </select>
+        </label>
         <p><i className="status-dot" aria-hidden="true" />Consultas · Europe/Lisbon</p>
       </div>
-      <div className="month-scroll" role="region" aria-label="Calendário mensal, deslocável na horizontal" tabIndex={0}>
+      {agendaView === 'Lista' ? <AppointmentsList appointments={visibleAppointments} month={title} /> : <div className="month-scroll" role="region" aria-label="Calendário mensal, deslocável na horizontal" tabIndex={0}>
         <table className="month-calendar" aria-labelledby="calendar-month">
           <thead>
             <tr>{['Dom.', 'Seg.', 'Ter.', 'Qua.', 'Qui.', 'Sex.', 'Sáb.'].map((day) => (
@@ -116,9 +127,9 @@ export default function CalendarView({ query = '', records = demoAppointments, o
             ))}
           </tbody>
         </table>
-      </div>
-      {monthAppointments.length === 0 && <p className="agenda-empty">Nenhuma consulta neste mês.</p>}
-      {monthAppointments.length > 0 && visibleAppointments.length === 0 && <p className="agenda-empty" role="status">Nenhuma consulta corresponde à pesquisa.</p>}
+      </div>}
+      {monthAppointments.length === 0 && <p className={`agenda-empty${agendaView === 'Lista' ? ' agenda-list-empty' : ''}`}>Nenhuma consulta neste mês.</p>}
+      {monthAppointments.length > 0 && visibleAppointments.length === 0 && <p className={`agenda-empty${agendaView === 'Lista' ? ' agenda-list-empty' : ''}`} role="status">Nenhuma consulta corresponde à pesquisa.</p>}
     </section>
   );
 }

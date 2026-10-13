@@ -2,6 +2,9 @@
 
 .agenda-view-label {
   display: flex;
+  gap: 24px;
+  overflow-x: auto;
+  white-space: nowrap;
   min-height: 44px;
   margin: 0 -22px;
   padding: 0 22px;
@@ -9,12 +12,46 @@
   background: var(--panel);
 }
 
-.agenda-view-label span {
+.agenda-view-label button {
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
   padding: 12px 0;
-  border-bottom: 2px solid var(--accent);
-  color: var(--strong);
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
   font-size: 12px;
+}
+
+.agenda-view-label button[aria-pressed="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--strong);
   font-weight: 600;
+}
+
+.agenda-view-label button:focus-visible { outline-offset: -3px; }
+
+.appointments-scroll { max-width: 100%; overflow-x: auto; background: var(--panel); }
+.appointments-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.appointments-table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
+.appointments-table th {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--wash);
+  color: var(--muted);
+  font: 11px var(--heading);
+  text-transform: uppercase;
+}
+.appointments-table td { padding: 17px 18px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.appointment-state {
+  display: inline-flex;
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  background: var(--wash);
+  color: var(--strong);
+  font: 10px/1.5 var(--heading);
+  text-transform: uppercase;
+  letter-spacing: .4px;
 }
 
 .agenda-toolbar {
@@ -32,6 +69,15 @@
 }
 
 .agenda-toolbar p { margin-left: auto; font-size: 11px; }
+
+.agenda-toolbar .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 .month-scroll {
   overflow-x: auto;
@@ -73,6 +119,13 @@
 .month-day > time { display: block; margin: 0 3px 7px; text-align: right; font-size: 11px; }
 .today .month-day > time { color: var(--strong); font-weight: 700; }
 .agenda-empty { padding: 16px 0 4px; color: var(--muted); font-size: 12px; }
+.agenda-list-empty {
+  padding: 45px;
+  border: 1px dashed var(--line);
+  background: var(--panel);
+  font-size: 14px;
+  text-align: center;
+}
 
 .calendar-navigation { display: flex; align-items: center; gap: 8px; }
 .calendar-control {
@@ -111,7 +164,7 @@
 }
 
 @media (max-width: 767px) {
-  .agenda-view-label { margin: 0 -14px; padding: 0 14px; }
+  .agenda-view-label { margin: 0 -14px; padding: 0 14px; gap: 18px; }
   .month-day { min-height: 124px; }
   .calendar-control { min-width: 44px; min-height: 44px; }
   .month-event small, .month-event-contact, .month-event-status { display: block; }
