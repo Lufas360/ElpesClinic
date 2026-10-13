@@ -3,6 +3,7 @@ import type { Schemas } from './api/client';
 import { useMe } from './api/queries';
 import CalendarView from './calendar/CalendarView';
 import { demoAppointments, type DemoAppointment } from './calendar/demoAppointments';
+import { demoContacts, type DemoContact } from './calendar/demoContacts';
 import HeaderSearch from './header/HeaderSearch';
 import ThemeToggle from './header/ThemeToggle';
 
@@ -153,6 +154,7 @@ export default function App() {
   const [page, setPage] = useState<Page>(getPage);
   const [query, setQuery] = useState('');
   const [appointments, setAppointments] = useState<readonly DemoAppointment[]>(demoAppointments);
+  const [contacts, setContacts] = useState<readonly DemoContact[]>(demoContacts);
 
   useEffect(() => {
     const onHashChange = () => setPage(getPage());
@@ -203,7 +205,7 @@ export default function App() {
           <HeaderSearch query={query} onChange={setQuery} onSubmit={() => { window.location.hash = 'agenda'; }} />
           <span className="demo-tag">DADOS DEMONSTRATIVOS</span>
           <ThemeToggle />
-          <span className="avatar top-avatar" aria-label={staff.name}>
+          <span className="avatar top-avatar" role="img" aria-label={staff.name}>
             {staff.initials}
           </span>
         </header>
@@ -218,7 +220,12 @@ export default function App() {
           {page === 'dashboard' ? (
             <Dashboard />
           ) : page === 'agenda' ? (
-            <CalendarView query={query} records={appointments} onCreate={(appointment) => setAppointments((records) => [...records, appointment])} />
+            <CalendarView query={query} records={appointments} contacts={contacts} onCreate={(appointment) => {
+              const contactId = `session-contact-${appointment.id}`;
+              setContacts((records) => [...records, { id: contactId, name: appointment.contact, interest: appointment.service, stage: 'Novo contacto' }]);
+              setAppointments((records) => [...records, { ...appointment, contactId }]);
+            }} onStageChange={(id, stage) => setContacts((records) => records.map((contact) => contact.id === id ? { ...contact, stage } : contact))}
+              onStatusChange={(id, status) => setAppointments((records) => records.map((appointment) => appointment.id === id ? { ...appointment, status } : appointment))} />
           ) : (
             <section className="placeholder frame">
               <p className="eyebrow">ELPES CLINIC / ESPAÇO DA EQUIPA</p>

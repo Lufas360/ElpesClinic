@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import type { DemoAppointment } from './demoAppointments';
+import { useEffect, useRef, useState } from 'react';
+import { appointmentStates, isAppointmentStatus, type AppointmentStatus, type DemoAppointment } from './demoAppointments';
 import './appointment-details.css';
 
 const icons = {
@@ -10,12 +10,15 @@ const icons = {
 };
 const indicated = (value?: string) => value?.trim() || 'Não indicado';
 
-export default function AppointmentDetails({ appointment, onClose }: {
+export default function AppointmentDetails({ appointment, onClose, onStatusChange, onOpenContact }: {
   appointment: DemoAppointment & { date: string; time: string };
   onClose: () => void;
+  onStatusChange?: (id: string, status: AppointmentStatus) => void;
+  onOpenContact: (trigger: HTMLButtonElement) => void;
 }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
+  const [feedback, setFeedback] = useState('');
   useEffect(() => {
     closeButton.current?.focus();
     if (panel.current) panel.current.scrollTop = 0;
@@ -51,9 +54,18 @@ export default function AppointmentDetails({ appointment, onClose }: {
             <div><dt>{label}</dt><dd>{value}</dd></div>
           </div>
         ))}</dl>
-        <p className="detail-status"><span>Estado</span><span>{appointment.status}</span></p>
+        <label className="detail-status">Estado
+          <select value={appointment.status} disabled={!onStatusChange} onChange={(event) => {
+            const status = event.target.value;
+            if (!isAppointmentStatus(status) || status === appointment.status || !onStatusChange) return;
+            onStatusChange(appointment.id, status);
+            setFeedback(`Estado atualizado para ${status} nesta sessão de demonstração.`);
+          }}>{appointmentStates.map((status) => <option key={status}>{status}</option>)}</select>
+        </label>
         <p className="detail-note">Exemplo local · Não altera calendários reais. · Europe/Lisbon</p>
+        <p className="detail-feedback" role="status">{feedback}</p>
       </div>
+      <footer><button type="button" className="secondary-button" onClick={(event) => onOpenContact(event.currentTarget)}><span>Abrir contacto</span></button></footer>
     </aside>
   );
 }

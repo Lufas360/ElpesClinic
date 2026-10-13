@@ -64,7 +64,7 @@ describe('appointment details', () => {
     expect(selected).toHaveFocus();
   });
 
-  it('uses the Lisbon date and time, honest missing metadata, and read-only state', () => {
+  it('uses the Lisbon date and time, honest missing metadata, and the current state', () => {
     render(<CalendarView records={records} onCreate={vi.fn()} />);
     fireEvent.click(cardTrigger());
     expect(panel()).toHaveTextContent('01/09/2026');
@@ -77,8 +77,8 @@ describe('appointment details', () => {
     expect(within(panel()).getAllByText('Não indicado').length).toBeGreaterThanOrEqual(6);
     expect(panel()).not.toHaveTextContent(/Google Calendar|Equipa clínica|30 min/);
     expect(within(panel()).getAllByText(records[0].contact)).toHaveLength(1);
-    expect(within(panel()).queryByRole('combobox')).not.toBeInTheDocument();
-    expect(within(panel()).queryByRole('button', { name: 'Abrir contacto' })).not.toBeInTheDocument();
+    expect(within(panel()).getByRole('combobox', { name: 'Estado' })).toHaveValue('Confirmado');
+    expect(within(panel()).getByRole('button', { name: 'Abrir contacto' })).toBeInTheDocument();
   });
 
   it('closes hidden selection and does not reopen it when the search clears', () => {

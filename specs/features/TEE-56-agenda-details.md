@@ -16,7 +16,7 @@ Linear: https://linear.app/sumcap/issue/TEE-56 · Owner: Gonçalo · Status: app
 - [ ] Selecting an appointment in either view opens the reference complementary details panel, with Lisbon time, contact and available operational fields. Missing metadata is labeled honestly.
 - [ ] Closing details with its button or Escape restores focus; selecting another appointment updates the panel. Calendar context remains visible on desktop, with a scrollable side overlay on mobile.
 - [ ] State changes update that appointment in both views for this session only, announce the change, and never change a journey stage or imply a provider write.
-- [ ] The contact action shows the available fictional contact information in the shared dialog pattern and returns to the panel on close.
+- [ ] The contact action opens the reference popup with name, interest/channel, Etapa da jornada and Guardar no exemplo; explicit save persists the fictional contact stage in this session and close discards drafts. It returns to the panel without changing appointment attendance.
 
 ## Test cases
 
@@ -33,6 +33,8 @@ Linear: https://linear.app/sumcap/issue/TEE-56 · Owner: Gonçalo · Status: app
 | 9 | Mobile / dark theme | Open details | Readable panel, internal scrolling, accessible close, no page overflow | 2 |
 | 10 | Appointment details | Change state and switch views | Only chosen record changes; state persists in session, not a provider write or stage change | 3 |
 | 11 | Details with a contact | Open and close contact dialog by keyboard | Only one modal; available fictional information; focus returns to panel | 3 |
+| 12 | A linked fictional contact | Edit and save its stage, or dismiss a draft | Explicit saves persist across appointments/routes; dismissal discards; attendance stays independent | 3 |
+| 13 | A newly booked contact shares an existing name | Open its popup | A separate contact ID, unknown origin and new stage prevent name-based identity merging | 3 |
 
 ## Checkpoints
 
@@ -45,3 +47,4 @@ Linear: https://linear.app/sumcap/issue/TEE-56 · Owner: Gonçalo · Status: app
 - Google authorization, synchronization, provider writes, persistent storage, journey-stage synchronization, rescheduling and cancellation flows.
 - Appointment-detail triggers and contact interactions arrive in checkpoints 2 and 3. Checkpoint 1 shows plain contact text in the table to avoid an inactive action.
 - Preserve existing search, themes and validated booking rather than adopting the source branch's placeholder monthly grid or duplicate booking form.
+- The author corrected checkpoint 3 on 13 October 2026 to require the complete reference contact popup, including explicit local journey-stage edits. This replaces the initial read-only contact-dialog interpretation; no provider writes or attendance-stage synchronization is added.

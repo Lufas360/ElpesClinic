@@ -25,7 +25,13 @@
 .detail-field dt { font-size: 11px; color: var(--muted); margin-bottom: 3px; }
 .detail-field dd { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
 .detail-status { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding-top: 20px; font-size: 12px; }
-.detail-status > span:last-child { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 4px; }
+.detail-status select { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--ink); font: 12px var(--body); }
+.detail-status select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.appointment-details > footer { padding: 15px 20px; border-top: 1px solid var(--line); }
+.appointment-details > footer button { border: 0; background: transparent; }
+.detail-feedback { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.contact-note { font-size: 13px; color: var(--muted); }
+#contact-title { overflow-wrap: anywhere; }
 .detail-note { font-size: 10px; color: var(--muted); margin-top: 15px; }
 .month-event { padding: 0; }
 .month-event > button { display: block; width: 100%; border: 0; background: none; color: inherit; padding: 4px 5px; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import AppointmentForm from './AppointmentForm';
 import { AppointmentsList } from './AppointmentsList';
 import AppointmentDetails from './AppointmentDetails';
-import { demoAppointments, type DemoAppointment } from './demoAppointments';
+import ContactDetails from './ContactDetails';
+import { demoContacts, type DemoContact, type JourneyStage } from './demoContacts';
+import { demoAppointments, type AppointmentStatus, type DemoAppointment } from './demoAppointments';
 import './calendar.css';
 
 // Fixed demonstration clock, shared with the design reference and app shell.
@@ -27,15 +29,19 @@ const displayAppointment = (appointment: DemoAppointment) => {
 
 const normalizeSearch = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-PT').trim();
 
-export default function CalendarView({ query = '', records = demoAppointments, onCreate }: {
+export default function CalendarView({ query = '', records = demoAppointments, contacts = demoContacts, onCreate, onStatusChange, onStageChange }: {
   query?: string; records?: readonly DemoAppointment[]; onCreate: (appointment: DemoAppointment) => void;
+  onStatusChange?: (id: string, status: AppointmentStatus) => void;
+  contacts?: readonly DemoContact[]; onStageChange?: (id: string, stage: JourneyStage) => void;
 }) {
   const appointments = records.map(displayAppointment).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const [monthOffset, setMonthOffset] = useState(0);
   const [agendaView, setAgendaView] = useState<'Mês' | 'Lista'>('Mês');
-  const [bookingOpen, setBookingOpen] = useState(false);
+  const [dialog, setDialog] = useState<'booking' | 'contact' | null>(null);
   const bookingTrigger = useRef<HTMLButtonElement>(null);
+  const contactTrigger = useRef<HTMLButtonElement | null>(null);
   const [notice, setNotice] = useState('');
+  const [contactNotice, setContactNotice] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const detailTrigger = useRef<HTMLButtonElement | null>(null);
   const workspace = useRef<HTMLDivElement>(null);
@@ -55,9 +61,10 @@ export default function CalendarView({ query = '', records = demoAppointments, o
   useEffect(() => {
     if (selectedId && !visibleSelection) {
       setSelectedId(null);
+      if (dialog === 'contact') setDialog(null);
       if (document.activeElement === document.body) workspace.current?.focus();
     }
-  }, [selectedId, visibleSelection]);
+  }, [selectedId, visibleSelection, dialog]);
   function selectAppointment(id: string, trigger: HTMLButtonElement) {
     detailTrigger.current = trigger;
     setSelectedId(id);
@@ -89,17 +96,23 @@ export default function CalendarView({ query = '', records = demoAppointments, o
           <h1 id="agenda-heading">Calendários</h1>
           <p className="description">Consultas, disponibilidade e acompanhamento da equipa.</p>
         </div>
-        <button ref={bookingTrigger} className="primary-button" onClick={() => setBookingOpen(true)}>
+        <button ref={bookingTrigger} className="primary-button" onClick={() => setDialog('booking')}>
           <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M12 3v18M3 12h18" /></svg>Nova consulta</span>
         </button>
       </div>
-      {bookingOpen && <AppointmentForm onDismiss={() => { setBookingOpen(false); bookingTrigger.current?.focus(); }} onCreate={(appointment, date) => {
+      {dialog === 'booking' && <AppointmentForm onDismiss={() => { setDialog(null); bookingTrigger.current?.focus(); }} onCreate={(appointment, date) => {
         onCreate(appointment);
         setMonthOffset((Number(date.slice(0, 4)) - 2026) * 12 + Number(date.slice(5, 7)) - 9);
         const hidden = !normalizeSearch(`${appointment.contact} ${appointment.service}`).includes(normalizeSearch(query));
         setNotice(`Consulta guardada nesta sessão.${hidden ? ' Limpe a pesquisa para a ver no calendário.' : ''}`);
       }} />}
+      {dialog === 'contact' && selectedAppointment && <ContactDetails contact={selectedAppointment.contact} service={selectedAppointment.service}
+        record={contacts.find((contact) => contact.id === selectedAppointment.contactId)} onSave={onStageChange && ((id, stage) => {
+          onStageChange(id, stage); setContactNotice(`Etapa ${stage} guardada nesta sessão de demonstração.`);
+        })}
+        onDismiss={() => { setDialog(null); contactTrigger.current?.focus(); }} />}
       {notice && <p className="booking-notice" role="status">{notice}</p>}
+      {contactNotice && <p className="detail-feedback" role="status">{contactNotice}</p>}
       <div className="agenda-view-label" role="group" aria-label="Vistas da agenda">
         <button type="button" aria-pressed={agendaView === 'Mês'} onClick={() => changeView('Mês')}>Vista de calendário</button>
         <button type="button" aria-pressed={agendaView === 'Lista'} onClick={() => changeView('Lista')}>Lista de compromissos</button>
@@ -162,7 +175,8 @@ export default function CalendarView({ query = '', records = demoAppointments, o
       {monthAppointments.length === 0 && <p className={`agenda-empty${agendaView === 'Lista' ? ' agenda-list-empty' : ''}`}>Nenhuma consulta neste mês.</p>}
       {monthAppointments.length > 0 && visibleAppointments.length === 0 && <p className={`agenda-empty${agendaView === 'Lista' ? ' agenda-list-empty' : ''}`} role="status">Nenhuma consulta corresponde à pesquisa.</p>}
       </div>
-      {selectedAppointment && <AppointmentDetails appointment={selectedAppointment} onClose={closeDetails} />}
+      {selectedAppointment && <AppointmentDetails key={selectedAppointment.id} appointment={selectedAppointment} onClose={closeDetails}
+        onStatusChange={onStatusChange} onOpenContact={(trigger) => { contactTrigger.current = trigger; setDialog('contact'); }} />}
       </div>
     </section>
   );

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import App from '../App';
+import App from '../test/TestApp';
 import { readFileSync } from 'node:fs';
 
 // All contacts and appointment slots come from the synthetic design reference.

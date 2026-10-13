@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import App from '../App';
+import App from '../test/TestApp';
 
 // These names and services belong to the existing synthetic demonstration fixtures.
 const filteredEmpty = /(?:nenhuma|sem).*(?:pesquisa|resultado|correspond)/i;
