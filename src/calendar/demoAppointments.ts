@@ -5,6 +5,12 @@ export interface DemoAppointment {
   service: string;
   startsAt: string;
   status: 'Confirmado' | 'Compareceu';
+  durationMinutes?: number;
+  owner?: string;
+  calendar?: string;
+  guests?: readonly string[];
+  room?: string;
+  origin?: string;
 }
 
 const contacts = [
@@ -20,7 +26,9 @@ function appointment(day: number, utcHour: number, contactIndex: number,
   status: DemoAppointment['status'] = 'Confirmado', minute = 0, service?: string): DemoAppointment {
   const startsAt = new Date(Date.UTC(2026, 8, day, utcHour, minute)).toISOString().replace('.000Z', 'Z');
   return { id: `demo-${startsAt}`, startsAt, contact: contacts[contactIndex][0],
-    service: service ?? contacts[contactIndex][1], status };
+    service: service ?? contacts[contactIndex][1], status, durationMinutes: 30,
+    owner: 'Equipa clínica', calendar: 'Consultas · Google Calendar',
+    guests: [contacts[contactIndex][0]], room: 'Gabinete 01', origin: 'Marcação pela receção' };
 }
 
 // These September fixtures use UTC instants; Lisbon's display offset is handled by Intl.

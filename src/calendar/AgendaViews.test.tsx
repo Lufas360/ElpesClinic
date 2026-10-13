@@ -71,7 +71,7 @@ describe('shared calendar and appointment list views', () => {
     expect(viewSelector()).toHaveValue(month.value);
   });
 
-  it('shows read-only rows with all five columns in chronological Lisbon order', () => {
+  it('shows rows with all five columns in chronological Lisbon order', () => {
     const records: DemoAppointment[] = [
       { id: 'late', contact: 'Contacto Tarde', service: 'Consulta de seguimento', startsAt: '2026-09-24T13:00:00Z', status: 'Confirmado' },
       { id: 'early', contact: 'Contacto Cedo', service: 'Consulta de avaliação', startsAt: '2026-09-01T08:30:00Z', status: 'Compareceu' },
@@ -87,11 +87,11 @@ describe('shared calendar and appointment list views', () => {
       ['24/09/2026', '09:00', 'Contacto Meio', 'Primeira consulta', 'Confirmado'],
       ['24/09/2026', '14:00', 'Contacto Tarde', 'Consulta de seguimento', 'Confirmado'],
     ]);
-    expect(within(table).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(table).getAllByRole('button')).toHaveLength(3);
     expect(within(table).queryByRole('link')).not.toBeInTheDocument();
     expect(dataRows().every((row) => !row.hasAttribute('tabindex'))).toBe(true);
     fireEvent.click(within(dataRows()[0]).getByText('Contacto Cedo'));
-    expect(screen.queryByRole('complementary', { name: /detalhes/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: /detalhes/i })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 

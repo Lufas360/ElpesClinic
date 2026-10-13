@@ -1,0 +1,43 @@
+.agenda-layout { display: flex; position: relative; align-items: stretch; }
+.agenda-workspace { flex: 1; min-width: 0; }
+.appointment-details {
+  width: 350px;
+  flex-shrink: 0;
+  align-self: flex-start;
+  position: sticky;
+  top: 15px;
+  max-height: calc(100dvh - 30px);
+  overflow-y: auto;
+  margin-left: 18px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: -5px 0 20px var(--glow);
+}
+.appointment-details > header { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 1; }
+.appointment-details > header h3 { font: 500 14px var(--body); }
+.appointment-details > header button { border: 1px solid var(--line); background: var(--panel); min-width: 32px; height: 32px; font-size: 20px; cursor: pointer; }
+.appointment-details > header button:hover { background: var(--wash); }
+.detail-content { padding: 20px; }
+.detail-content > h2 { font: 500 19px/1.2 var(--heading); margin: 12px 0 24px; }
+.detail-content dl { margin: 0; }
+.detail-field { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 22px; }
+.detail-field svg { width: 20px; height: 20px; color: var(--muted); flex-shrink: 0; }
+.detail-field dt { font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+.detail-field dd { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+.detail-status { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding-top: 20px; font-size: 12px; }
+.detail-status > span:last-child { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 4px; }
+.detail-note { font-size: 10px; color: var(--muted); margin-top: 15px; }
+.month-event { padding: 0; }
+.month-event > button { display: block; width: 100%; border: 0; background: none; color: inherit; padding: 4px 5px; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.month-event > button:focus-visible { outline-offset: -2px; }
+.month-event.selected { box-shadow: inset 0 0 0 1px var(--accent); }
+.appointment-link { border: 0; background: none; padding: 0; color: var(--strong); cursor: pointer; text-align: left; }
+.appointment-link::after { content: ' ↗'; }
+@media (min-width: 1024px) and (max-width: 1250px) { .appointment-details { width: 300px; } }
+@media (max-width: 1023px) { .appointment-details { width: 310px; } }
+@media (max-width: 767px) {
+  .appointment-details { position: fixed; inset: 70px 0 calc(64px + env(safe-area-inset-bottom)) auto; z-index: 25; width: min(360px, 100%); max-height: none; margin: 0; box-shadow: -20px 0 80px var(--glow); }
+  .detail-content { padding: 16px; }
+  .detail-field { margin-bottom: 16px; }
+  .appointment-details > header button { min-width: 44px; height: 44px; }
+}

@@ -127,7 +127,7 @@ describe('demonstration calendar navigation and appointments', () => {
       expect(card).toHaveAccessibleName(septemberCards[index]);
       expect(card).not.toHaveTextContent(/undefined|null/);
       expect(within(card).getByText(index === 0 ? 'Compareceu' : 'Confirmado')).toBeInTheDocument();
-      expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+      expect(within(card).getByRole('button')).toHaveAccessibleName(septemberCards[index]);
       expect(within(card).queryByRole('combobox')).not.toBeInTheDocument();
     });
 

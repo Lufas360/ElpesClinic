@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import AppointmentForm from './AppointmentForm';
 import { AppointmentsList } from './AppointmentsList';
+import AppointmentDetails from './AppointmentDetails';
 import { demoAppointments, type DemoAppointment } from './demoAppointments';
 import './calendar.css';
 
@@ -35,6 +36,9 @@ export default function CalendarView({ query = '', records = demoAppointments, o
   const [bookingOpen, setBookingOpen] = useState(false);
   const bookingTrigger = useRef<HTMLButtonElement>(null);
   const [notice, setNotice] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const detailTrigger = useRef<HTMLButtonElement | null>(null);
+  const workspace = useRef<HTMLDivElement>(null);
   const firstDay = new Date(Date.UTC(2026, 8 + monthOffset, 1, 12));
   const month = firstDay.getUTCMonth();
   const firstWeekday = firstDay.getUTCDay();
@@ -46,6 +50,27 @@ export default function CalendarView({ query = '', records = demoAppointments, o
   const monthAppointments = appointments.filter((appointment) => appointment.date.startsWith(firstDay.toISOString().slice(0, 7)));
   const search = normalizeSearch(query);
   const visibleAppointments = monthAppointments.filter((appointment) => normalizeSearch(`${appointment.contact} ${appointment.service}`).includes(search));
+  const selectedAppointment = visibleAppointments.find((appointment) => appointment.id === selectedId);
+  const visibleSelection = selectedAppointment?.id;
+  useEffect(() => {
+    if (selectedId && !visibleSelection) {
+      setSelectedId(null);
+      if (document.activeElement === document.body) workspace.current?.focus();
+    }
+  }, [selectedId, visibleSelection]);
+  function selectAppointment(id: string, trigger: HTMLButtonElement) {
+    detailTrigger.current = trigger;
+    setSelectedId(id);
+  }
+  function closeDetails() {
+    setSelectedId(null);
+    if (detailTrigger.current?.isConnected) detailTrigger.current.focus();
+    else workspace.current?.focus();
+  }
+  function changeView(view: 'Mês' | 'Lista') {
+    setSelectedId(null);
+    setAgendaView(view);
+  }
   const weeks = Array.from({ length: weekCount }, (_, week) =>
     Array.from({ length: 7 }, (_, weekday) => {
       const date = new Date(firstDay);
@@ -76,9 +101,11 @@ export default function CalendarView({ query = '', records = demoAppointments, o
       }} />}
       {notice && <p className="booking-notice" role="status">{notice}</p>}
       <div className="agenda-view-label" role="group" aria-label="Vistas da agenda">
-        <button type="button" aria-pressed={agendaView === 'Mês'} onClick={() => setAgendaView('Mês')}>Vista de calendário</button>
-        <button type="button" aria-pressed={agendaView === 'Lista'} onClick={() => setAgendaView('Lista')}>Lista de compromissos</button>
+        <button type="button" aria-pressed={agendaView === 'Mês'} onClick={() => changeView('Mês')}>Vista de calendário</button>
+        <button type="button" aria-pressed={agendaView === 'Lista'} onClick={() => changeView('Lista')}>Lista de compromissos</button>
       </div>
+      <div className="agenda-layout">
+      <div className="agenda-workspace" ref={workspace} tabIndex={-1}>
       <div className="agenda-toolbar">
         <div className="calendar-navigation" aria-label="Navegação do calendário">
           <button className="calendar-control" onClick={() => setMonthOffset(0)}>Hoje</button>
@@ -88,13 +115,13 @@ export default function CalendarView({ query = '', records = demoAppointments, o
         </div>
         <label>
           <span className="sr-only">Vista da agenda</span>
-          <select className="calendar-control" value={agendaView} onChange={(event) => setAgendaView(event.target.value === 'Lista' ? 'Lista' : 'Mês')}>
+          <select className="calendar-control" value={agendaView} onChange={(event) => changeView(event.target.value === 'Lista' ? 'Lista' : 'Mês')}>
             <option>Mês</option><option>Lista</option>
           </select>
         </label>
         <p><i className="status-dot" aria-hidden="true" />Consultas · Europe/Lisbon</p>
       </div>
-      {agendaView === 'Lista' ? <AppointmentsList appointments={visibleAppointments} month={title} /> : <div className="month-scroll" role="region" aria-label="Calendário mensal, deslocável na horizontal" tabIndex={0}>
+      {agendaView === 'Lista' ? <AppointmentsList appointments={visibleAppointments} month={title} selectedId={selectedId} onSelect={selectAppointment} /> : <div className="month-scroll" role="region" aria-label="Calendário mensal, deslocável na horizontal" tabIndex={0}>
         <table className="month-calendar" aria-labelledby="calendar-month">
           <thead>
             <tr>{['Dom.', 'Seg.', 'Ter.', 'Qua.', 'Qui.', 'Sex.', 'Sáb.'].map((day) => (
@@ -111,13 +138,17 @@ export default function CalendarView({ query = '', records = demoAppointments, o
                         {date.day}
                       </time>
                       {!date.outside && visibleAppointments.filter((appointment) => appointment.date === date.key).map((appointment) => (
-                        <article className={`month-event${appointment.status === 'Compareceu' ? ' attended' : ''}`} key={appointment.id}
+                        <article className={`month-event${appointment.status === 'Compareceu' ? ' attended' : ''}${selectedId === appointment.id ? ' selected' : ''}`} key={appointment.id}
                           aria-label={`${appointment.time} ${appointment.service} — ${appointment.contact}`}>
+                          <button type="button" aria-label={`${appointment.time} ${appointment.service} — ${appointment.contact}`}
+                            aria-expanded={selectedId === appointment.id} aria-controls={selectedId === appointment.id ? 'appointment-details' : undefined}
+                            onClick={(event) => selectAppointment(appointment.id, event.currentTarget)}>
                           <time dateTime={appointment.startsAt}>{appointment.time}</time> <span>{appointment.service}</span>
                           <small>
                             <span className="month-event-contact">{appointment.contact}</span>
                             <span className="month-event-status">{appointment.status}</span>
                           </small>
+                          </button>
                         </article>
                       ))}
                     </div>
@@ -130,6 +161,9 @@ export default function CalendarView({ query = '', records = demoAppointments, o
       </div>}
       {monthAppointments.length === 0 && <p className={`agenda-empty${agendaView === 'Lista' ? ' agenda-list-empty' : ''}`}>Nenhuma consulta neste mês.</p>}
       {monthAppointments.length > 0 && visibleAppointments.length === 0 && <p className={`agenda-empty${agendaView === 'Lista' ? ' agenda-list-empty' : ''}`} role="status">Nenhuma consulta corresponde à pesquisa.</p>}
+      </div>
+      {selectedAppointment && <AppointmentDetails appointment={selectedAppointment} onClose={closeDetails} />}
+      </div>
     </section>
   );
 }
