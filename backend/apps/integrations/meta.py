@@ -14,6 +14,7 @@ import hmac
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from typing import Protocol
 
 from .errors import ProviderNotFound, ProviderRejected
@@ -66,6 +67,98 @@ class MetaLead:
     fields: dict[str, str] = field(default_factory=dict)
 
 
+MEDIA_TYPES = {"image", "audio", "video", "document", "sticker"}
+STATUS_TYPES = {"sent", "delivered", "read", "failed"}
+
+
+def _at(timestamp: str) -> datetime:
+    return datetime.fromtimestamp(int(timestamp), tz=UTC)
+
+
+def _inbound(account_id: str, names: dict[str, str], item: dict) -> InboundMessage:
+    kind, body, media = "UNSUPPORTED", "", None
+    match item.get("type"):
+        case "text":
+            kind, body = "TEXT", item.get("text", {}).get("body", "")
+        case "button":
+            kind, body = "INTERACTIVE_REPLY", item.get("button", {}).get("text", "")
+        case "interactive":
+            interactive = item.get("interactive", {})
+            reply = interactive.get("button_reply") or interactive.get("list_reply", {})
+            kind, body = "INTERACTIVE_REPLY", reply.get("title", "")
+        case media_type if media_type in MEDIA_TYPES:
+            content = item.get(media_type, {})
+            kind, body = "MEDIA", content.get("caption", "")
+            media = {
+                "type": media_type,
+                "id": content.get("id"),
+                "mime_type": content.get("mime_type"),
+            }
+    return InboundMessage(
+        account_id=account_id,
+        sender_id=item["from"],
+        provider_message_id=item["id"],
+        sent_at=_at(item["timestamp"]),
+        kind=kind,
+        body=body,
+        sender_name=names.get(item["from"], ""),
+        media=media,
+    )
+
+
+def _status(account_id: str, status: dict) -> StatusUpdate | None:
+    if status.get("status") not in STATUS_TYPES:
+        return None
+    code = (status.get("errors") or [{}])[0].get("code")
+    return StatusUpdate(
+        account_id=account_id,
+        provider_message_id=status["id"],
+        event_type=status["status"].upper(),
+        occurred_at=_at(status["timestamp"]),
+        error_code=str(code) if code is not None else None,
+    )
+
+
+def _each(items, build) -> list:
+    """Builds one event per item, skipping items too malformed to identify, so one bad item
+    never blocks its valid siblings or makes a delivery unreplayable."""
+    events = []
+    for item in items if isinstance(items, list) else []:
+        try:
+            if (event := build(item)) is not None:
+                events.append(event)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+    return events
+
+
+def parse_whatsapp(payload: dict) -> list[InboundMessage | StatusUpdate]:
+    """Normalizes a WhatsApp Cloud API webhook (object `whatsapp_business_account`). Unknown
+    message types become UNSUPPORTED placeholders; only the `messages` field is read, so
+    echoes of our own sends never come back as inbound messages."""
+    if not isinstance(payload, dict) or payload.get("object") != "whatsapp_business_account":
+        return []
+    events: list[InboundMessage | StatusUpdate] = []
+    for change in _each(payload.get("entry"), lambda entry: entry.get("changes", [])):
+        for item in change if isinstance(change, list) else []:
+            value = item.get("value") if isinstance(item, dict) else None
+            if not isinstance(value, dict) or item.get("field") != "messages":
+                continue
+            metadata = value.get("metadata")
+            account_id = metadata.get("phone_number_id") if isinstance(metadata, dict) else None
+            if not account_id:
+                continue
+            names = dict(
+                _each(
+                    value.get("contacts"),
+                    lambda c: (c["wa_id"], c.get("profile", {}).get("name", "")),
+                )
+            )
+            events += _each(value.get("messages"), partial(_inbound, account_id, names))
+            events += _each(value.get("statuses"), partial(_status, account_id))
+    return events
+
+
 class MessagingProvider(Protocol):
     def parse_webhook(self, payload: dict) -> list[InboundMessage | StatusUpdate]: ...
 
@@ -96,25 +189,16 @@ class LeadsProvider(Protocol):
 
 
 class FakeMessaging:
-    """In-memory MessagingProvider. `parse_webhook` reads the fake shape built by `inbound()`."""
+    """In-memory MessagingProvider. Webhooks use the real WhatsApp Cloud shape, so tests and the
+    dev seed exercise the same parser as production."""
 
     def __init__(self, now=lambda: datetime.now(UTC)):
         self.now = now
         self.sent: dict[uuid.UUID, SentMessage] = {}
         self.outbox: list[dict] = []
 
-    @staticmethod
-    def inbound(**message) -> dict:
-        return {"fake": [{"type": "message", **message}]}
-
     def parse_webhook(self, payload):
-        events: list[InboundMessage | StatusUpdate] = []
-        for item in payload.get("fake", []):
-            values = {k: v for k, v in item.items() if k != "type"}
-            events.append(
-                InboundMessage(**values) if item["type"] == "message" else StatusUpdate(**values)
-            )
-        return events
+        return parse_whatsapp(payload)
 
     def _send(self, request_key, record):
         if request_key not in self.sent:

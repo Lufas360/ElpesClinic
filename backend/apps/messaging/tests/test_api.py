@@ -128,17 +128,6 @@ def test_webhooks_only_accept_known_sources(client):
     assert response.json()["error"]["code"] == "not_found"
 
 
-def test_signed_webhook_posts_reach_the_store_contract(client):
-    response = client.post(
-        "/api/v1/webhooks/meta/whatsapp",
-        b"{}",
-        content_type="application/json",
-        HTTP_X_HUB_SIGNATURE_256="sha256=00",
-    )
-
-    assert response.status_code == 501
-
-
 def test_an_invalid_signature_is_403_in_the_shared_format(client, monkeypatch):
     from apps.messaging import services
 
