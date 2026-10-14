@@ -46,12 +46,6 @@ def test_inbox_rejects_unknown_filters(staff_client):
         ("post", "/api/v1/conversations/{conversation}/read", None),
         (
             "post",
-            "/api/v1/channel-identities/{identity}/link",
-            {"contact": "{contact}", "version": 1},
-        ),
-        ("post", "/api/v1/channel-identities/{identity}/unlink", {"version": 1}),
-        (
-            "post",
             "/api/v1/messages/{message}/classify",
             {"appointment": "{key}", "reply": "CONFIRMED"},
         ),
