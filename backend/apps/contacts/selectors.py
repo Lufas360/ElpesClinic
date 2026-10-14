@@ -1,10 +1,12 @@
 """Contact reads. Return querysets so views can paginate."""
 
 from datetime import datetime, timedelta
+from uuid import UUID
 
 from django.db.models import QuerySet
+from django.shortcuts import get_object_or_404
 
-from .models import Contact, DuplicateCandidate
+from .models import ConsentRecord, Contact, DuplicateCandidate
 
 
 def search_contacts(*, query: str = "", include_archived: bool = False) -> QuerySet[Contact]:
@@ -31,3 +33,16 @@ def withdrawn_contacts_due_for_anonymization(*, now: datetime) -> QuerySet[Conta
 
 def open_duplicates() -> QuerySet[DuplicateCandidate]:
     raise NotImplementedError("TEE-58")
+
+
+def get_contact(*, contact_id: UUID) -> Contact:
+    """One contact or 404."""
+    return get_object_or_404(Contact.objects.select_related("campaign"), id=contact_id)
+
+
+def contact_consents(*, contact_id: UUID) -> QuerySet[ConsentRecord]:
+    return ConsentRecord.objects.filter(contact_id=contact_id).order_by("-recorded_at")
+
+
+def get_duplicate(*, duplicate_id: UUID) -> DuplicateCandidate:
+    return get_object_or_404(DuplicateCandidate, id=duplicate_id)

@@ -1,0 +1,110 @@
+from rest_framework import serializers
+
+from apps.accounts.models import User
+from apps.core.api.serializers import VersionedSerializer
+from apps.journey.models import (
+    ClinicService,
+    FollowUp,
+    JourneyCard,
+    JourneyStage,
+    Note,
+    StageHistory,
+)
+
+
+class ClinicServiceSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ClinicService
+        fields = ["id", "code", "label"]
+
+
+class CardSerializer(serializers.ModelSerializer):
+    contact_name = serializers.CharField(source="contact.display_name", read_only=True)
+    service_of_interest = ClinicServiceSerializer(read_only=True)
+    owner_name = serializers.CharField(source="owner.display_name", default=None, read_only=True)
+
+    class Meta:
+        model = JourneyCard
+        fields = [
+            "id",
+            "contact",
+            "contact_name",
+            "stage",
+            "stage_entered_at",
+            "service_of_interest",
+            "owner",
+            "owner_name",
+            "withdrawal_reason",
+            "version",
+        ]
+
+
+class MoveCardSerializer(VersionedSerializer):
+    to_stage = serializers.ChoiceField(choices=JourneyStage.choices)
+    reason = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def validate(self, attrs):
+        if attrs["to_stage"] == JourneyStage.DESISTIU and not attrs["reason"].strip():
+            raise serializers.ValidationError({"reason": "Indique o motivo da desistência."})
+        return attrs
+
+
+class CardUpdateSerializer(VersionedSerializer):
+    """Exactly one change per request, so each maps to one compare-and-swap service call."""
+
+    service_of_interest = serializers.PrimaryKeyRelatedField(
+        queryset=ClinicService.objects.filter(is_active=True), allow_null=True, required=False
+    )
+    owner = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.filter(is_active=True), allow_null=True, required=False
+    )
+
+    def validate(self, attrs):
+        changes = {"service_of_interest", "owner"} & attrs.keys()
+        if len(changes) != 1:
+            raise serializers.ValidationError(
+                "Altere um campo de cada vez: serviço ou responsável."
+            )
+        return attrs
+
+
+class BoardQuerySerializer(serializers.Serializer):
+    owner = serializers.UUIDField(required=False)
+    service = serializers.UUIDField(required=False)
+
+
+class OwnerQuerySerializer(serializers.Serializer):
+    owner = serializers.UUIDField(required=False)
+
+
+class StageHistorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = StageHistory
+        fields = ["id", "from_stage", "to_stage", "source", "actor", "reason", "occurred_at"]
+
+
+class NoteSerializer(serializers.ModelSerializer):
+    body = serializers.CharField(max_length=5000)  # encrypted: declared to be shown (crypto.py)
+    author_name = serializers.CharField(source="author.display_name", read_only=True)
+
+    class Meta:
+        model = Note
+        fields = ["id", "body", "author", "author_name", "created_at"]
+        read_only_fields = ["id", "author", "author_name", "created_at"]
+
+
+class FollowUpSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FollowUp
+        fields = [
+            "id",
+            "contact",
+            "title",
+            "due_at",
+            "owner",
+            "waiting_on",
+            "state",
+            "completed_at",
+            "version",
+        ]
+        read_only_fields = ["id", "state", "completed_at", "version"]

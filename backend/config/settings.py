@@ -136,7 +136,13 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
     "SERVE_PERMISSIONS": ["apps.core.permissions.IsStaff"],
     "COMPONENT_SPLIT_REQUEST": True,
-    "ENUM_NAME_OVERRIDES": {},
+    # Stable TypeScript names for choice sets that share a field name across models.
+    "ENUM_NAME_OVERRIDES": {
+        "JourneyStageEnum": "apps.journey.models.JourneyStage",
+        "LeadSourceEnum": "apps.contacts.models.LeadSource",
+        "ConsentSourceEnum": "apps.contacts.models.ConsentRecord.Source",
+        "StageChangeSourceEnum": "apps.journey.models.StageHistory.Source",
+    },
 }
 
 # Provider clients (apps/integrations/providers.py): in-memory fakes or the real APIs.

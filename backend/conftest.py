@@ -23,3 +23,22 @@ def staff(db):
 def staff_client(client, staff):
     client.force_login(staff)
     return client
+
+
+@pytest.fixture
+def admin_client(client, db):
+    admin = get_user_model().objects.create_user(username="direcao", role="ADMIN")
+    client.force_login(admin)
+    return client
+
+
+@pytest.fixture
+def contact(db):
+    from apps.contacts.models import Contact
+    from apps.journey.models import JourneyCard
+
+    contact = Contact.objects.create(
+        display_name="Ana Teste", source="MANUAL", phone="+351910000001", citizen_card="0000"
+    )
+    JourneyCard.objects.create(contact=contact)
+    return contact

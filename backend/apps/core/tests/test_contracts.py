@@ -42,3 +42,11 @@ def test_service_and_selector_functions_are_keyword_only_and_documented_when_wri
         assert not positional, f"{module}.{name} takes positional arguments: {positional}"
         if module.endswith("services"):
             assert fn.__doc__, f"{module}.{name} needs a docstring stating its rule"
+
+
+def test_api_views_never_touch_the_orm_directly():
+    """Views call services and selectors only (R-ARCH-LAYERS)."""
+    for views in APPS_DIR.glob("*/api/views.py"):
+        source = views.read_text()
+        assert ".objects" not in source, f"{views.relative_to(APPS_DIR)} queries models directly"
+        assert ".save(" not in source, f"{views.relative_to(APPS_DIR)} saves models directly"
