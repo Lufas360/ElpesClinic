@@ -1,53 +1,418 @@
 """Inbox writes (RF-12–RF-14, RNF-03, R-PROVIDER-WRITES, R-SECURITY)."""
 
+import hashlib
+import json
 import uuid
 from datetime import datetime, timedelta
 from uuid import UUID
 
+from django.conf import settings
+from django.db import IntegrityError, transaction
+from django.db.models import F
+from django.utils import timezone
+from rest_framework.exceptions import ParseError
+
 from apps.accounts.models import User
+from apps.contacts.models import ConsentRecord
+from apps.contacts.selectors import find_by_phone, get_contact, has_opted_out
+from apps.core.errors import ConflictError, DomainError
+from apps.core.models import AuditEvent
+from apps.core.services import record_audit
+from apps.integrations import providers
+from apps.integrations.errors import ProviderError, ProviderUnavailable
+from apps.integrations.meta import (
+    CUSTOMER_WINDOW,
+    InboundMessage,
+    StatusUpdate,
+    verify_signature,
+)
 
-from .models import ChannelIdentity, Conversation, Message, WebhookDelivery
+from .models import (
+    ChannelAccount,
+    ChannelIdentity,
+    Conversation,
+    Message,
+    MessageEvent,
+    Provider,
+    WebhookDelivery,
+)
+
+# Webhook sources whose payloads this app parses today; the others stay RECEIVED until their
+# parser lands (Instagram and Messenger: TEE-57, lead forms: TEE-29).
+PARSED_SOURCES = {WebhookDelivery.Source.META_WHATSAPP: Provider.WHATSAPP}
+STATUS_RANK = {"PENDING": 0, "SENT": 1, "DELIVERED": 2, "READ": 3}
 
 
+@transaction.atomic
 def store_webhook(
     *, provider: WebhookDelivery.Source, body: bytes, signature: str | None
 ) -> WebhookDelivery | None:
-    """Verify the signature (apps.integrations.meta.verify_signature) and store the delivery
-    once per dedupe key. Returns None when the signature is invalid. Processing is a task."""
-    raise NotImplementedError("TEE-57")
+    """Verify the signature over the exact raw bytes, then store the delivery once per body
+    (Meta retries resend the same bytes). Returns None when the signature is invalid, before
+    anything is parsed or stored. Processing is a task."""
+    if not verify_signature(body=body, header=signature, app_secret=settings.META_APP_SECRET):
+        return None
+    try:
+        payload = json.loads(body)
+    except ValueError as error:
+        raise ParseError("O corpo do webhook não é JSON.") from error
+    if not isinstance(payload, dict):
+        raise ParseError("O corpo do webhook tem de ser um objeto JSON.")
+    delivery, created = WebhookDelivery.objects.get_or_create(
+        provider=provider,
+        dedupe_key=hashlib.sha256(body).hexdigest(),
+        defaults={"payload": payload},
+    )
+    if created:
+        from .tasks import process_webhook as task  # tasks import services
+
+        # The database task backend queues in this transaction: stored means queued.
+        task.enqueue(str(delivery.id))
+    return delivery
 
 
 def process_webhook(*, delivery: WebhookDelivery) -> WebhookDelivery:
     """Turn a stored delivery into identities, conversations, messages and events, once.
-    Unknown senders get an UNLINKED identity; nothing is linked to a contact automatically."""
-    raise NotImplementedError("TEE-57")
+    One locked transaction per delivery: a failure rolls it all back and marks it FAILED for
+    replay, and replays are safe because messages and events are unique by provider ID. Events
+    for an unknown or inactive channel account are dropped. Unknown senders get an UNLINKED (or
+    NEEDS_REVIEW) identity; nothing is linked to a contact automatically."""
+    try:
+        with transaction.atomic():
+            delivery = WebhookDelivery.objects.select_for_update().get(id=delivery.id)
+            if (
+                delivery.state in {"PROCESSED", "IGNORED"}
+                or delivery.provider not in PARSED_SOURCES
+            ):
+                return delivery
+            parsed, applied = _apply(delivery)
+            if applied:
+                return _finish(delivery, WebhookDelivery.State.PROCESSED)
+            code = "unknown_account" if parsed else "no_events"
+            return _finish(delivery, WebhookDelivery.State.IGNORED, error_code=code)
+    except Exception as error:
+        delivery.refresh_from_db()
+        _finish(delivery, WebhookDelivery.State.FAILED, error_code=type(error).__name__)
+        raise
+
+
+def _apply(delivery: WebhookDelivery) -> tuple[int, int]:
+    """Returns how many events were parsed and how many matched an account."""
+    accounts = {
+        a.external_account_id: a
+        for a in ChannelAccount.objects.filter(
+            provider=PARSED_SOURCES[delivery.provider], is_active=True
+        )
+    }
+    events = providers.messaging().parse_webhook(delivery.payload or {})
+    applied = 0
+    for event in events:
+        account = accounts.get(event.account_id)
+        if account is None:
+            continue
+        if isinstance(event, InboundMessage):
+            _receive(account=account, event=event)
+        else:
+            _record_status(account=account, event=event)
+        applied += 1
+    return len(events), applied
+
+
+def _finish(delivery, state, error_code=None):
+    delivery.state, delivery.error_code = state, error_code
+    delivery.attempts += 1
+    delivery.processed_at = timezone.now()
+    delivery.save(update_fields=["state", "error_code", "attempts", "processed_at"])
+    return delivery
+
+
+def _receive(*, account: ChannelAccount, event: InboundMessage) -> None:
+    identity, created = ChannelIdentity.objects.get_or_create(
+        channel_account=account,
+        external_identity_id=event.sender_id,
+        defaults={"display_handle": event.sender_name},
+    )
+    if created:
+        classify_identity(identity=identity)
+    conversation, _ = Conversation.objects.get_or_create(channel_identity=identity)
+    if Message.objects.filter(
+        channel_account=account, provider_message_id=event.provider_message_id
+    ).exists():
+        return  # a replay, or the echo of a message we sent
+    try:
+        with transaction.atomic():
+            Message.objects.create(
+                conversation=conversation,
+                channel_account=account,
+                direction=Message.Direction.INBOUND,
+                kind=event.kind,
+                body=event.body,
+                media=event.media,
+                state=Message.State.RECEIVED,
+                provider_message_id=event.provider_message_id,
+                sent_at=event.sent_at,
+            )
+    except IntegrityError:
+        if Message.objects.filter(
+            channel_account=account, provider_message_id=event.provider_message_id
+        ).exists():
+            return  # another delivery carrying the same message won the race
+        raise
+    conversation = Conversation.objects.select_for_update().get(id=conversation.id)
+    conversation.unread_count += 1
+    if not conversation.last_message_at or event.sent_at >= conversation.last_message_at:
+        conversation.waiting_on = Conversation.WaitingOn.CLINIC  # a late message changes nothing
+    conversation.last_message_at = max(filter(None, [conversation.last_message_at, event.sent_at]))
+    conversation.last_inbound_at = max(filter(None, [conversation.last_inbound_at, event.sent_at]))
+    conversation.save()
+
+
+def _record_status(*, account: ChannelAccount, event: StatusUpdate) -> None:
+    """Store the event once and move the message forward only: SENT → DELIVERED → READ, and
+    FAILED only before delivery. Events for messages not matched yet are kept unmatched."""
+    message = Message.objects.filter(
+        channel_account=account,
+        provider_message_id=event.provider_message_id,
+        direction=Message.Direction.OUTBOUND,
+    ).first()
+    _, created = MessageEvent.objects.get_or_create(
+        channel_account=account,
+        event_key=f"{event.provider_message_id}:{event.event_type}",
+        defaults={
+            "message": message,
+            "provider_message_id": event.provider_message_id,
+            "event_type": event.event_type,
+            "error_code": event.error_code,
+            "occurred_at": event.occurred_at,
+        },
+    )
+    if created and message:
+        _advance_message_state(
+            message=message, event_type=event.event_type, error_code=event.error_code
+        )
+
+
+def _advance_message_state(*, message: Message, event_type: str, error_code: str | None) -> None:
+    if event_type == Message.State.FAILED:
+        earlier = ["PENDING", "SENT"]
+        changes = {"state": Message.State.FAILED, "error_code": error_code}
+    else:
+        earlier = [s for s, rank in STATUS_RANK.items() if rank < STATUS_RANK[event_type]]
+        changes = {"state": event_type}
+    Message.objects.filter(id=message.id, state__in=earlier).update(**changes)
+    Message.objects.filter(id=message.id, provider_confirmed_at__isnull=True).exclude(
+        state=Message.State.FAILED
+    ).update(provider_confirmed_at=timezone.now())
+
+
+def check_reply(*, conversation: Conversation, now: datetime, template: bool = False) -> None:
+    """Whether staff may message this conversation now (TEE-19). Opted-out contacts are refused
+    first, whatever the window. Free text needs the customer's last message to be less than 24
+    hours old; at exactly 24 hours the window is closed and only an approved template may go."""
+    identity = conversation.channel_identity
+    if identity.contact_id and has_opted_out(
+        contact_id=identity.contact_id, purpose=ConsentRecord.Purpose.MESSAGING
+    ):
+        raise DomainError(
+            {"code": "opted_out", "message": "Este contacto pediu para não receber mensagens."}
+        )
+    last_inbound = conversation.last_inbound_at
+    if not template and (last_inbound is None or now - last_inbound >= CUSTOMER_WINDOW):
+        raise DomainError(
+            {
+                "code": "template_required",
+                "message": "Passaram 24 horas desde a última mensagem do contacto. "
+                "Só é possível enviar um modelo aprovado.",
+            }
+        )
 
 
 def send_message(
     *, conversation: Conversation, body: str, client_request_key: uuid.UUID, actor: User
 ) -> Message:
-    """Save PENDING, send through the provider, then SENT or FAILED. A retry with the same key
-    returns the same message (R-PROVIDER-WRITES)."""
-    raise NotImplementedError("TEE-57")
+    """Save PENDING, send through the provider, then SENT or FAILED (R-PROVIDER-WRITES).
+
+    The same key with the same text returns the same message; with other text or another
+    conversation it is a 409. An ambiguous provider failure leaves the message PENDING with
+    `provider_unavailable`, and only a retry with the same key sends it again, which the
+    provider deduplicates. The conversation waits on the contact only once the send is
+    confirmed."""
+    message = Message.objects.filter(client_request_key=client_request_key).first()
+    retry = message is not None
+    if not retry:
+        check_reply(conversation=conversation, now=timezone.now())
+        try:
+            with transaction.atomic():
+                message = Message.objects.create(
+                    conversation=conversation,
+                    channel_account=conversation.channel_identity.channel_account,
+                    direction=Message.Direction.OUTBOUND,
+                    body=body,
+                    state=Message.State.PENDING,
+                    client_request_key=client_request_key,
+                    sent_by=actor,
+                )
+        except IntegrityError:  # the same key arrived concurrently
+            message = Message.objects.get(client_request_key=client_request_key)
+    if message.conversation_id != conversation.id or message.body != body:
+        raise ConflictError()
+    if message.state != Message.State.PENDING:
+        return message
+    if retry:  # may come after an opt-out; the window was checked for the first attempt
+        check_reply(conversation=conversation, now=timezone.now(), template=True)
+    return _deliver(message=message, conversation=conversation)
 
 
+def _deliver(*, message: Message, conversation: Conversation) -> Message:
+    identity = conversation.channel_identity
+    try:
+        sent = providers.messaging().send_text(
+            account_id=identity.channel_account.external_account_id,
+            recipient_id=identity.external_identity_id,
+            body=message.body,
+            request_key=message.client_request_key,
+            last_inbound_at=conversation.last_inbound_at,
+        )
+    except ProviderUnavailable as error:
+        Message.objects.filter(id=message.id, state=Message.State.PENDING).update(
+            error_code=error.code
+        )
+        message.refresh_from_db()
+        return message
+    except ProviderError as error:
+        Message.objects.filter(id=message.id, state=Message.State.PENDING).update(
+            state=Message.State.FAILED, error_code=error.code
+        )
+        message.refresh_from_db()
+        return message
+    with transaction.atomic():
+        Message.objects.filter(id=message.id, state=Message.State.PENDING).update(
+            state=Message.State.SENT,
+            provider_message_id=sent.provider_message_id,
+            provider_confirmed_at=timezone.now(),
+            error_code=None,
+        )
+        message.refresh_from_db()
+        early = MessageEvent.objects.filter(
+            channel_account=message.channel_account,
+            provider_message_id=sent.provider_message_id,
+            message__isnull=True,
+        )
+        for event in early.order_by("occurred_at"):
+            _advance_message_state(
+                message=message, event_type=event.event_type, error_code=event.error_code
+            )
+        early.update(message=message)
+        conversation = Conversation.objects.select_for_update().get(id=conversation.id)
+        if not conversation.last_inbound_at or conversation.last_inbound_at <= message.sent_at:
+            conversation.waiting_on = Conversation.WaitingOn.CONTACT  # unless they already replied
+        conversation.last_message_at = max(
+            filter(None, [conversation.last_message_at, message.sent_at])
+        )
+        conversation.save()
+    message.refresh_from_db()
+    return message
+
+
+def classify_identity(*, identity: ChannelIdentity) -> ChannelIdentity:
+    """A new identity whose WhatsApp number matches existing contacts waits for staff review
+    (NEEDS_REVIEW); otherwise it stays UNLINKED. Never links automatically (TEE-8, RF-04)."""
+    if identity.link_state != ChannelIdentity.LinkState.UNLINKED:
+        return identity
+    if identity.channel_account.provider != Provider.WHATSAPP:
+        return identity
+    if find_by_phone(phone=f"+{identity.external_identity_id.lstrip('+')}").exists():
+        ChannelIdentity.objects.filter(id=identity.id, version=identity.version).update(
+            link_state=ChannelIdentity.LinkState.NEEDS_REVIEW,
+            version=F("version") + 1,
+            updated_at=timezone.now(),
+        )
+        identity.refresh_from_db()
+    return identity
+
+
+@transaction.atomic
 def link_identity(
-    *, identity: ChannelIdentity, contact_id: UUID, expected_version: int, actor: User
+    *,
+    identity: ChannelIdentity,
+    contact_id: UUID,
+    expected_version: int,
+    actor: User,
+    ip_address: str | None = None,
 ) -> ChannelIdentity:
-    """Staff link an identity to a contact (TEE-8). Audited as LINK."""
-    raise NotImplementedError("TEE-57")
+    """Staff link (or relink) an identity to a contact (TEE-8). Compare-and-swap on version;
+    the conversation and its messages stay where they are. Audited as LINK."""
+    contact = get_contact(contact_id=contact_id)
+    if contact.anonymized_at or contact.merged_into_id:
+        raise DomainError(
+            {"code": "contact_unavailable", "message": "Este contacto já não pode ser ligado."}
+        )
+    return _set_link(
+        identity=identity,
+        expected_version=expected_version,
+        contact=contact,
+        state=ChannelIdentity.LinkState.LINKED,
+        action=AuditEvent.Action.LINK,
+        actor=actor,
+        ip_address=ip_address,
+    )
 
 
+@transaction.atomic
 def unlink_identity(
-    *, identity: ChannelIdentity, expected_version: int, actor: User
+    *,
+    identity: ChannelIdentity,
+    expected_version: int,
+    actor: User,
+    ip_address: str | None = None,
 ) -> ChannelIdentity:
-    """Remove the link; the identity goes back to UNLINKED. Audited as UNLINK."""
-    raise NotImplementedError("TEE-57")
+    """Remove the link of a LINKED identity; it goes back to UNLINKED. Compare-and-swap;
+    audited as UNLINK."""
+    return _set_link(
+        identity=identity,
+        expected_version=expected_version,
+        contact=None,
+        state=ChannelIdentity.LinkState.UNLINKED,
+        action=AuditEvent.Action.UNLINK,
+        actor=actor,
+        ip_address=ip_address,
+    )
+
+
+def _set_link(*, identity, expected_version, contact, state, action, actor, ip_address):
+    # Lock the row and compare its version, so the audited "before" is the state replaced.
+    identity = ChannelIdentity.objects.select_for_update().get(id=identity.id)
+    if identity.version != expected_version:
+        raise ConflictError()
+    if contact is None and identity.link_state != ChannelIdentity.LinkState.LINKED:
+        raise DomainError({"code": "not_linked", "message": "Esta identidade não está ligada."})
+    before = (identity.link_state, str(identity.contact_id) if identity.contact_id else None)
+    identity.contact = contact
+    identity.link_state = state
+    identity.linked_by = actor if contact else None
+    identity.linked_at = timezone.now() if contact else None
+    identity.version += 1
+    identity.save()
+    record_audit(
+        actor=actor,
+        action=action,
+        entity=identity,
+        changes={
+            "link_state": [before[0], identity.link_state],
+            "contact": [before[1], str(contact.id) if contact else None],
+        },
+        ip_address=ip_address,
+    )
+    return identity
 
 
 def mark_read(*, conversation: Conversation, actor: User) -> Conversation:
-    """Reset the shared unread count when staff open the conversation."""
-    raise NotImplementedError("TEE-57")
+    """Reset the shared unread count when staff open the conversation. Idempotent."""
+    Conversation.objects.filter(id=conversation.id).update(
+        unread_count=0, updated_at=timezone.now()
+    )
+    conversation.refresh_from_db()
+    return conversation
 
 
 def classify_reply(

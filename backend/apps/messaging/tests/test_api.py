@@ -36,20 +36,6 @@ def test_inbox_rejects_unknown_filters(staff_client):
 @pytest.mark.parametrize(
     ("method", "path", "body"),
     [
-        ("get", "/api/v1/conversations", None),
-        ("get", "/api/v1/conversations/{conversation}/messages", None),
-        (
-            "post",
-            "/api/v1/conversations/{conversation}/messages",
-            {"body": "Olá", "client_request_key": "{key}"},
-        ),
-        ("post", "/api/v1/conversations/{conversation}/read", None),
-        (
-            "post",
-            "/api/v1/channel-identities/{identity}/link",
-            {"contact": "{contact}", "version": 1},
-        ),
-        ("post", "/api/v1/channel-identities/{identity}/unlink", {"version": 1}),
         (
             "post",
             "/api/v1/messages/{message}/classify",
@@ -132,17 +118,6 @@ def test_webhooks_only_accept_known_sources(client):
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "not_found"
-
-
-def test_signed_webhook_posts_reach_the_store_contract(client):
-    response = client.post(
-        "/api/v1/webhooks/meta/whatsapp",
-        b"{}",
-        content_type="application/json",
-        HTTP_X_HUB_SIGNATURE_256="sha256=00",
-    )
-
-    assert response.status_code == 501
 
 
 def test_an_invalid_signature_is_403_in_the_shared_format(client, monkeypatch):

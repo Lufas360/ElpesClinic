@@ -14,6 +14,8 @@ from apps.integrations.meta import (
     FakeLeads,
     FakeMessaging,
     InboundMessage,
+    StatusUpdate,
+    parse_whatsapp,
     verify_signature,
 )
 
@@ -95,26 +97,103 @@ def test_sends_are_idempotent_per_request_key():
     assert len(messaging.outbox) == 1
 
 
-def test_fake_webhook_round_trip():
-    payload = FakeMessaging.inbound(
-        account_id="a",
-        sender_id="351900000001",
-        provider_message_id="m1",
-        sent_at=NOW,
-        kind="TEXT",
-        body="Olá",
+def whatsapp(value: dict) -> dict:
+    """A WhatsApp Cloud API webhook with fictional IDs."""
+    value = {"messaging_product": "whatsapp", "metadata": {"phone_number_id": "pn1"}, **value}
+    return {
+        "object": "whatsapp_business_account",
+        "entry": [{"id": "waba1", "changes": [{"field": "messages", "value": value}]}],
+    }
+
+
+STAMP = str(int(NOW.timestamp()))
+
+
+def test_whatsapp_text_and_status_events_are_normalized():
+    payload = whatsapp(
+        {
+            "contacts": [{"wa_id": "351900000001", "profile": {"name": "Rui Teste"}}],
+            "messages": [
+                {
+                    "from": "351900000001",
+                    "id": "wamid.1",
+                    "timestamp": STAMP,
+                    "type": "text",
+                    "text": {"body": "Olá"},
+                }
+            ],
+            "statuses": [
+                {
+                    "id": "wamid.0",
+                    "status": "failed",
+                    "timestamp": STAMP,
+                    "errors": [{"code": 131047, "title": "Re-engagement message"}],
+                },
+                {"id": "wamid.0", "status": "deleted", "timestamp": STAMP},
+            ],
+        }
     )
 
     assert FakeMessaging().parse_webhook(payload) == [
         InboundMessage(
-            account_id="a",
+            account_id="pn1",
             sender_id="351900000001",
-            provider_message_id="m1",
+            provider_message_id="wamid.1",
             sent_at=NOW,
             kind="TEXT",
             body="Olá",
-        )
+            sender_name="Rui Teste",
+        ),
+        StatusUpdate("pn1", "wamid.0", "FAILED", NOW, error_code="131047"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("item", "kind", "body"),
+    [
+        (
+            {
+                "type": "image",
+                "image": {"id": "md1", "mime_type": "image/jpeg", "caption": "Raio-X"},
+            },
+            "MEDIA",
+            "Raio-X",
+        ),
+        ({"type": "button", "button": {"text": "Confirmo"}}, "INTERACTIVE_REPLY", "Confirmo"),
+        (
+            {"type": "interactive", "interactive": {"button_reply": {"id": "b", "title": "Sim"}}},
+            "INTERACTIVE_REPLY",
+            "Sim",
+        ),
+        ({"type": "location", "location": {"latitude": 38.7}}, "UNSUPPORTED", ""),
+    ],
+)
+def test_whatsapp_message_types(item, kind, body):
+    payload = whatsapp(
+        {"messages": [{"from": "351900000001", "id": "wamid.2", "timestamp": STAMP, **item}]}
+    )
+
+    [message] = parse_whatsapp(payload)
+
+    assert (message.kind, message.body) == (kind, body)
+    assert message.media == (
+        {"type": "image", "id": "md1", "mime_type": "image/jpeg"} if kind == "MEDIA" else None
+    )
+
+
+def test_non_whatsapp_payloads_and_other_fields_are_skipped():
+    echo = whatsapp({"messages": [{"from": "x", "id": "y", "timestamp": STAMP, "type": "text"}]})
+    echo["entry"][0]["changes"][0]["field"] = "smb_message_echoes"
+
+    assert parse_whatsapp({"object": "instagram", "entry": []}) == []
+    assert parse_whatsapp(echo) == []
+    odd = whatsapp({})
+    odd["entry"][0]["changes"] = [
+        "x",
+        {"field": "messages", "value": "y"},
+        {"field": "messages", "value": {"metadata": "z"}},
+    ]
+    assert parse_whatsapp(odd) == []
 
 
 def test_unknown_meta_lead_is_not_found():

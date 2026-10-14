@@ -54,7 +54,7 @@ Constraints: an anonymized contact has no phone, email, citizen card, address or
 | --- | --- | --- |
 | `contact` | FK Contact, null | |
 | `lead_submission` | FK LeadSubmission, null | at least one of the two is set |
-| `purpose` | PRIVACY_TERMS, MARKETING | one row per purpose |
+| `purpose` | PRIVACY_TERMS, MARKETING, MESSAGING | one row per decision; the latest per purpose wins. MESSAGING withdrawn or declined blocks inbox sends (TEE-19) |
 | `decision` | GRANTED, DECLINED, WITHDRAWN | |
 | `policy_version` | Char(20) | |
 | `source` | LANDING_PAGE, WEBSITE_FORM, META_LEAD_FORM, STAFF | |

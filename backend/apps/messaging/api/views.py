@@ -11,16 +11,19 @@ from rest_framework.views import APIView
 
 from apps.core.api.serializers import VersionedSerializer
 from apps.core.api.views import PAGE_PARAMETERS, ListAPIView, paginated
+from apps.core.request import client_ip
 from apps.messaging import selectors, services
 from apps.messaging.models import WebhookDelivery
 
 from .serializers import (
     ClassifySerializer,
     ConversationSerializer,
+    IdentitySerializer,
     InboxQuerySerializer,
     LinkSerializer,
     MessageSerializer,
     SendSerializer,
+    UnreadSerializer,
 )
 
 
@@ -36,6 +39,12 @@ class InboxView(ListAPIView):
         return self.paginate(
             request, selectors.inbox(**query.validated_data), ConversationSerializer
         )
+
+
+class UnreadView(APIView):
+    @extend_schema(responses=UnreadSerializer)
+    def get(self, request):
+        return Response({"conversations": selectors.unread_count()})
 
 
 class ConversationMessagesView(ListAPIView):
@@ -64,15 +73,28 @@ class ConversationMessagesView(ListAPIView):
 class MarkReadView(APIView):
     @extend_schema(request=None, responses=ConversationSerializer)
     def post(self, request, conversation_id):
-        conversation = services.mark_read(
+        services.mark_read(
             conversation=selectors.get_conversation(conversation_id=conversation_id),
             actor=request.user,
         )
+        conversation = selectors.get_inbox_conversation(conversation_id=conversation_id)
         return Response(ConversationSerializer(conversation).data)
 
 
+class IdentityReviewView(ListAPIView):
+    """Identities whose number matches existing contacts, waiting for a staff decision."""
+
+    @extend_schema(
+        parameters=PAGE_PARAMETERS,
+        responses=paginated(IdentitySerializer),
+        operation_id="channel_identities_review_list",
+    )
+    def get(self, request):
+        return self.paginate(request, selectors.identities_to_review(), IdentitySerializer)
+
+
 class LinkIdentityView(APIView):
-    @extend_schema(request=LinkSerializer, responses=ConversationSerializer)
+    @extend_schema(request=LinkSerializer, responses=IdentitySerializer)
     def post(self, request, identity_id):
         data = LinkSerializer(data=request.data)
         data.is_valid(raise_exception=True)
@@ -81,12 +103,13 @@ class LinkIdentityView(APIView):
             contact_id=data.validated_data["contact"],
             expected_version=data.validated_data["version"],
             actor=request.user,
+            ip_address=client_ip(request),
         )
-        return Response(ConversationSerializer(identity.conversation).data)
+        return Response(IdentitySerializer(identity).data)
 
 
 class UnlinkIdentityView(APIView):
-    @extend_schema(request=VersionedSerializer, responses=ConversationSerializer)
+    @extend_schema(request=VersionedSerializer, responses=IdentitySerializer)
     def post(self, request, identity_id):
         data = VersionedSerializer(data=request.data)
         data.is_valid(raise_exception=True)
@@ -94,8 +117,9 @@ class UnlinkIdentityView(APIView):
             identity=selectors.get_identity(identity_id=identity_id),
             expected_version=data.validated_data["version"],
             actor=request.user,
+            ip_address=client_ip(request),
         )
-        return Response(ConversationSerializer(identity.conversation).data)
+        return Response(IdentitySerializer(identity).data)
 
 
 class ClassifyReplyView(APIView):
