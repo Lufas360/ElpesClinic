@@ -1,0 +1,42 @@
+"""The one place services get provider clients from (R-ARCH-LAYERS).
+
+INTEGRATIONS=fake (development and tests) returns in-memory fakes; INTEGRATIONS=live returns the
+real clients, which the feature issues implement. Production refuses fakes (settings.py).
+"""
+
+from functools import cache
+
+from django.conf import settings
+
+from .calendar import CalendarProvider, FakeCalendar
+from .meta import AdsProvider, FakeAds, FakeLeads, FakeMessaging, LeadsProvider, MessagingProvider
+
+
+def _live(name: str):
+    raise NotImplementedError(f"The live {name} client is not built yet.")
+
+
+@cache
+def calendar() -> CalendarProvider:
+    return FakeCalendar() if settings.INTEGRATIONS == "fake" else _live("Google Calendar (TEE-56)")
+
+
+@cache
+def messaging() -> MessagingProvider:
+    return FakeMessaging() if settings.INTEGRATIONS == "fake" else _live("Meta messaging (TEE-57)")
+
+
+@cache
+def leads() -> LeadsProvider:
+    return FakeLeads() if settings.INTEGRATIONS == "fake" else _live("Meta lead forms (TEE-29)")
+
+
+@cache
+def ads() -> AdsProvider:
+    return FakeAds() if settings.INTEGRATIONS == "fake" else _live("Meta Ads insights (RF-29)")
+
+
+def reset() -> None:
+    """Forget cached clients (tests use this to start from empty fakes)."""
+    for provider in (calendar, messaging, leads, ads):
+        provider.cache_clear()

@@ -75,3 +75,18 @@ def test_encryption_and_index_keys_must_differ():
     result = load_settings(DB_ENCRYPTION_KEY=KEY, DB_BLIND_INDEX_KEY=KEY)
 
     assert "must differ" in result.stderr
+
+
+def test_production_refuses_fake_integrations():
+    result = load_settings(
+        APP_ENV="production", DEBUG="false", CSRF_TRUSTED_ORIGINS="https://x", INTEGRATIONS="fake"
+    )
+
+    assert "Production must use INTEGRATIONS=live" in result.stderr
+
+
+def test_integrations_must_be_fake_or_live():
+    result = load_settings(INTEGRATIONS="mock")
+
+    assert result.returncode != 0
+    assert "INTEGRATIONS must be fake or live" in result.stderr

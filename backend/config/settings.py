@@ -66,6 +66,7 @@ INSTALLED_APPS = [
     "apps.scheduling",
     "apps.messaging",
     "apps.campaigns",
+    "apps.integrations",
 ]
 
 MIDDLEWARE = [
@@ -137,6 +138,14 @@ SPECTACULAR_SETTINGS = {
     "COMPONENT_SPLIT_REQUEST": True,
     "ENUM_NAME_OVERRIDES": {},
 }
+
+# Provider clients (apps/integrations/providers.py): in-memory fakes or the real APIs.
+INTEGRATIONS = env("INTEGRATIONS", "live" if APP_ENV == "production" else "fake")
+if INTEGRATIONS not in {"fake", "live"}:
+    raise ImproperlyConfigured("INTEGRATIONS must be fake or live.")
+if APP_ENV == "production" and INTEGRATIONS != "live":
+    raise ImproperlyConfigured("Production must use INTEGRATIONS=live; fakes would claim success.")
+META_APP_SECRET = os.environ.get("META_APP_SECRET", "")
 
 # Background jobs: a Postgres-backed queue run by `manage.py db_worker` (ADR 0001).
 TASKS = {"default": {"BACKEND": "django_tasks_db.DatabaseBackend"}}
