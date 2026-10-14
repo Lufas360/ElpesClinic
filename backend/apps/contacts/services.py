@@ -6,23 +6,63 @@ Unbuilt functions raise NotImplementedError (the API answers 501) and name their
 import uuid
 from datetime import datetime
 
+from django.db import connection, transaction
+from django.db.models import Q
+
 from apps.accounts.models import User
+from apps.core.crypto import blind_index
+from apps.core.models import AuditEvent
+from apps.core.services import record_audit
+from apps.journey.models import ClinicService, JourneyCard, StageHistory
 
 from . import selectors
 from .models import ConsentRecord, Contact, DuplicateCandidate, LeadSource
 
 
+def _lock_identifiers(contact_indexes: list[str]) -> None:
+    """Serialize creators of contacts sharing a phone or email until commit, so duplicate
+    detection always sees the other row (RF-04)."""
+    with connection.cursor() as cursor:
+        for value in sorted(contact_indexes):
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", [value])
+
+
+@transaction.atomic
 def create_contact(
     *,
     display_name: str,
     source: LeadSource,
     phone: str | None = None,
     email: str | None = None,
+    campaign_id: uuid.UUID | None = None,
+    service_of_interest: ClinicService | None = None,
+    stage_source: StageHistory.Source = StageHistory.Source.MANUAL,
     actor: User | None = None,
 ) -> Contact:
     """Create a contact and its journey card together (RF-02, RF-05), audit it, and flag
     possible duplicates (RF-04). Phone and email must already be valid."""
-    raise NotImplementedError("TEE-58")
+    _lock_identifiers(
+        [
+            blind_index(value, purpose=purpose)
+            for value, purpose in ((phone, "phone"), (email, "email"))
+            if value
+        ]
+    )
+    contact = Contact.objects.create(
+        display_name=display_name,
+        source=source,
+        phone=phone,
+        email=email,
+        campaign_id=campaign_id,
+        created_by=actor,
+    )
+    card = JourneyCard.objects.create(contact=contact, service_of_interest=service_of_interest)
+    StageHistory.objects.create(
+        card=card, card_version=card.version, to_stage=card.stage, source=stage_source, actor=actor
+    )
+    record_audit(actor=actor, action=AuditEvent.Action.CREATE, entity=contact)
+    detect_duplicates(contact=contact)
+    return contact
 
 
 def update_contact(
@@ -37,6 +77,7 @@ def reveal_citizen_card(*, contact: Contact, actor: User, ip_address: str | None
     raise NotImplementedError("TEE-58")
 
 
+@transaction.atomic
 def record_consent(
     *,
     purpose: ConsentRecord.Purpose,
@@ -49,13 +90,52 @@ def record_consent(
     user_agent: str | None = None,
     actor: User | None = None,
 ) -> ConsentRecord:
-    """Append a consent decision (RF-26). Never edits an earlier one."""
-    raise NotImplementedError("TEE-29")
+    """Append a consent decision (RF-26), audited in the same transaction. Never edits one."""
+    consent = ConsentRecord.objects.create(
+        contact=contact,
+        lead_submission_id=lead_submission_id,
+        purpose=purpose,
+        decision=decision,
+        policy_version=policy_version,
+        source=source,
+        ip_address=ip_address,
+        user_agent=user_agent,
+        recorded_by=actor,
+    )
+    record_audit(
+        actor=actor,
+        action=AuditEvent.Action.CONSENT,
+        entity=consent,
+        changes={"purpose": [None, purpose], "decision": [None, decision]},
+    )
+    return consent
 
 
+@transaction.atomic
 def detect_duplicates(*, contact: Contact) -> list[DuplicateCandidate]:
-    """Flag contacts sharing phone, email or channel identity (RF-04). Never merges."""
-    raise NotImplementedError("TEE-58")
+    """Flag contacts sharing phone or email (RF-04). Never merges. Channel identities are
+    matched by messaging when an identity is linked (TEE-57)."""
+    matches = Q()
+    if contact.phone_index:
+        matches |= Q(phone_index=contact.phone_index)
+    if contact.email_index:
+        matches |= Q(email_index=contact.email_index)
+    if not matches:
+        return []
+    others = Contact.objects.filter(matches, anonymized_at__isnull=True).exclude(id=contact.id)
+    candidates = []
+    for other in others:
+        reasons = [
+            reason
+            for reason, field in (("PHONE", "phone_index"), ("EMAIL", "email_index"))
+            if getattr(contact, field) and getattr(contact, field) == getattr(other, field)
+        ]
+        first, second = sorted([contact, other], key=lambda c: str(c.id))
+        candidate, _ = DuplicateCandidate.objects.get_or_create(
+            contact_a=first, contact_b=second, defaults={"reasons": reasons}
+        )
+        candidates.append(candidate)
+    return candidates
 
 
 def resolve_duplicate(

@@ -6,7 +6,10 @@ from uuid import UUID
 from django.db.models import QuerySet
 from django.shortcuts import get_object_or_404
 
+from apps.core.crypto import blind_index
+
 from .models import ConsentRecord, Contact, DuplicateCandidate
+from .normalize import normalize_phone
 
 
 def search_contacts(*, query: str = "", include_archived: bool = False) -> QuerySet[Contact]:
@@ -16,7 +19,10 @@ def search_contacts(*, query: str = "", include_archived: bool = False) -> Query
 
 def find_by_phone(*, phone: str) -> QuerySet[Contact]:
     """Contacts whose normalized phone matches, through the blind index."""
-    raise NotImplementedError("TEE-29")
+    normalized = normalize_phone(phone)
+    if normalized is None:
+        return Contact.objects.none()
+    return Contact.objects.filter(phone_index=blind_index(normalized, purpose="phone"))
 
 
 WITHDRAWN_RETENTION = timedelta(days=365)

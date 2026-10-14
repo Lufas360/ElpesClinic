@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
-from apps.campaigns.models import Campaign
+from apps.campaigns.models import Campaign, LeadSubmission
+from apps.contacts.api.serializers import EmailField, PhoneField
 
 
 class CampaignSerializer(serializers.ModelSerializer):
@@ -26,3 +27,47 @@ class CampaignSummarySerializer(serializers.Serializer):
     leads = serializers.IntegerField()
     booked = serializers.IntegerField()
     attended = serializers.IntegerField()
+
+
+class LeadSerializer(serializers.Serializer):
+    """The landing page and website form contract (RF-18, RF-19, RF-26)."""
+
+    source = serializers.ChoiceField(
+        choices=[LeadSubmission.Source.LANDING_PAGE, LeadSubmission.Source.WEBSITE_FORM]
+    )
+    idempotency_key = serializers.CharField(
+        max_length=200, help_text="Generated once per form fill; resend it on retries."
+    )
+    name = serializers.CharField(max_length=200)
+    phone = PhoneField(required=False, allow_null=True, default=None)
+    email = EmailField(required=False, allow_null=True, default=None)
+    service = serializers.SlugField(required=False, allow_null=True, default=None)
+    privacy_accepted = serializers.BooleanField()
+    marketing_opt_in = serializers.BooleanField(default=False)
+    policy_version = serializers.CharField(max_length=20)
+    source_form = serializers.CharField(
+        max_length=100, required=False, default="", allow_blank=True
+    )
+    utm_source = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    utm_medium = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    utm_campaign = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    utm_content = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    utm_term = serializers.CharField(max_length=150, required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        if not attrs["privacy_accepted"]:
+            raise serializers.ValidationError(
+                {"privacy_accepted": "É necessário aceitar os termos de privacidade."}
+            )
+        if not attrs.get("phone") and not attrs.get("email"):
+            raise serializers.ValidationError(
+                {"phone": "Indique um telefone ou um email para o podermos contactar."}
+            )
+        return attrs
+
+
+class LeadReceiptSerializer(serializers.Serializer):
+    """Deliberately minimal: a public caller learns nothing about existing contacts."""
+
+    submission = serializers.UUIDField()
+    status = serializers.CharField()

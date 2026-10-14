@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 from apps.contacts import selectors, services
 from apps.core.api.views import PAGE_PARAMETERS, ListAPIView, paginated
 from apps.core.permissions import IsClinicAdmin
+from apps.core.request import client_ip
 
 from .serializers import (
     CitizenCardSerializer,
@@ -73,7 +74,7 @@ class CitizenCardView(APIView):
         value = services.reveal_citizen_card(
             contact=selectors.get_contact(contact_id=contact_id),
             actor=request.user,
-            ip_address=request.META.get("REMOTE_ADDR"),
+            ip_address=client_ip(request),
         )
         return Response({"citizen_card": value})
 

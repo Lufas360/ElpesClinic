@@ -74,7 +74,6 @@ def test_invalid_phone_is_a_field_error(staff_client):
     ("method", "path", "body"),
     [
         ("get", "/api/v1/contacts", None),
-        ("post", "/api/v1/contacts", {"display_name": "Rui", "phone": "912 345 678"}),
         ("patch", "/api/v1/contacts/{id}", {"version": 1, "display_name": "Rui"}),
         ("get", "/api/v1/duplicates", None),
     ],
@@ -90,3 +89,41 @@ def test_unbuilt_operations_answer_501(staff_client, contact, method, path, body
 
 def test_consents_list_is_built(staff_client, contact):
     assert staff_client.get(f"/api/v1/contacts/{contact.id}/consents").json() == []
+
+
+def test_staff_create_a_contact_with_its_card(staff_client, staff):
+    response = staff_client.post(
+        "/api/v1/contacts",
+        {"display_name": "Rui Teste", "phone": "912 345 678"},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert (body["phone"], body["source"], body["version"]) == ("+351912345678", "MANUAL", 1)
+    from apps.contacts.models import Contact
+
+    created = Contact.objects.get(id=body["id"])
+    assert created.journey_card.stage == "NOVO_CONTACTO"
+    assert created.created_by == staff
+
+
+def test_staff_record_consent_for_a_contact(staff_client, staff, contact):
+    response = staff_client.post(
+        f"/api/v1/contacts/{contact.id}/consents",
+        {
+            "purpose": "MARKETING",
+            "decision": "WITHDRAWN",
+            "policy_version": "1.0",
+            "source": "STAFF",
+        },
+        content_type="application/json",
+    )
+
+    assert response.status_code == 201
+    consent = contact.consents.get()
+    assert (consent.decision, consent.recorded_by) == ("WITHDRAWN", staff)
+    assert (
+        staff_client.get(f"/api/v1/contacts/{contact.id}/consents").json()[0]["decision"]
+        == "WITHDRAWN"
+    )
