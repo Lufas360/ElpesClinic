@@ -120,6 +120,17 @@ test('lockfiles, snapshots and vendored skills are not counted', () => {
   ]), 12);
 });
 
+test('backend lockfile, migrations and generated API files are not counted', () => {
+  assert.equal(countedLines([
+    { path: 'backend/uv.lock', additions: 900, deletions: 0 },
+    { path: 'backend/apps/contacts/migrations/0001_initial.py', additions: 400, deletions: 0 },
+    { path: 'backend/openapi.json', additions: 700, deletions: 0 },
+    { path: 'src/api/schema.d.ts', additions: 600, deletions: 0 },
+    { path: 'backend/apps/contacts/models.py', additions: 7, deletions: 1 },
+    { path: 'backend/apps/contacts/migrations/__init__.py', additions: 1, deletions: 0 },
+  ]), 9);
+});
+
 test('UI file detection ignores tests', () => {
   assert.ok(isUiFile('src/App.tsx'));
   assert.ok(isUiFile('frontend-preview/app.js'));

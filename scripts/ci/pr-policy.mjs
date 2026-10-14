@@ -9,7 +9,11 @@ const TITLE = /^(feat|fix|refactor|test|docs|chore|ci|perf|build|revert)(\([\w./
 // Template placeholders like <commit>; code spans (`.agents/skills/<name>/`) and autolinks don't count.
 const hasPlaceholder = (text) => /<(?!!--|https?:\/\/|mailto:)[^<>\n]+>/.test(text.replace(/`[^`\n]*`/g, ''));
 const NOT_COUNTED = [
-  /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/,
+  /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|uv\.lock)$/,
+  // Generated: Django migrations, the OpenAPI schema and the types made from it.
+  /(^|\/)migrations\/\d{4}_\w+\.py$/,
+  /^backend\/openapi\.json$/,
+  /^src\/api\/schema\.d\.ts$/,
   /\.snap$/,
   /(^|\/)__snapshots__\//,
   /\.min\.(js|css)$/,

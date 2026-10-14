@@ -14,7 +14,10 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "gate": "npm run typecheck && npm run lint && npm test && npm run build"
+    "gate": "npm run gate:web && npm run gate:api",
+    "gate:web": "npm run typecheck && npm run lint && npm test && npm run test:scripts && npm run build",
+    "gate:api": "node scripts/dev/gate-backend.mjs",
+    "test:scripts": "node --test \"scripts/**/*.test.mjs\" \".claude/hooks/*.test.mjs\""
   },
   "dependencies": {
     "react": "^19.1.0",
