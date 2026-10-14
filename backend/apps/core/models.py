@@ -5,10 +5,18 @@ from django.db import models
 from django.utils import timezone
 
 
-class BaseModel(models.Model):
-    """UUID primary key and UTC timestamps for every domain table (data-model.md)."""
+class UUIDModel(models.Model):
+    """UUID primary key (data-model.md conventions). Append-only tables use this alone."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+    class Meta:
+        abstract = True
+
+
+class BaseModel(UUIDModel):
+    """UUID primary key and UTC timestamps for every mutable domain table (data-model.md)."""
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

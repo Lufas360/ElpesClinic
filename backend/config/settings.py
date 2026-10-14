@@ -54,12 +54,15 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django.contrib.postgres",
     "rest_framework",
     "drf_spectacular",
     "django_tasks",
     "django_tasks_db",
     "apps.core",
     "apps.accounts",
+    "apps.contacts",
+    "apps.journey",
 ]
 
 MIDDLEWARE = [

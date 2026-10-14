@@ -9,6 +9,7 @@ dependencies = [
     "django-tasks-db>=0.13",
     "djangorestframework>=3.16",
     "drf-spectacular>=0.28",
+    "phonenumbers>=9",
     "psycopg[binary]>=3.2",
     "python-dotenv>=1.0",
 ]
@@ -36,7 +37,8 @@ extend-exclude = ["apps/*/migrations"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "DJ", "S", "SIM"]
-ignore = ["S101"]
+# DJ001: nullability of text columns is decided by docs/engineering/data-model.md, not by lint.
+ignore = ["S101", "DJ001"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S105", "S106", "S603", "DJ008"]
