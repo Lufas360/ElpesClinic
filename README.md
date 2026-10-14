@@ -10,29 +10,37 @@ Updated after the first client meeting, 23 September 2026.
 - [Structured backlog for Linear](internal/records/linear-backlog.json)
 - [Scope v0.2](specs/overview.md)
 
-## React application
+## Run the app
 
-Use Node.js 22 LTS (minimum 20.19.0) and npm. From the repository root:
-
-```sh
-npm ci
-npm run dev
-```
-
-Open the URL printed by Vite, normally `http://127.0.0.1:5173/#dashboard`.
-The six destinations use hash routes, such as `#agenda` and `#mensagens`.
-This app uses fictional data and placeholders. Booking, messaging and live metrics
-are unavailable; the dashboard's primary action opens the demonstrative Agenda.
+You need [Docker Desktop](https://docs.docker.com/get-docker/) (running), [uv](https://docs.astral.sh/uv/) and Node.js 22 LTS (minimum 20.19.0). From the repository root:
 
 ```sh
-npm run gate     # Typecheck, lint, tests and production build
-npm run build    # Production output in dist/
-npm run preview  # Serve that build, normally at http://127.0.0.1:4173
+./dev.sh        # macOS and Linux
+dev             # Windows (cmd or PowerShell: .\dev)
 ```
 
-Vite selects another port when one is occupied; use the URL it prints. Stop the
-server with Ctrl+C. Preview styling loads Google Fonts when network access is
-available and uses local fallback fonts otherwise.
+Both launchers run the same script, `scripts/dev/dev.mjs`. Install uv with `brew install uv` on macOS or `powershell -c "irm https://astral.sh/uv/install.ps1 | iex"` on Windows.
+
+The first run creates `.env` with random development keys, starts Postgres in Docker, installs the backend (uv) and frontend (npm) dependencies, applies migrations and loads fictional data. It then runs everything until you press Ctrl+C:
+
+| Service | URL |
+| --- | --- |
+| Web app (Vite) | http://127.0.0.1:5173/#dashboard |
+| API (Django) | http://127.0.0.1:8000/api/health, and `/api/v1/` |
+| Task worker | `manage.py db_worker`, no port |
+| Postgres | 127.0.0.1:5433 (from `.env`) |
+
+Keep `.env`: if you delete it, the next run makes new keys and the existing database and its encrypted data no longer open. Run `./dev.sh reset` to start over.
+
+```sh
+./dev.sh setup            # Set up only, without starting the servers (Windows: dev setup)
+./dev.sh manage <command> # Any Django command, e.g. ./dev.sh manage makemigrations
+./dev.sh stop             # Stop Postgres (Ctrl+C stops the rest and leaves it running)
+./dev.sh reset            # Delete the local database and start from empty (asks first)
+npm run gate              # All checks: frontend and backend (see AGENTS.md)
+```
+
+The stack is fixed by [ADR 0001](docs/engineering/adr/0001-backend-stack.md) and the schema by the [data model](docs/engineering/data-model.md). The app uses fictional data only.
 
 ## Frontend design preview
 
@@ -54,7 +62,7 @@ Open `http://127.0.0.1:4173/#jornada` for the opportunity board or `/#agenda` fo
 
 The [Elpes Clinic Linear project](https://linear.app/sumcap/project/elpes-clinic-dashboard-and-landing-page-mvp-76597c62bd89) is in **TeenTitans**. The 38 handoff tasks were imported as **TEE-1 through TEE-38**, with 65 dependency links. The original handoff files retain their historical local references.
 
-GitButler manages focused branches and dependent stacks. Hosting, live integrations and production application implementation are not configured. `RTK.md` was not found in the checked workspace locations; obtain it during onboarding.
+GitButler manages focused branches and dependent stacks. Hosting and live integrations are not configured yet. `RTK.md` was not found in the checked workspace locations; obtain it during onboarding.
 
 ## How we build: Checkpoints & Gates
 

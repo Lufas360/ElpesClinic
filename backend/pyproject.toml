@@ -1,0 +1,45 @@
+[project]
+name = "elpes-backend"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "cryptography>=44",
+    "django>=5.2,<5.3",
+    "django-tasks>=0.12",
+    "django-tasks-db>=0.13",
+    "djangorestframework>=3.16",
+    "drf-spectacular>=0.28",
+    "phonenumbers>=9",
+    "psycopg[binary]>=3.2",
+    "python-dotenv>=1.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-django>=4.9",
+    "ruff>=0.15",
+    "time-machine>=2.16",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.test_settings"
+python_files = ["test_*.py"]
+testpaths = ["apps"]
+addopts = "--strict-markers"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+extend-exclude = ["apps/*/migrations"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "DJ", "S", "SIM"]
+# DJ001: nullability of text columns is decided by docs/engineering/data-model.md, not by lint.
+ignore = ["S101", "DJ001"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S105", "S106", "S603", "DJ008"]

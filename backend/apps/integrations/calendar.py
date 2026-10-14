@@ -1,0 +1,135 @@
+"""Google Calendar behind an interface (RF-08–RF-10, DEC-01). TEE-56 implements GoogleCalendar.
+
+Rules every implementation keeps (R-PROVIDER-WRITES, R-ATTENDANCE, R-TIME):
+- Writes are idempotent per `request_key`: retrying returns the same event, never a second one.
+- Updates send the last known `etag`; a mismatch raises `ProviderConflict`, never overwrites.
+- Instants are timezone-aware UTC. Attendee RSVPs are never exposed as attendance.
+"""
+
+import uuid
+from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import Protocol
+
+from .errors import ProviderConflict, ProviderNotFound
+
+
+@dataclass(frozen=True)
+class EventDraft:
+    title: str
+    starts_at: datetime
+    ends_at: datetime
+    time_zone: str = "Europe/Lisbon"
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class CalendarEvent:
+    event_id: str
+    etag: str
+    title: str
+    starts_at: datetime
+    ends_at: datetime
+    cancelled: bool = False
+
+
+@dataclass(frozen=True)
+class EventPage:
+    events: list[CalendarEvent]
+    next_sync_token: str
+
+
+class CalendarProvider(Protocol):
+    def list_events(
+        self, *, calendar_id: str, start: datetime, end: datetime
+    ) -> list[CalendarEvent]: ...
+
+    def sync_events(self, *, calendar_id: str, sync_token: str | None) -> EventPage:
+        """Changes since `sync_token` (all events when None), for incremental sync."""
+        ...
+
+    def create_event(
+        self, *, calendar_id: str, request_key: uuid.UUID, draft: EventDraft
+    ) -> CalendarEvent: ...
+
+    def update_event(
+        self, *, calendar_id: str, event_id: str, etag: str, draft: EventDraft
+    ) -> CalendarEvent: ...
+
+    def cancel_event(self, *, calendar_id: str, event_id: str, etag: str) -> CalendarEvent: ...
+
+
+class FakeCalendar:
+    """In-memory CalendarProvider for development and tests. Never touches the network."""
+
+    def __init__(self):
+        self.events: dict[str, dict[str, CalendarEvent]] = {}
+        self.by_request_key: dict[tuple[str, uuid.UUID], str] = {}
+        self.changed_at: dict[str, int] = {}  # event id -> revision of its last change
+        self.revision = 0
+
+    def _calendar(self, calendar_id: str) -> dict[str, CalendarEvent]:
+        return self.events.setdefault(calendar_id, {})
+
+    def _etag(self) -> str:
+        self.revision += 1
+        return f"etag-{self.revision}"
+
+    def _store(self, calendar_id: str, event: CalendarEvent) -> CalendarEvent:
+        self._calendar(calendar_id)[event.event_id] = event
+        self.changed_at[event.event_id] = self.revision
+        return event
+
+    def _get(self, calendar_id: str, event_id: str, etag: str) -> CalendarEvent:
+        event = self._calendar(calendar_id).get(event_id)
+        if event is None:
+            raise ProviderNotFound(event_id)
+        if event.etag != etag:
+            raise ProviderConflict(event_id)
+        return event
+
+    def list_events(self, *, calendar_id, start, end):
+        return sorted(
+            (
+                event
+                for event in self._calendar(calendar_id).values()
+                if not event.cancelled and event.starts_at < end and event.ends_at > start
+            ),
+            key=lambda event: event.starts_at,
+        )
+
+    def sync_events(self, *, calendar_id, sync_token):
+        since = int(sync_token.removeprefix("sync-")) if sync_token else 0
+        changed = [
+            event
+            for event in self._calendar(calendar_id).values()
+            if self.changed_at[event.event_id] > since
+        ]
+        return EventPage(changed, f"sync-{self.revision}")
+
+    def create_event(self, *, calendar_id, request_key, draft):
+        if (calendar_id, request_key) in self.by_request_key:
+            return self._calendar(calendar_id)[self.by_request_key[(calendar_id, request_key)]]
+        event = CalendarEvent(
+            event_id=f"evt-{uuid.uuid4().hex[:12]}",
+            etag=self._etag(),
+            title=draft.title,
+            starts_at=draft.starts_at,
+            ends_at=draft.ends_at,
+        )
+        self.by_request_key[(calendar_id, request_key)] = event.event_id
+        return self._store(calendar_id, event)
+
+    def update_event(self, *, calendar_id, event_id, etag, draft):
+        event = replace(
+            self._get(calendar_id, event_id, etag),
+            etag=self._etag(),
+            title=draft.title,
+            starts_at=draft.starts_at,
+            ends_at=draft.ends_at,
+        )
+        return self._store(calendar_id, event)
+
+    def cancel_event(self, *, calendar_id, event_id, etag):
+        event = replace(self._get(calendar_id, event_id, etag), etag=self._etag(), cancelled=True)
+        return self._store(calendar_id, event)

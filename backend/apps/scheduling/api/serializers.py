@@ -1,0 +1,70 @@
+from rest_framework import serializers
+
+from apps.core.api.serializers import VersionedSerializer
+from apps.scheduling.models import Appointment, Calendar
+
+
+class CalendarSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Calendar
+        fields = ["id", "label", "time_zone"]
+
+
+class AppointmentSerializer(serializers.ModelSerializer):
+    contact_name = serializers.CharField(source="contact.display_name", read_only=True)
+
+    class Meta:
+        model = Appointment
+        fields = [
+            "id",
+            "calendar",
+            "contact",
+            "contact_name",
+            "service",
+            "state",
+            "is_first_consultation",
+            "starts_at",
+            "ends_at",
+            "time_zone",
+            "sync_state",
+            "version",
+        ]
+
+
+class AgendaQuerySerializer(serializers.Serializer):
+    start = serializers.DateTimeField()
+    end = serializers.DateTimeField()
+
+    def validate(self, attrs):
+        if attrs["end"] <= attrs["start"]:
+            raise serializers.ValidationError({"end": "O fim tem de ser depois do início."})
+        return attrs
+
+
+class TimeRangeSerializer(serializers.Serializer):
+    starts_at = serializers.DateTimeField()
+    ends_at = serializers.DateTimeField()
+
+    def validate(self, attrs):
+        if attrs["ends_at"] <= attrs["starts_at"]:
+            raise serializers.ValidationError({"ends_at": "O fim tem de ser depois do início."})
+        return attrs
+
+
+class BookSerializer(TimeRangeSerializer):
+    contact = serializers.UUIDField()
+    calendar = serializers.UUIDField()
+    service = serializers.UUIDField(required=False, allow_null=True)
+    client_request_key = serializers.UUIDField(help_text="Generated once per booking attempt.")
+
+
+class RescheduleSerializer(TimeRangeSerializer, VersionedSerializer):
+    pass
+
+
+class CancelSerializer(VersionedSerializer):
+    reason = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class AttendanceSerializer(VersionedSerializer):
+    attended = serializers.BooleanField()

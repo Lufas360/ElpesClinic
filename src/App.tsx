@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import type { Schemas } from './api/client';
+import { useMe } from './api/queries';
 
 const pages = [
   ['dashboard', 'Dashboard'],
@@ -120,8 +122,31 @@ function Dashboard() {
   );
 }
 
+const roleLabels: Record<Schemas['RoleEnum'], string> = {
+  STAFF: 'Equipa',
+  ADMIN: 'Administração',
+};
+
+function initials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0].toUpperCase())
+    .join('');
+}
+
+/** The signed-in staff member, or the preview identity while loading or without the API. */
+function useStaffIdentity() {
+  const { data } = useMe();
+  if (!data) return { name: 'Equipa Elpes', detail: 'Pré-visualização', initials: 'EC' };
+  const name = data.display_name || data.username;
+  return { name, detail: roleLabels[data.role], initials: initials(name) };
+}
+
 export default function App() {
   const [page, setPage] = useState<Page>(getPage);
+  const staff = useStaffIdentity();
 
   useEffect(() => {
     const onHashChange = () => setPage(getPage());
@@ -159,9 +184,9 @@ export default function App() {
           <strong>Elpes Clinic</strong>
           <span>Equipa de receção</span>
           <div className="profile">
-            <span className="avatar">EC</span>
+            <span className="avatar" aria-hidden="true">{staff.initials}</span>
             <span>
-              Equipa Elpes <small>Pré-visualização</small>
+              {staff.name} <small>{staff.detail}</small>
             </span>
           </div>
         </div>
@@ -171,8 +196,8 @@ export default function App() {
         <header className="topbar">
           <span className="topbar-title">Elpes Clinic</span>
           <span className="demo-tag">DADOS DEMONSTRATIVOS</span>
-          <span className="avatar top-avatar" aria-label="Equipa Elpes">
-            EC
+          <span className="avatar top-avatar" role="img" aria-label={staff.name}>
+            {staff.initials}
           </span>
         </header>
         <div className="context-strip">

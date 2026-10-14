@@ -58,7 +58,7 @@ Keep toolbars close to the data. Tables, the seven-column calendar and pipeline 
 
 ## Scope and decisions
 
-Pipeline reference stages are Novo contacto, Pendência, 1ª consulta marcada, Faltou à 1ª consulta, 1ª consulta realizada and Desistiu. These reflect the supplied screenshots; final business meanings, transitions and attendance mapping remain decisions for CRM-02 / CAL-06.
+Pipeline reference stages are Novo contacto, Pendência, 1ª consulta marcada, Faltou à 1ª consulta, 1ª consulta realizada and Desistiu. These reflect the supplied screenshots; final business meanings, transitions and attendance mapping remain decisions for CRM-02 / CAL-06. [Requirements v1.1](specs/requirements.md) now sets seven stages (RF-06) and the first-consultation attendance mapping (RF-11); this section and the preview will be updated to match in a separate design change.
 
 Appointment state choices are Confirmado, Cancelado, Compareceu, Não compareceu and Expirado. `Compareceu` is the clearer Portuguese attendance label used instead of the screenshot's `Mostrado`. Appointment state and opportunity stage are separate; the preview does not automatically synchronize them. Google RSVP must not be interpreted as attendance.
 

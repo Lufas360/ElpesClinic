@@ -1,0 +1,162 @@
+import hmac
+
+from django.conf import settings
+from django.http import HttpResponse
+from drf_spectacular.utils import OpenApiParameter, extend_schema
+from rest_framework import status
+from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.core.api.serializers import VersionedSerializer
+from apps.core.api.views import PAGE_PARAMETERS, ListAPIView, paginated
+from apps.messaging import selectors, services
+from apps.messaging.models import WebhookDelivery
+
+from .serializers import (
+    ClassifySerializer,
+    ConversationSerializer,
+    InboxQuerySerializer,
+    LinkSerializer,
+    MessageSerializer,
+    SendSerializer,
+)
+
+
+class InboxView(ListAPIView):
+    @extend_schema(
+        parameters=[InboxQuerySerializer, *PAGE_PARAMETERS],
+        responses=paginated(ConversationSerializer),
+        operation_id="conversations_list",
+    )
+    def get(self, request):
+        query = InboxQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        return self.paginate(
+            request, selectors.inbox(**query.validated_data), ConversationSerializer
+        )
+
+
+class ConversationMessagesView(ListAPIView):
+    @extend_schema(
+        parameters=PAGE_PARAMETERS,
+        responses=paginated(MessageSerializer),
+        operation_id="conversation_messages_list",
+    )
+    def get(self, request, conversation_id):
+        messages = selectors.conversation_messages(conversation_id=conversation_id)
+        return self.paginate(request, messages, MessageSerializer)
+
+    @extend_schema(request=SendSerializer, responses={201: MessageSerializer})
+    def post(self, request, conversation_id):
+        data = SendSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        message = services.send_message(
+            conversation=selectors.get_conversation(conversation_id=conversation_id),
+            body=data.validated_data["body"],
+            client_request_key=data.validated_data["client_request_key"],
+            actor=request.user,
+        )
+        return Response(MessageSerializer(message).data, status=status.HTTP_201_CREATED)
+
+
+class MarkReadView(APIView):
+    @extend_schema(request=None, responses=ConversationSerializer)
+    def post(self, request, conversation_id):
+        conversation = services.mark_read(
+            conversation=selectors.get_conversation(conversation_id=conversation_id),
+            actor=request.user,
+        )
+        return Response(ConversationSerializer(conversation).data)
+
+
+class LinkIdentityView(APIView):
+    @extend_schema(request=LinkSerializer, responses=ConversationSerializer)
+    def post(self, request, identity_id):
+        data = LinkSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        identity = services.link_identity(
+            identity=selectors.get_identity(identity_id=identity_id),
+            contact_id=data.validated_data["contact"],
+            expected_version=data.validated_data["version"],
+            actor=request.user,
+        )
+        return Response(ConversationSerializer(identity.conversation).data)
+
+
+class UnlinkIdentityView(APIView):
+    @extend_schema(request=VersionedSerializer, responses=ConversationSerializer)
+    def post(self, request, identity_id):
+        data = VersionedSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        identity = services.unlink_identity(
+            identity=selectors.get_identity(identity_id=identity_id),
+            expected_version=data.validated_data["version"],
+            actor=request.user,
+        )
+        return Response(ConversationSerializer(identity.conversation).data)
+
+
+class ClassifyReplyView(APIView):
+    @extend_schema(request=ClassifySerializer, responses=MessageSerializer)
+    def post(self, request, message_id):
+        data = ClassifySerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        message = services.classify_reply(
+            message=selectors.get_message(message_id=message_id),
+            appointment_id=data.validated_data["appointment"],
+            reply=data.validated_data["reply"],
+            actor=request.user,
+        )
+        return Response(MessageSerializer(message).data)
+
+
+META_SOURCES = {
+    "whatsapp": WebhookDelivery.Source.META_WHATSAPP,
+    "instagram": WebhookDelivery.Source.META_INSTAGRAM,
+    "messenger": WebhookDelivery.Source.META_MESSENGER,
+    "leadgen": WebhookDelivery.Source.META_LEADGEN,
+}
+
+
+class MetaWebhookView(APIView):
+    """Public: Meta calls it. GET answers the subscription handshake; POST must be signed."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter("hub.mode", str),
+            OpenApiParameter("hub.verify_token", str),
+            OpenApiParameter("hub.challenge", str),
+        ],
+        responses={200: str},
+    )
+    def get(self, request, source):
+        params = request.query_params
+        token = settings.META_VERIFY_TOKEN
+        if source not in META_SOURCES:
+            raise NotFound()
+        if (
+            not token
+            or params.get("hub.mode") != "subscribe"
+            # Constant-time comparison: the token is a shared secret.
+            or not hmac.compare_digest(params.get("hub.verify_token", "").encode(), token.encode())
+        ):
+            raise PermissionDenied("Webhook verification failed.")
+        return HttpResponse(params.get("hub.challenge", ""), content_type="text/plain")
+
+    @extend_schema(request=None, responses={200: None})
+    def post(self, request, source):
+        if source not in META_SOURCES:
+            raise NotFound()
+        delivery = services.store_webhook(
+            provider=META_SOURCES[source],
+            body=request.body,
+            signature=request.headers.get("X-Hub-Signature-256"),
+        )
+        if delivery is None:
+            raise PermissionDenied("Invalid webhook signature.")
+        return HttpResponse(status=200)

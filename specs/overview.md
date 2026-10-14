@@ -1,4 +1,6 @@
-# Elpes Clinic MVP — scope v0.2
+# Elpes Clinic MVP — scope v0.3
+
+Detailed, citable requirements: [requirements.md](requirements.md). Where they differ, requirements.md prevails.
 
 Source: user-confirmed first steps and supplied meeting summary dated 23 September 2026.
 
@@ -7,17 +9,17 @@ Source: user-confirmed first steps and supplied meeting summary dated 23 Septemb
 - Unified WhatsApp Business, Instagram and Facebook messaging.
 - Trello-style opportunity journey linked to contacts, conversations, appointments and lead intake.
 - New campaign landing page; integration with existing website enquiry forms.
+- Instagram advertising: ad lead capture (including native lead forms), campaign management and performance (pending client reconfirmation).
 - Assess existing website provider for dashboard hosting and form integration.
 - Newsoft remains the separate clinical system; no direct integration assumed.
 - New dedicated Linear team; one feature per PR in GitButler-managed stacks.
 
 ## Open decisions
 - How staff maintain Newsoft/Google consistency, direction of edits and conflict resolution.
-- Final stages, attendance mappings, multiple interests per contact and metrics.
+- Automatic stage transitions and metrics.
 - Account ownership/access, WhatsApp onboarding/coexistence/history, Google calendars.
-- Landing CTA, mandatory fields, authorized content, consent and privacy details.
+- Landing CTA, mandatory fields, authorized content and privacy details (consent capture is set by RF-26).
 - 48h/24h reminders: original requirement retained as conditional backlog pending reconfirmation.
-- Native Meta lead forms versus landing-page campaigns.
 - Host/runtime, GT export/cutover, operating budget, owners and dates.
 
 ## Deferred / excluded

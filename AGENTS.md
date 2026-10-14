@@ -9,7 +9,8 @@ Elpes Clinic: a responsive staff dashboard (Google Calendar, a unified WhatsApp,
 - **Scope:** [specs/overview.md](specs/overview.md).
 - **Design contract:** [design.md](design.md), [docs/design/](docs/design).
 - **Visual reference:** the static preview in [frontend-preview/](frontend-preview). Run it with `python3 -m http.server 4173 --bind 127.0.0.1 --directory frontend-preview`; its routes are `#dashboard`, `#agenda`, `#mensagens`, `#jornada`, `#contactos` and `#campanhas`.
-- **App code:** none yet. React and TypeScript arrive with TEE-40, the backend and database with TEE-39 and TEE-43.
+- **App code:** the React + TypeScript web app in `src/` (TEE-40) and the Django backend in `backend/` (TEE-43). Start everything with `./dev.sh`.
+- **Backend rules:** the stack is fixed by [ADR 0001](docs/engineering/adr/0001-backend-stack.md) and the schema by [data-model.md](docs/engineering/data-model.md). Build features with [backend-guide.md](docs/engineering/backend-guide.md); don't add frameworks, libraries or layers it doesn't name.
 - **Task tracking:** Linear (`TEE-<n>`).
 
 ## How work flows: Checkpoints & Gates
@@ -50,10 +51,12 @@ Skills are plain Markdown at `.agents/skills/<name>/SKILL.md`. If your agent doe
 
 | Purpose | Command |
 | --- | --- |
-| G1 behavior gate | `npm run gate`: typecheck, lint, tests and build. TEE-40 adds it; until then G1 is N/A for non-code changes. |
+| Run the app | `./dev.sh` (Postgres in Docker, API, task worker and web app) |
+| G1 behavior gate | `npm run gate`: web typecheck, lint, tests and build, then backend ruff, Django checks, migration drift, pytest and API contract drift |
+| API contract | `npm run api:schema` generates `backend/openapi.json` and `src/api/schema.d.ts` (gitignored, never committed) |
 | G2 screenshots | `npm run shots -- <state>` (added by TEE-40; see workflow.md §2 until then) |
 | Reference preview | `python3 -m http.server 4173 --bind 127.0.0.1 --directory frontend-preview` |
-| Workflow script tests | `node --test "scripts/ci/**/*.test.mjs" ".claude/hooks/*.test.mjs"` |
+| Workflow script tests | `npm run test:scripts` (part of `npm run gate`) |
 
 ## Version control: GitButler
 
