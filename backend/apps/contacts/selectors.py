@@ -50,5 +50,11 @@ def contact_consents(*, contact_id: UUID) -> QuerySet[ConsentRecord]:
     return ConsentRecord.objects.filter(contact_id=contact_id).order_by("-recorded_at")
 
 
+def has_opted_out(*, contact_id: UUID, purpose: ConsentRecord.Purpose) -> bool:
+    """True when the contact's latest decision for the purpose is a refusal or withdrawal."""
+    latest = contact_consents(contact_id=contact_id).filter(purpose=purpose).first()
+    return latest is not None and latest.decision != ConsentRecord.Decision.GRANTED
+
+
 def get_duplicate(*, duplicate_id: UUID) -> DuplicateCandidate:
     return get_object_or_404(DuplicateCandidate, id=duplicate_id)

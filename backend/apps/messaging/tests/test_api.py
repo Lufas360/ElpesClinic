@@ -38,11 +38,6 @@ def test_inbox_rejects_unknown_filters(staff_client):
     [
         (
             "post",
-            "/api/v1/conversations/{conversation}/messages",
-            {"body": "Olá", "client_request_key": "{key}"},
-        ),
-        (
-            "post",
             "/api/v1/messages/{message}/classify",
             {"appointment": "{key}", "reply": "CONFIRMED"},
         ),

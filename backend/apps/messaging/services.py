@@ -13,12 +13,19 @@ from django.utils import timezone
 from rest_framework.exceptions import ParseError
 
 from apps.accounts.models import User
-from apps.contacts.selectors import find_by_phone, get_contact
+from apps.contacts.models import ConsentRecord
+from apps.contacts.selectors import find_by_phone, get_contact, has_opted_out
 from apps.core.errors import ConflictError, DomainError
 from apps.core.models import AuditEvent
 from apps.core.services import record_audit
 from apps.integrations import providers
-from apps.integrations.meta import InboundMessage, StatusUpdate, verify_signature
+from apps.integrations.errors import ProviderError, ProviderUnavailable
+from apps.integrations.meta import (
+    CUSTOMER_WINDOW,
+    InboundMessage,
+    StatusUpdate,
+    verify_signature,
+)
 
 from .models import (
     ChannelAccount,
@@ -198,12 +205,113 @@ def _advance_message_state(*, message: Message, event_type: str, error_code: str
     ).update(provider_confirmed_at=timezone.now())
 
 
+def check_reply(*, conversation: Conversation, now: datetime, template: bool = False) -> None:
+    """Whether staff may message this conversation now (TEE-19). Opted-out contacts are refused
+    first, whatever the window. Free text needs the customer's last message to be less than 24
+    hours old; at exactly 24 hours the window is closed and only an approved template may go."""
+    identity = conversation.channel_identity
+    if identity.contact_id and has_opted_out(
+        contact_id=identity.contact_id, purpose=ConsentRecord.Purpose.MESSAGING
+    ):
+        raise DomainError(
+            {"code": "opted_out", "message": "Este contacto pediu para não receber mensagens."}
+        )
+    last_inbound = conversation.last_inbound_at
+    if not template and (last_inbound is None or now - last_inbound >= CUSTOMER_WINDOW):
+        raise DomainError(
+            {
+                "code": "template_required",
+                "message": "Passaram 24 horas desde a última mensagem do contacto. "
+                "Só é possível enviar um modelo aprovado.",
+            }
+        )
+
+
 def send_message(
     *, conversation: Conversation, body: str, client_request_key: uuid.UUID, actor: User
 ) -> Message:
-    """Save PENDING, send through the provider, then SENT or FAILED. A retry with the same key
-    returns the same message (R-PROVIDER-WRITES)."""
-    raise NotImplementedError("TEE-57")
+    """Save PENDING, send through the provider, then SENT or FAILED (R-PROVIDER-WRITES).
+
+    The same key with the same text returns the same message; with other text or another
+    conversation it is a 409. An ambiguous provider failure leaves the message PENDING with
+    `provider_unavailable`, and only a retry with the same key sends it again, which the
+    provider deduplicates. The conversation waits on the contact only once the send is
+    confirmed."""
+    message = Message.objects.filter(client_request_key=client_request_key).first()
+    retry = message is not None
+    if not retry:
+        check_reply(conversation=conversation, now=timezone.now())
+        try:
+            with transaction.atomic():
+                message = Message.objects.create(
+                    conversation=conversation,
+                    channel_account=conversation.channel_identity.channel_account,
+                    direction=Message.Direction.OUTBOUND,
+                    body=body,
+                    state=Message.State.PENDING,
+                    client_request_key=client_request_key,
+                    sent_by=actor,
+                )
+        except IntegrityError:  # the same key arrived concurrently
+            message = Message.objects.get(client_request_key=client_request_key)
+    if message.conversation_id != conversation.id or message.body != body:
+        raise ConflictError()
+    if message.state != Message.State.PENDING:
+        return message
+    if retry:  # may come after an opt-out; the window was checked for the first attempt
+        check_reply(conversation=conversation, now=timezone.now(), template=True)
+    return _deliver(message=message, conversation=conversation)
+
+
+def _deliver(*, message: Message, conversation: Conversation) -> Message:
+    identity = conversation.channel_identity
+    try:
+        sent = providers.messaging().send_text(
+            account_id=identity.channel_account.external_account_id,
+            recipient_id=identity.external_identity_id,
+            body=message.body,
+            request_key=message.client_request_key,
+            last_inbound_at=conversation.last_inbound_at,
+        )
+    except ProviderUnavailable as error:
+        Message.objects.filter(id=message.id, state=Message.State.PENDING).update(
+            error_code=error.code
+        )
+        message.refresh_from_db()
+        return message
+    except ProviderError as error:
+        Message.objects.filter(id=message.id, state=Message.State.PENDING).update(
+            state=Message.State.FAILED, error_code=error.code
+        )
+        message.refresh_from_db()
+        return message
+    with transaction.atomic():
+        Message.objects.filter(id=message.id, state=Message.State.PENDING).update(
+            state=Message.State.SENT,
+            provider_message_id=sent.provider_message_id,
+            provider_confirmed_at=timezone.now(),
+            error_code=None,
+        )
+        message.refresh_from_db()
+        early = MessageEvent.objects.filter(
+            channel_account=message.channel_account,
+            provider_message_id=sent.provider_message_id,
+            message__isnull=True,
+        )
+        for event in early.order_by("occurred_at"):
+            _advance_message_state(
+                message=message, event_type=event.event_type, error_code=event.error_code
+            )
+        early.update(message=message)
+        conversation = Conversation.objects.select_for_update().get(id=conversation.id)
+        if not conversation.last_inbound_at or conversation.last_inbound_at <= message.sent_at:
+            conversation.waiting_on = Conversation.WaitingOn.CONTACT  # unless they already replied
+        conversation.last_message_at = max(
+            filter(None, [conversation.last_message_at, message.sent_at])
+        )
+        conversation.save()
+    message.refresh_from_db()
+    return message
 
 
 def classify_identity(*, identity: ChannelIdentity) -> ChannelIdentity:
