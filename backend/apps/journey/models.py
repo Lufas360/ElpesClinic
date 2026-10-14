@@ -75,6 +75,9 @@ class StageHistory(UUIDModel):
     )
     to_stage = models.CharField(max_length=30, choices=JourneyStage.choices)
     source = models.CharField(max_length=15, choices=Source.choices)
+    appointment = models.ForeignKey(
+        "scheduling.Appointment", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
@@ -85,6 +88,10 @@ class StageHistory(UUIDModel):
         verbose_name_plural = "stage history"
         constraints = [
             models.UniqueConstraint(fields=["card", "card_version"], name="stage_history_version"),
+            models.CheckConstraint(
+                name="stage_history_attendance_names_appointment",
+                condition=~Q(source="ATTENDANCE") | Q(appointment__isnull=False),
+            ),
         ]
         indexes = [models.Index(fields=["card", "occurred_at"], name="stage_history_card")]
 
