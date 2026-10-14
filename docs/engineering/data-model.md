@@ -1,0 +1,363 @@
+# Data model
+
+The authoritative schema for the Elpes Clinic backend ([ADR 0001](adr/0001-backend-stack.md)). Django models follow this document; a change to one changes the other in the same PR (R-ARCH-DATA).
+
+It revises the TEE-39 model (`docs/engineering/data-model/onda-model.json`) after two independent reviews against [requirements.md](../../specs/requirements.md), [review-rules.md](review-rules.md) and [rgpd-tecnico.md](rgpd-tecnico.md). The main changes are listed at the end.
+
+## Conventions
+
+- **Primary keys** are `UUIDField(default=uuid4)`.
+- **Time**: every `DateTimeField` is a timestamptz stored in UTC. `created_at` and `updated_at` are automatic. `time_zone` columns default to `Europe/Lisbon` and only affect display.
+- **Text** is NOT NULL with default `''` unless marked *null*.
+- **Foreign keys** use `on_delete=PROTECT` unless stated. Nothing personal is deleted: erasure means anonymizing the contact ([rgpd-tecnico.md](rgpd-tecnico.md) §3).
+- **Choices** are `TextChoices` stored as upper-case codes; their labels are the pt-PT UI copy.
+- **Versioned rows** (`version`, default 1) are updated with compare-and-swap: `UPDATE … WHERE id = :id AND version = :v`, then `version + 1`. A mismatch is a 409 conflict, never a silent overwrite.
+- **Sensitive fields** (🔒) are encrypted by the application with AES-256-GCM using `DB_ENCRYPTION_KEY` (`apps/core/crypto.py`). Fields that need lookup also store a 🔎 blind index: HMAC-SHA256 of the normalized value under a separate `DB_BLIND_INDEX_KEY`. Sensitive values never appear in logs, the admin list views or audit diffs.
+
+## accounts
+
+**User** (`AUTH_USER_MODEL`, extends `AbstractUser`; exists from the first migration)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `display_name` | Char(150) | |
+| `role` | `Role`: STAFF, ADMIN | default STAFF ([rgpd-tecnico.md](rgpd-tecnico.md) §2) |
+| `is_active` | Bool | inherited; users are deactivated, never deleted |
+
+## contacts
+
+**Contact**
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `display_name` | Char(200) | trigram index for search |
+| `phone` 🔒 | encrypted text, null | normalized to E.164 before encryption |
+| `phone_index` 🔎 | Char(64), null | indexed, not unique (RF-04) |
+| `email` 🔒 | encrypted text, null | lower-cased before encryption |
+| `email_index` 🔎 | Char(64), null | indexed, not unique (RF-04) |
+| `citizen_card` 🔒 | encrypted text, null | ADMIN only; every read writes an `AuditEvent` (RNF-09) |
+| `address` 🔒 | encrypted text, null | |
+| `source` | `LeadSource`: LANDING_PAGE, WEBSITE_FORM, META_LEAD_FORM, WHATSAPP, INSTAGRAM, MESSENGER, MANUAL, GT_IMPORT | first touch (RF-03) |
+| `campaign` | FK Campaign, null | first touch |
+| `entered_at` | DateTime | entry date; differs from `created_at` for imports (RF-23) |
+| `last_activity_at` | DateTime | drives retention (RGPD §3.1) |
+| `merged_into` | FK self, null | manual merges only (RF-04) |
+| `archived_at`, `anonymized_at` | DateTime, null | |
+| `created_by` | FK User, null | |
+| `version` | PosInt | |
+
+Constraints: an anonymized contact has no phone, email, citizen card, address or blind indexes, and its `display_name` is the placeholder `Contacto anonimizado` (RGPD §3.1); `merged_into` is not itself. Indexes: `phone_index`, `email_index`, `last_activity_at` where not anonymized.
+
+**ConsentRecord** (append-only, RF-26; a database trigger refuses every update and delete except one that only sets `ip_address` and `user_agent` to NULL, which is how anonymization erases the proof)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `contact` | FK Contact, null | |
+| `lead_submission` | FK LeadSubmission, null | at least one of the two is set |
+| `purpose` | PRIVACY_TERMS, MARKETING | one row per purpose |
+| `decision` | GRANTED, DECLINED, WITHDRAWN | |
+| `policy_version` | Char(20) | |
+| `source` | LANDING_PAGE, WEBSITE_FORM, META_LEAD_FORM, STAFF | |
+| `ip_address` 🔒, `user_agent` 🔒 | encrypted text, null | proof required by RGPD §5 |
+| `recorded_by` | FK User, null | |
+| `recorded_at` | DateTime | |
+
+**DuplicateCandidate** (RF-04: flagged, never merged automatically)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `contact_a`, `contact_b` | FK Contact | stored ordered, `contact_a < contact_b`; the pair is unique |
+| `reasons` | Array of PHONE, EMAIL, NAME, CHANNEL_IDENTITY | |
+| `state` | OPEN, NOT_DUPLICATE, MERGED | default OPEN |
+| `decided_by` | FK User, null | |
+| `detected_at`, `decided_at` | DateTime, `decided_at` null | |
+
+## journey
+
+**ClinicService**: the services a contact can be interested in.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `code` | Slug(50) | unique |
+| `label` | Char(120) | |
+| `is_active` | Bool | |
+
+**JourneyCard** (replaces `opportunity`; exactly one per contact, RF-05)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `contact` | OneToOne Contact | created in the same transaction as the contact |
+| `stage` | `JourneyStage`: NOVO_CONTACTO, PENDENCIA, ACOMPANHAMENTO, PRIMEIRA_CONSULTA_MARCADA, FALTOU, REALIZADA, DESISTIU | RF-06, in board order; default NOVO_CONTACTO |
+| `stage_entered_at` | DateTime | |
+| `service_of_interest` | FK ClinicService, null | a new interest updates this field (RF-05) |
+| `owner` | FK User, null | |
+| `withdrawal_reason` | Text | RF-07 |
+| `version` | PosInt | |
+
+Indexes: `(stage, stage_entered_at)`, `(owner, stage)`.
+
+**StageHistory** (append-only, enforced by a database trigger)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `card` | FK JourneyCard | |
+| `card_version` | PosInt | unique with `card` |
+| `from_stage` | `JourneyStage`, null | |
+| `to_stage` | `JourneyStage` | |
+| `source` | MANUAL, LEAD_INTAKE, ATTENDANCE, IMPORT | |
+| `appointment` | FK Appointment, null | required when `source = ATTENDANCE` (RF-11) |
+| `actor` | FK User, null | null for system changes |
+| `reason` | Text | |
+| `occurred_at` | DateTime | |
+
+**FollowUp** (RF-07)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `contact` | FK Contact | |
+| `title` | Char(200) | |
+| `due_at` | DateTime | |
+| `owner` | FK User | required |
+| `waiting_on` | CLINIC, CONTACT | "clinic must reply" vs "waiting for the contact" |
+| `state` | OPEN, DONE, CANCELLED | `completed_at` is set exactly when DONE |
+| `completed_at` | DateTime, null | |
+| `created_by` | FK User | |
+| `version` | PosInt | |
+
+Indexes: `due_at` where OPEN, `(owner, state, due_at)`, `(contact, state)`.
+
+**Note** (CRM notes, not clinical records; R-SCOPE)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `contact` | FK Contact | |
+| `author` | FK User | |
+| `body` 🔒 | encrypted text | RGPD §1.2 lists follow-up notes |
+
+## scheduling
+
+**Calendar**
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `google_calendar_id` | Char(255) | unique |
+| `label` | Char(120) | |
+| `time_zone` | Char(64) | default `Europe/Lisbon` |
+| `is_active` | Bool | |
+| `sync_token` | Text, null | Google incremental sync cursor |
+| `last_synced_at` | DateTime, null | |
+
+**Appointment** (only appointments made through the dashboard are stored; other Google events are read live, DEC-01)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `calendar` | FK Calendar | |
+| `contact` | FK Contact | |
+| `service` | FK ClinicService, null | |
+| `created_by` | FK User | |
+| `state` | `AppointmentState`: CONFIRMED, CANCELLED, ATTENDED, NO_SHOW, EXPIRED | RF-11; default CONFIRMED. Never derived from Google RSVP (R-ATTENDANCE) |
+| `is_first_consultation` | Bool | the appointment whose outcome moves the card (RF-11); at most one per contact that isn't cancelled |
+| `starts_at`, `ends_at` | DateTime | `ends_at > starts_at` |
+| `time_zone` | Char(64) | default `Europe/Lisbon` |
+| `client_request_key` | UUID | unique; makes create retries idempotent (R-PROVIDER-WRITES) |
+| `google_event_id` | Char(255), null | unique per calendar |
+| `google_etag` | Char(100), null | |
+| `sync_state` | PENDING, SYNCED, FAILED, CONFLICT | SYNCED requires `google_event_id` |
+| `sync_error` | Char(100), null | an error code, never provider text with personal data |
+| `last_synced_at`, `cancelled_at` | DateTime, null | |
+| `version` | PosInt | |
+
+Indexes: `(calendar, starts_at)` including `ends_at` for the agenda range, `(contact, starts_at)`, `updated_at` where not SYNCED.
+
+**AppointmentHistory** (append-only, RF-10, enforced by a database trigger)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `appointment` | FK Appointment | |
+| `appointment_version` | PosInt | unique with `appointment` |
+| `event_type` | CREATED, RESCHEDULED, CANCELLED, ATTENDANCE_RECORDED, EXPIRED, UPDATED_FROM_GOOGLE | |
+| `starts_at`, `ends_at`, `state` | snapshot after the change | |
+| `actor` | FK User, null | |
+| `reason` | Text | |
+| `occurred_at` | DateTime | |
+
+**NotificationJob** (confirmations and reminders; RF-13, RF-15, RF-16, RNF-04)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `appointment` | FK Appointment | |
+| `appointment_version` | PosInt | the version it was planned for |
+| `kind` | CONFIRMATION, REMINDER_48H, REMINDER_24H | reminders stay disabled until DEC-02 |
+| `channel_identity` | FK ChannelIdentity, null | resolved at dispatch if empty |
+| `due_at` | DateTime | |
+| `state` | SCHEDULED, SENT, CANCELLED, SUPERSEDED, FAILED | |
+| `message` | OneToOne Message, null | the message it sent |
+| `requested_by` | FK User, null | |
+| `attempts` | PosInt | |
+| `error_code` | Char(100), null | |
+| `dispatched_at` | DateTime, null | |
+
+Constraints: unique `(appointment, kind, appointment_version)`; one SCHEDULED job per `(appointment, kind)`. Dispatch locks the row and sends only if the appointment's version still matches and its state is CONFIRMED; otherwise the job becomes SUPERSEDED.
+
+## messaging
+
+**ChannelAccount**
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `provider` | WHATSAPP, INSTAGRAM, MESSENGER | |
+| `external_account_id` | Char(100) | phone number ID, Instagram account ID or page ID; unique with `provider` |
+| `label` | Char(120) | |
+| `is_active` | Bool | |
+
+Credentials live in the environment, never in the database.
+
+**ChannelIdentity** (a person on one channel account; replaces `contact_channel_identity`)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `channel_account` | FK ChannelAccount | |
+| `external_identity_id` | Char(200) | WhatsApp ID, IGSID or PSID; unique with `channel_account` |
+| `display_handle` | Char(200) | |
+| `contact` | FK Contact, null | the current link |
+| `link_state` | UNLINKED, LINKED, NEEDS_REVIEW | LINKED exactly when `contact` is set |
+| `linked_by` | FK User, null | |
+| `linked_at` | DateTime, null | |
+| `version` | PosInt | link and unlink history is in `AuditEvent` |
+
+**Conversation** (one per channel identity)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `channel_identity` | OneToOne ChannelIdentity | the contact is reached through the identity |
+| `external_thread_id` | Char(200), null | |
+| `state` | OPEN, ARCHIVED | |
+| `waiting_on` | CLINIC, CONTACT, NONE | RF-07, RF-12 pending state |
+| `unread_count` | PosInt | shared by the team |
+| `last_message_at`, `last_inbound_at` | DateTime, null | `last_inbound_at` decides between free text and a template on WhatsApp |
+| `assigned_to` | FK User, null | |
+
+Indexes: `(state, last_message_at)`, `last_message_at` where unread, `(assigned_to, state)`.
+
+**Message**
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `conversation` | FK Conversation | |
+| `channel_account` | FK ChannelAccount | copied from the conversation to scope `provider_message_id` |
+| `direction` | INBOUND, OUTBOUND | |
+| `kind` | TEXT, TEMPLATE, MEDIA, INTERACTIVE_REPLY, UNSUPPORTED | |
+| `body` | Text | |
+| `template_name` | Char(100), null | |
+| `media` | JSON, null | provider media IDs and MIME types, never files |
+| `state` | RECEIVED, PENDING, SENT, DELIVERED, READ, FAILED | inbound messages are always RECEIVED |
+| `provider_message_id` | Char(200), null | unique with `channel_account` |
+| `client_request_key` | UUID, null | unique; required for outbound |
+| `sent_by` | FK User, null | |
+| `appointment` | FK Appointment, null | RF-14 |
+| `appointment_reply` | CONFIRMED, CHANGE_REQUEST, CANCEL_REQUEST, null | set by staff; never changes the calendar (RF-14) |
+| `error_code` | Char(100), null | |
+| `sent_at` | DateTime | the ordering key |
+| `provider_confirmed_at` | DateTime, null | |
+
+Indexes: `(conversation, sent_at)`, `appointment`, `sent_at` where FAILED.
+
+**MessageEvent** (delivery status from the provider)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `channel_account` | FK ChannelAccount | |
+| `message` | FK Message, null | null until the outbound row is matched |
+| `provider_message_id` | Char(200), null | |
+| `event_key` | Char(200) | unique with `channel_account` |
+| `event_type` | SENT, DELIVERED, READ, FAILED | |
+| `error_code` | Char(100), null | |
+| `occurred_at`, `received_at` | DateTime | |
+
+**WebhookDelivery** (inbox of signed provider calls, so failures can be replayed; RNF-03, RNF-05)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `provider` | META_WHATSAPP, META_INSTAGRAM, META_MESSENGER, META_LEADGEN, GOOGLE_CALENDAR, WEBSITE_FORM | |
+| `dedupe_key` | Char(255) | unique with `provider` |
+| `payload` 🔒 | encrypted JSON | purged 30 days after processing |
+| `state` | RECEIVED, PROCESSED, FAILED, IGNORED | |
+| `attempts` | PosInt | |
+| `error_code` | Char(100), null | |
+| `received_at`, `processed_at` | DateTime, `processed_at` null | |
+
+Only calls with a valid signature are stored (R-SECURITY).
+
+## campaigns
+
+**Campaign** (budgets and metrics, RF-28 and RF-29, wait for client reconfirmation)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `source_system` | LANDING_PAGE, WEBSITE, META | |
+| `external_campaign_id` | Char(100), null | unique with `source_system` |
+| `utm_campaign` | Char(150), null | unique with `source_system` |
+| `label` | Char(200) | |
+| `is_active` | Bool | |
+
+**LeadSubmission** (every form or Meta lead, before and after it becomes a contact; RF-01, RF-18, RF-19, RF-25)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `source` | LANDING_PAGE, WEBSITE_FORM, META_LEAD_FORM | |
+| `source_form` | Char(100) | |
+| `idempotency_key` | Char(200) | unique with `source` |
+| `external_submission_id` | Char(100), null | Meta leadgen ID; unique with `source` |
+| `payload_hash` | Char(64) | the same key with a different hash is refused (409) and nothing changes |
+| `submitted_name` 🔒, `submitted_phone` 🔒, `submitted_email` 🔒 | encrypted text, null | |
+| `submitted_service` | FK ClinicService, null | |
+| `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term` | Char(150), null | |
+| `campaign` | FK Campaign, null | |
+| `contact` | FK Contact, null | required once PROCESSED |
+| `state` | RECEIVED, PROCESSED, NEEDS_REVIEW, FAILED | |
+| `error_code` | Char(100), null | |
+| `attempts` | PosInt | |
+| `received_at`, `processed_at` | DateTime, `processed_at` null | |
+
+Indexes: `received_at` where not PROCESSED, `(campaign, received_at)`, `contact`.
+
+## core
+
+**AuditEvent** (append-only, enforced by a database trigger; RF-22, RGPD §4.2)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `actor` | FK User, null | null for system actions |
+| `action` | CREATE, UPDATE, LINK, UNLINK, MERGE, ANONYMIZE, CONSENT, VIEW_SENSITIVE, EXPORT | |
+| `entity_type` | Char(50) | for example `contacts.contact` |
+| `entity_id` | UUID | |
+| `changes` | JSON | field names with old and new values; 🔒 fields are written as `"[REDACTED]"` |
+| `ip_address` | GenericIP, null | |
+| `occurred_at` | DateTime | |
+
+Indexes: `(entity_type, entity_id, occurred_at)`, `(actor, occurred_at)`.
+
+The background job queue (`django-tasks`) adds its own tables.
+
+## Changes from the TEE-39 model
+
+| Change | Why |
+| --- | --- |
+| `opportunity` → `JourneyCard`, one-to-one with the contact, with `withdrawal_reason` | RF-05, RF-07 |
+| `pipeline_stage` table → fixed `JourneyStage` choices | RF-06 fixes the seven stages and RF-11 refers to them |
+| `booking_state` + `attendance` → one `state` with the five RF-11 values, plus `is_first_consultation` | RF-11, R-ATTENDANCE, R-STATE-STAGE |
+| `staff_user` → Django's custom `User` with a role | RF-21; Django needs the user model from the first migration |
+| `contact_point` and `contact_channel_identity` removed; the link lives on `ChannelIdentity` with a state | one place for each fact; TEE-8 link states |
+| Composite and redundant `opportunity_id`/`contact_id` foreign keys removed | Django can't express composite foreign keys; they drift |
+| Added `DuplicateCandidate`, `WebhookDelivery`, `AuditEvent` | RF-04, RNF-03, RNF-05, RF-22 |
+| Unique keys for every provider ID and retry key; compare-and-swap versions | RNF-03, R-PROVIDER-WRITES |
+| Encryption for phone, email, CC, address, notes, submissions, consent proof and webhook payloads | RNF-09, RGPD §1.2 |
+| `PROTECT` everywhere instead of `CASCADE` | RF-22: history must survive |
+| No clinical, billing, photo or campaign metric tables | R-SCOPE; RF-28 and RF-29 pending |
+
+## Open questions (defaults in force until decided)
+
+1. **Which appointment is the first consultation?** Default: the service sets `is_first_consultation` when a card in NOVO_CONTACTO, PENDENCIA or ACOMPANHAMENTO gets an appointment and the contact has no ATTENDED or NO_SHOW appointment; staff can correct it.
+2. **Does "Confirmado" mean booked or confirmed by the patient?** Default: booked and synced. The patient's reply lives in `Message.appointment_reply`.
+3. **Retention of message bodies** (not listed in RGPD §1.2). Default: kept in plain text and anonymized with the contact.
+4. **Budget level for RF-28.** Default: no campaign tables beyond `Campaign` until the client reconfirms.
