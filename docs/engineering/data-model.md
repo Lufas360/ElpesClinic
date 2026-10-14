@@ -234,6 +234,7 @@ Credentials live in the environment, never in the database.
 | `state` | OPEN, ARCHIVED | |
 | `waiting_on` | CLINIC, CONTACT, NONE | RF-07, RF-12 pending state |
 | `unread_count` | PosInt | shared by the team |
+| `unread_revision` | PosBigInt | starts at 0; inbound/read services compare and advance it to prevent stale read acknowledgements |
 | `last_message_at`, `last_inbound_at` | DateTime, null | `last_inbound_at` decides between free text and a template on WhatsApp |
 | `assigned_to` | FK User, null | |
 
@@ -250,7 +251,7 @@ Indexes: `(state, last_message_at)`, `last_message_at` where unread, `(assigned_
 | `body` | Text | |
 | `template_name` | Char(100), null | |
 | `media` | JSON, null | provider media IDs and MIME types, never files |
-| `state` | RECEIVED, PENDING, SENT, DELIVERED, READ, FAILED | inbound messages are always RECEIVED |
+| `state` | RECEIVED, PENDING, UNKNOWN, SENT, DELIVERED, READ, FAILED | inbound messages are always RECEIVED; UNKNOWN means an outbound result needs reconciliation, never a blind resend |
 | `provider_message_id` | Char(200), null | unique with `channel_account` |
 | `client_request_key` | UUID, null | unique; required for outbound |
 | `sent_by` | FK User, null | |
@@ -261,6 +262,11 @@ Indexes: `(state, last_message_at)`, `last_message_at` where unread, `(assigned_
 | `provider_confirmed_at` | DateTime, null | |
 
 Indexes: `(conversation, sent_at)`, `appointment`, `sent_at` where FAILED.
+
+These safety fields prepare the later read/dispatch services; they do not themselves enforce
+revision comparison or timeout handling. A schema downgrade maps UNKNOWN to PENDING with
+`error_code=dispatch_outcome_unknown`, retaining the nonretryable ambiguity marker. Runtime
+dispatch/recovery must honor that marker as well as UNKNOWN; rollback is not a resend instruction.
 
 **MessageEvent** (delivery status from the provider)
 

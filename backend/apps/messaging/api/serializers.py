@@ -51,6 +51,7 @@ class ConversationSerializer(serializers.ModelSerializer):
             "state",
             "waiting_on",
             "unread_count",
+            "unread_revision",
             "last_message_at",
             "last_inbound_at",
             "assigned_to",

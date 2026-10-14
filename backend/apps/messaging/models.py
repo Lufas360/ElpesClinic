@@ -108,6 +108,7 @@ class Conversation(BaseModel):
     state = models.CharField(max_length=10, choices=State.choices, default=State.OPEN)
     waiting_on = models.CharField(max_length=10, choices=WaitingOn.choices, default=WaitingOn.NONE)
     unread_count = models.PositiveIntegerField(default=0)
+    unread_revision = models.PositiveBigIntegerField(default=0)
     last_message_at = models.DateTimeField(null=True, blank=True)
     last_inbound_at = models.DateTimeField(null=True, blank=True)
     assigned_to = models.ForeignKey(
@@ -146,6 +147,7 @@ class Message(BaseModel):
     class State(models.TextChoices):
         RECEIVED = "RECEIVED", "Recebida"
         PENDING = "PENDING", "A enviar"
+        UNKNOWN = "UNKNOWN", "Resultado desconhecido"
         SENT = "SENT", "Enviada"
         DELIVERED = "DELIVERED", "Entregue"
         READ = "READ", "Lida"
