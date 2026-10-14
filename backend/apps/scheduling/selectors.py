@@ -1,0 +1,27 @@
+from datetime import datetime
+from uuid import UUID
+
+from django.db.models import QuerySet
+
+from .models import Appointment, Calendar, NotificationJob
+
+
+def agenda(
+    *, start: datetime, end: datetime, calendar_ids: list[UUID] | None = None
+) -> QuerySet[Appointment]:
+    """Appointments overlapping [start, end) for the Agenda screen (RF-08). Google-only events
+    are read live from the provider by the view, not stored (DEC-01)."""
+    raise NotImplementedError("TEE-56")
+
+
+def contact_appointments(*, contact_id: UUID) -> QuerySet[Appointment]:
+    raise NotImplementedError("TEE-56")
+
+
+def due_notifications(*, now: datetime) -> QuerySet[NotificationJob]:
+    """Scheduled jobs whose time has come, oldest first."""
+    return NotificationJob.objects.filter(state="SCHEDULED", due_at__lte=now).order_by("due_at")
+
+
+def active_calendars() -> QuerySet[Calendar]:
+    return Calendar.objects.filter(is_active=True).order_by("label")
