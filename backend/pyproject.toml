@@ -19,6 +19,7 @@ dev = [
     "pytest>=8",
     "pytest-django>=4.9",
     "ruff>=0.15",
+    "time-machine>=2.16",
 ]
 
 [tool.uv]

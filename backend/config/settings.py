@@ -64,6 +64,7 @@ INSTALLED_APPS = [
     "apps.contacts",
     "apps.journey",
     "apps.scheduling",
+    "apps.messaging",
 ]
 
 MIDDLEWARE = [

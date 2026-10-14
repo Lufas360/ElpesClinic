@@ -170,8 +170,18 @@ class NotificationJob(BaseModel):
     )
     appointment_version = models.PositiveIntegerField()
     kind = models.CharField(max_length=15, choices=Kind.choices)
+    channel_identity = models.ForeignKey(
+        "messaging.ChannelIdentity",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
     due_at = models.DateTimeField()
     state = models.CharField(max_length=10, choices=State.choices, default=State.SCHEDULED)
+    message = models.OneToOneField(
+        "messaging.Message", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
