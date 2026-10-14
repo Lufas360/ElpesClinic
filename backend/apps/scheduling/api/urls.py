@@ -1,0 +1,11 @@
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path("calendars", views.CalendarListView.as_view()),
+    path("appointments", views.AppointmentListView.as_view()),
+    path("appointments/<uuid:appointment_id>/reschedule", views.RescheduleView.as_view()),
+    path("appointments/<uuid:appointment_id>/cancel", views.CancelView.as_view()),
+    path("appointments/<uuid:appointment_id>/attendance", views.AttendanceView.as_view()),
+]

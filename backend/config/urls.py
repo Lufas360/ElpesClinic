@@ -8,6 +8,9 @@ api_v1 = [
     path("", include("apps.accounts.api.urls")),
     path("", include("apps.contacts.api.urls")),
     path("", include("apps.journey.api.urls")),
+    path("", include("apps.scheduling.api.urls")),
+    path("", include("apps.messaging.api.urls")),
+    path("", include("apps.campaigns.api.urls")),
 ]
 
 handler404 = "apps.core.views.not_found"

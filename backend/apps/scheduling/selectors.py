@@ -2,6 +2,7 @@ from datetime import datetime
 from uuid import UUID
 
 from django.db.models import QuerySet
+from django.shortcuts import get_object_or_404
 
 from .models import Appointment, Calendar, NotificationJob
 
@@ -25,3 +26,7 @@ def due_notifications(*, now: datetime) -> QuerySet[NotificationJob]:
 
 def active_calendars() -> QuerySet[Calendar]:
     return Calendar.objects.filter(is_active=True).order_by("label")
+
+
+def get_appointment(*, appointment_id: UUID) -> Appointment:
+    return get_object_or_404(Appointment, id=appointment_id)

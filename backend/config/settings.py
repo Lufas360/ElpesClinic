@@ -142,6 +142,11 @@ SPECTACULAR_SETTINGS = {
         "LeadSourceEnum": "apps.contacts.models.LeadSource",
         "ConsentSourceEnum": "apps.contacts.models.ConsentRecord.Source",
         "StageChangeSourceEnum": "apps.journey.models.StageHistory.Source",
+        "AppointmentStateEnum": "apps.scheduling.models.AppointmentState",
+        "ProviderEnum": "apps.messaging.models.Provider",
+        "ConversationStateEnum": "apps.messaging.models.Conversation.State",
+        "MessageStateEnum": "apps.messaging.models.Message.State",
+        "AppointmentReplyEnum": "apps.messaging.models.Message.AppointmentReply",
     },
 }
 
@@ -152,6 +157,7 @@ if INTEGRATIONS not in {"fake", "live"}:
 if APP_ENV == "production" and INTEGRATIONS != "live":
     raise ImproperlyConfigured("Production must use INTEGRATIONS=live; fakes would claim success.")
 META_APP_SECRET = os.environ.get("META_APP_SECRET", "")
+META_VERIFY_TOKEN = os.environ.get("META_VERIFY_TOKEN", "")
 
 # Background jobs: a Postgres-backed queue run by `manage.py db_worker` (ADR 0001).
 TASKS = {"default": {"BACKEND": "django_tasks_db.DatabaseBackend"}}

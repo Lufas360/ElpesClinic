@@ -1,0 +1,96 @@
+from drf_spectacular.utils import OpenApiParameter, extend_schema
+from rest_framework import status
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.scheduling import selectors, services
+
+from .serializers import (
+    AgendaQuerySerializer,
+    AppointmentSerializer,
+    AttendanceSerializer,
+    BookSerializer,
+    CalendarSerializer,
+    CancelSerializer,
+    RescheduleSerializer,
+)
+
+
+class CalendarListView(APIView):
+    @extend_schema(responses=CalendarSerializer(many=True))
+    def get(self, request):
+        return Response(CalendarSerializer(selectors.active_calendars(), many=True).data)
+
+
+class AppointmentListView(APIView):
+    @extend_schema(
+        parameters=[
+            OpenApiParameter("start", str, required=True, description="ISO 8601 instant"),
+            OpenApiParameter("end", str, required=True, description="ISO 8601 instant"),
+        ],
+        responses=AppointmentSerializer(many=True),
+    )
+    def get(self, request):
+        query = AgendaQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        appointments = selectors.agenda(**query.validated_data)
+        return Response(AppointmentSerializer(appointments, many=True).data)
+
+    @extend_schema(request=BookSerializer, responses={201: AppointmentSerializer})
+    def post(self, request):
+        data = BookSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        values = data.validated_data
+        appointment = services.book_appointment(
+            contact_id=values["contact"],
+            calendar_id=values["calendar"],
+            starts_at=values["starts_at"],
+            ends_at=values["ends_at"],
+            service_id=values.get("service"),
+            client_request_key=values["client_request_key"],
+            actor=request.user,
+        )
+        return Response(AppointmentSerializer(appointment).data, status=status.HTTP_201_CREATED)
+
+
+class RescheduleView(APIView):
+    @extend_schema(request=RescheduleSerializer, responses=AppointmentSerializer)
+    def post(self, request, appointment_id):
+        data = RescheduleSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        appointment = services.reschedule_appointment(
+            appointment=selectors.get_appointment(appointment_id=appointment_id),
+            starts_at=data.validated_data["starts_at"],
+            ends_at=data.validated_data["ends_at"],
+            expected_version=data.validated_data["version"],
+            actor=request.user,
+        )
+        return Response(AppointmentSerializer(appointment).data)
+
+
+class CancelView(APIView):
+    @extend_schema(request=CancelSerializer, responses=AppointmentSerializer)
+    def post(self, request, appointment_id):
+        data = CancelSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        appointment = services.cancel_appointment(
+            appointment=selectors.get_appointment(appointment_id=appointment_id),
+            expected_version=data.validated_data["version"],
+            reason=data.validated_data["reason"],
+            actor=request.user,
+        )
+        return Response(AppointmentSerializer(appointment).data)
+
+
+class AttendanceView(APIView):
+    @extend_schema(request=AttendanceSerializer, responses=AppointmentSerializer)
+    def post(self, request, appointment_id):
+        data = AttendanceSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        appointment = services.record_attendance(
+            appointment=selectors.get_appointment(appointment_id=appointment_id),
+            attended=data.validated_data["attended"],
+            expected_version=data.validated_data["version"],
+            actor=request.user,
+        )
+        return Response(AppointmentSerializer(appointment).data)
