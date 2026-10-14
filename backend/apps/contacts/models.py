@@ -35,6 +35,9 @@ class Contact(BaseModel):
     citizen_card = EncryptedTextField(null=True, blank=True)
     address = EncryptedTextField(null=True, blank=True)
     source = models.CharField(max_length=20, choices=LeadSource.choices)
+    campaign = models.ForeignKey(
+        "campaigns.Campaign", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
     entered_at = models.DateTimeField(default=timezone.now)
     last_activity_at = models.DateTimeField(default=timezone.now)
     merged_into = models.ForeignKey(
@@ -128,6 +131,13 @@ class ConsentRecord(UUIDModel):
     contact = models.ForeignKey(
         Contact, null=True, blank=True, on_delete=models.PROTECT, related_name="consents"
     )
+    lead_submission = models.ForeignKey(
+        "campaigns.LeadSubmission",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="consents",
+    )
     purpose = models.CharField(max_length=20, choices=Purpose.choices)
     decision = models.CharField(max_length=10, choices=Decision.choices)
     policy_version = models.CharField(max_length=20)
@@ -140,6 +150,12 @@ class ConsentRecord(UUIDModel):
     recorded_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
+        constraints = [
+            models.CheckConstraint(
+                name="consent_names_contact_or_submission",
+                condition=Q(contact__isnull=False) | Q(lead_submission__isnull=False),
+            ),
+        ]
         indexes = [
             models.Index(fields=["contact", "purpose", "-recorded_at"], name="consent_latest"),
         ]
