@@ -36,6 +36,8 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "rest_framework",
+    "drf_spectacular",
     "django_tasks",
     "django_tasks_db",
     "apps.core",
@@ -51,6 +53,14 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+
+# Development only (until TEE-7 sign-in): sign every request in as this seeded user.
+DEV_AUTO_LOGIN_USER = os.environ.get("DEV_AUTO_LOGIN_USER", "")
+if DEV_AUTO_LOGIN_USER:
+    if APP_ENV != "development":
+        raise ImproperlyConfigured("DEV_AUTO_LOGIN_USER is only allowed when APP_ENV=development.")
+    auth_index = MIDDLEWARE.index("django.contrib.auth.middleware.AuthenticationMiddleware")
+    MIDDLEWARE.insert(auth_index + 1, "apps.core.dev.DevAutoLoginMiddleware")
 
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
@@ -84,6 +94,25 @@ DATABASES = {
     }
 }
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# HTTP API (ADR 0001, R-ARCH-API): JSON only, signed-in staff by default, one error format.
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": ["apps.core.authentication.StaffSessionAuthentication"],
+    "DEFAULT_PERMISSION_CLASSES": ["apps.core.permissions.IsStaff"],
+    "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+    "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
+    "DEFAULT_PAGINATION_CLASS": "apps.core.pagination.Pagination",
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    "EXCEPTION_HANDLER": "apps.core.errors.exception_handler",
+}
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Elpes Clinic API",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "SERVE_PERMISSIONS": ["apps.core.permissions.IsStaff"],
+    "COMPONENT_SPLIT_REQUEST": True,
+    "ENUM_NAME_OVERRIDES": {},
+}
 
 # Background jobs: a Postgres-backed queue run by `manage.py db_worker` (ADR 0001).
 TASKS = {"default": {"BACKEND": "django_tasks_db.DatabaseBackend"}}

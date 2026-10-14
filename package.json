@@ -14,6 +14,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "api:schema": "cd backend && uv run --frozen python manage.py spectacular --file openapi.json --format openapi-json --validate --fail-on-warn",
     "gate": "npm run gate:web && npm run gate:api",
     "gate:web": "npm run typecheck && npm run lint && npm test && npm run test:scripts && npm run build",
     "gate:api": "node scripts/dev/gate-backend.mjs",

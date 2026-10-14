@@ -18,3 +18,7 @@ __pycache__/
 .ruff_cache/
 backend/staticfiles/
 *.sqlite3
+
+# Generated API contract: npm run api:schema (R-ARCH-API)
+backend/openapi.json
+src/api/schema.d.ts
