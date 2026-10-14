@@ -4,6 +4,7 @@ from . import views
 
 urlpatterns = [
     path("conversations", views.InboxView.as_view()),
+    path("conversations/unread", views.UnreadView.as_view()),
     path("conversations/<uuid:conversation_id>/messages", views.ConversationMessagesView.as_view()),
     path("conversations/<uuid:conversation_id>/read", views.MarkReadView.as_view()),
     path("channel-identities/review", views.IdentityReviewView.as_view()),

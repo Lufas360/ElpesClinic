@@ -299,8 +299,12 @@ def _set_link(*, identity, expected_version, contact, state, action, actor, ip_a
 
 
 def mark_read(*, conversation: Conversation, actor: User) -> Conversation:
-    """Reset the shared unread count when staff open the conversation."""
-    raise NotImplementedError("TEE-57")
+    """Reset the shared unread count when staff open the conversation. Idempotent."""
+    Conversation.objects.filter(id=conversation.id).update(
+        unread_count=0, updated_at=timezone.now()
+    )
+    conversation.refresh_from_db()
+    return conversation
 
 
 def classify_reply(

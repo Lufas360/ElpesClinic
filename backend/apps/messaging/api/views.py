@@ -23,6 +23,7 @@ from .serializers import (
     LinkSerializer,
     MessageSerializer,
     SendSerializer,
+    UnreadSerializer,
 )
 
 
@@ -38,6 +39,12 @@ class InboxView(ListAPIView):
         return self.paginate(
             request, selectors.inbox(**query.validated_data), ConversationSerializer
         )
+
+
+class UnreadView(APIView):
+    @extend_schema(responses=UnreadSerializer)
+    def get(self, request):
+        return Response({"conversations": selectors.unread_count()})
 
 
 class ConversationMessagesView(ListAPIView):
@@ -66,10 +73,11 @@ class ConversationMessagesView(ListAPIView):
 class MarkReadView(APIView):
     @extend_schema(request=None, responses=ConversationSerializer)
     def post(self, request, conversation_id):
-        conversation = services.mark_read(
+        services.mark_read(
             conversation=selectors.get_conversation(conversation_id=conversation_id),
             actor=request.user,
         )
+        conversation = selectors.get_inbox_conversation(conversation_id=conversation_id)
         return Response(ConversationSerializer(conversation).data)
 
 

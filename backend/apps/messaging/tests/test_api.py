@@ -36,14 +36,11 @@ def test_inbox_rejects_unknown_filters(staff_client):
 @pytest.mark.parametrize(
     ("method", "path", "body"),
     [
-        ("get", "/api/v1/conversations", None),
-        ("get", "/api/v1/conversations/{conversation}/messages", None),
         (
             "post",
             "/api/v1/conversations/{conversation}/messages",
             {"body": "Olá", "client_request_key": "{key}"},
         ),
-        ("post", "/api/v1/conversations/{conversation}/read", None),
         (
             "post",
             "/api/v1/messages/{message}/classify",
