@@ -3,6 +3,7 @@ name = "elpes-backend"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "cryptography>=44",
     "django>=5.2,<5.3",
     "django-tasks>=0.12",
     "django-tasks-db>=0.13",
@@ -38,4 +39,4 @@ select = ["E", "F", "I", "B", "UP", "DJ", "S", "SIM"]
 ignore = ["S101"]
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["S105", "S106", "S603"]
+"**/tests/**" = ["S105", "S106", "S603", "DJ008"]

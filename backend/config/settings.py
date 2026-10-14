@@ -1,5 +1,6 @@
 """Django settings. Every value comes from the environment (R-SECRETS); see .env.example."""
 
+import base64
 import os
 from pathlib import Path
 
@@ -26,6 +27,23 @@ if APP_ENV not in {"development", "test", "production"}:
     raise ImproperlyConfigured("APP_ENV must be development, test or production.")
 
 SECRET_KEY = env("SECRET_KEY")
+
+
+def env_key(name: str) -> bytes:
+    """A 32-byte key given as base64 (rgpd-tecnico.md §1.2)."""
+    try:
+        key = base64.b64decode(env(name), validate=True)
+    except ValueError as error:  # binascii.Error, or non-ASCII input
+        raise ImproperlyConfigured(f"{name} must be base64.") from error
+    if len(key) != 32:
+        raise ImproperlyConfigured(f"{name} must decode to exactly 32 bytes.")
+    return key
+
+
+FIELD_ENCRYPTION_KEY = env_key("DB_ENCRYPTION_KEY")
+BLIND_INDEX_KEY = env_key("DB_BLIND_INDEX_KEY")
+if FIELD_ENCRYPTION_KEY == BLIND_INDEX_KEY:
+    raise ImproperlyConfigured("DB_ENCRYPTION_KEY and DB_BLIND_INDEX_KEY must differ.")
 DEBUG = env_bool("DEBUG", APP_ENV == "development")
 ALLOWED_HOSTS = env("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 
