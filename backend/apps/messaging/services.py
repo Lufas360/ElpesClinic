@@ -160,6 +160,7 @@ def _receive(*, account: ChannelAccount, event: InboundMessage) -> None:
         raise
     conversation = Conversation.objects.select_for_update().get(id=conversation.id)
     conversation.unread_count += 1
+    conversation.unread_revision += 1
     if not conversation.last_message_at or event.sent_at >= conversation.last_message_at:
         conversation.waiting_on = Conversation.WaitingOn.CLINIC  # a late message changes nothing
     conversation.last_message_at = max(filter(None, [conversation.last_message_at, event.sent_at]))
@@ -406,13 +407,22 @@ def _set_link(*, identity, expected_version, contact, state, action, actor, ip_a
     return identity
 
 
-def mark_read(*, conversation: Conversation, actor: User) -> Conversation:
-    """Reset the shared unread count when staff open the conversation. Idempotent."""
-    Conversation.objects.filter(id=conversation.id).update(
-        unread_count=0, updated_at=timezone.now()
-    )
-    conversation.refresh_from_db()
-    return conversation
+@transaction.atomic
+def mark_read(
+    *, conversation: Conversation, observed_unread_revision: int, actor: User
+) -> Conversation:
+    """Clear unread items only for the inbound-message generation staff actually saw.
+
+    Inbound delivery and this acknowledgement lock the same row. An inbound message that locks
+    first advances the revision and causes this stale acknowledgement to conflict; an inbound
+    message that locks afterwards increments the count after this clear. Neither ordering loses it.
+    """
+    current = Conversation.objects.select_for_update().get(id=conversation.id)
+    if current.unread_revision != observed_unread_revision:
+        raise ConflictError()
+    current.unread_count = 0
+    current.save(update_fields=["unread_count", "updated_at"])
+    return current
 
 
 def classify_reply(

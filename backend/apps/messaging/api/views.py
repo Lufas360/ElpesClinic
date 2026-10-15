@@ -21,6 +21,7 @@ from .serializers import (
     IdentitySerializer,
     InboxQuerySerializer,
     LinkSerializer,
+    MarkReadSerializer,
     MessageSerializer,
     SendSerializer,
     UnreadSerializer,
@@ -71,10 +72,13 @@ class ConversationMessagesView(ListAPIView):
 
 
 class MarkReadView(APIView):
-    @extend_schema(request=None, responses=ConversationSerializer)
+    @extend_schema(request=MarkReadSerializer, responses=ConversationSerializer)
     def post(self, request, conversation_id):
+        data = MarkReadSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
         services.mark_read(
             conversation=selectors.get_conversation(conversation_id=conversation_id),
+            observed_unread_revision=data.validated_data["unread_revision"],
             actor=request.user,
         )
         conversation = selectors.get_inbox_conversation(conversation_id=conversation_id)

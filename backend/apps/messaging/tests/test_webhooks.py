@@ -152,7 +152,11 @@ def test_a_new_sender_gets_an_unlinked_conversation_with_the_message(account):
         "UNLINKED",
     )
     conversation = Conversation.objects.get()
-    assert (conversation.unread_count, conversation.waiting_on) == (1, "CLINIC")
+    assert (conversation.unread_count, conversation.unread_revision, conversation.waiting_on) == (
+        1,
+        1,
+        "CLINIC",
+    )
     assert conversation.last_message_at == conversation.last_inbound_at == NOW
     message = Message.objects.get()
     assert (message.direction, message.state, message.kind) == ("INBOUND", "RECEIVED", "TEXT")
@@ -173,7 +177,23 @@ def test_replays_and_duplicate_messages_do_not_duplicate_or_inflate_unread(accou
     services.process_webhook(delivery=delivery)
 
     assert Message.objects.count() == 1
-    assert Conversation.objects.get().unread_count == 1
+    assert Conversation.objects.values_list("unread_count", "unread_revision").get() == (1, 1)
+
+
+def test_an_inbound_message_makes_a_previously_observed_read_revision_stale(account, staff_client):
+    deliver(whatsapp(messages=[text("wamid.1")]))
+    [row] = staff_client.get("/api/v1/conversations").json()["results"]
+
+    deliver(whatsapp(messages=[text("wamid.2")]))
+    response = staff_client.post(
+        f"/api/v1/conversations/{row['id']}/read",
+        {"unread_revision": row["unread_revision"]},
+        content_type="application/json",
+    )
+
+    conversation = Conversation.objects.get(id=row["id"])
+    assert response.status_code == 409
+    assert (conversation.unread_count, conversation.unread_revision) == (2, 2)
 
 
 def test_a_late_message_does_not_move_activity_backwards(account):
@@ -184,7 +204,7 @@ def test_a_late_message_does_not_move_activity_backwards(account):
     conversation = Conversation.objects.get()
     assert conversation.last_message_at == NOW
     assert conversation.waiting_on == "CONTACT"
-    assert conversation.unread_count == 2
+    assert (conversation.unread_count, conversation.unread_revision) == (2, 2)
 
 
 def test_a_message_another_delivery_just_stored_is_a_replay(account, monkeypatch):

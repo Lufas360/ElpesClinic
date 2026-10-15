@@ -310,7 +310,14 @@ def test_inbox_writes_validate_their_input(staff_client, thread, path, body, fie
 
 
 def test_unknown_conversation_is_404(staff_client):
-    assert staff_client.post(f"/api/v1/conversations/{uuid.uuid4()}/read").status_code == 404
+    assert (
+        staff_client.post(
+            f"/api/v1/conversations/{uuid.uuid4()}/read",
+            {"unread_revision": 0},
+            content_type="application/json",
+        ).status_code
+        == 404
+    )
 
 
 def test_meta_subscription_handshake(client, settings):

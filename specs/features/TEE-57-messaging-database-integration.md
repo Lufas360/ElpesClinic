@@ -1,6 +1,6 @@
 # TEE-57: Messaging database integration
 
-Linear: https://linear.app/sumcap/issue/TEE-57 · Owner: messaging contributor · Status: approved for checkpoints 1–2
+Linear: https://linear.app/sumcap/issue/TEE-57 · Owner: messaging contributor · Status: approved for checkpoints 1–3
 
 ## References
 
@@ -13,8 +13,9 @@ Linear: https://linear.app/sumcap/issue/TEE-57 · Owner: messaging contributor �
 
 The human authorized the two proposed messaging storage adjustments: an unread revision and an
 explicit unknown outbound outcome. Checkpoint 1 prepares their schema, serializers and migration.
-Checkpoint 2 makes the persisted inbox and message-history reads operational; later service
-checkpoints enforce read comparisons and dispatch/recovery behavior.
+Checkpoint 2 makes the persisted inbox and message-history reads operational. Checkpoint 3
+makes a staff read acknowledgement safe when an inbound message arrives concurrently; later
+checkpoints cover dispatch/recovery behavior.
 
 Only change `backend/apps/messaging/`, the shared unbuilt-contract test, its tests, this spec and
 the messaging data-model section. Reuse the existing routes, PostgreSQL, authentication, audit
@@ -48,12 +49,19 @@ frontend, or legacy Java implementation.
 | 9 | An inbox filter | Filters by state, provider or unread status | It returns only matching persisted conversations | 2 |
 | 10 | A signed-in staff member | Opens a conversation history | It receives only that conversation's persisted messages, newest-first and paginated | 2 |
 | 11 | An unknown conversation ID | Opens its history | It receives the shared 404 response rather than an empty, misleading page | 2 |
+| 12 | A staff member opens a conversation | Posts the revision returned by the inbox | The unread count clears only while that revision is current | 3 |
+| 13 | An inbound message arrives after the inbox was read | Staff posts the old revision | The API returns 409 and preserves the new unread message | 3 |
+| 14 | A webhook is replayed | The same inbound message is processed again | The unread count and revision do not increment twice | 3 |
+| 15 | A malformed, missing or negative revision | Staff posts to the read endpoint | The API returns 400 without changing the conversation | 3 |
 
 ## Checkpoints
 
 1. `tee-57/1-messaging-safety-schema`: unread revision, unknown state, migration and tests (logic).
 2. `tee-57/2-persisted-inbox-reads`: PostgreSQL-backed inbox and message-history selectors,
    existing GET routes, filters, deterministic order and tests (logic).
+3. `tee-57/3-versioned-mark-read`: require the observed unread revision when marking a
+   conversation read; increment it for each new inbound message; compare it transactionally and
+   reject a stale acknowledgement without clearing unread messages (logic).
 
 The remaining versioned read, linking, send and webhook checkpoints are a proposed roadmap.
 Review their concrete scopes before implementation. The first two checkpoints deliberately make
@@ -63,7 +71,8 @@ the storage contract and read path reliable before staff can mutate message stat
 
 - Actual timeout handling, worker claims, reconciliation and no-resend guards are later behavior;
   adding an enum alone does not implement them. PENDING ambiguity markers must remain nonretryable.
-- Incrementing revisions and comparing the client's observed revision belong to the later
-  inbound/read services; this checkpoint does not claim to have eliminated the runtime race.
+- A read acknowledgement does not itself increment `unread_revision`: it acknowledges the
+  inbound-message generation seen by staff, so retrying the same successful acknowledgement is
+  harmless. Only a newly persisted inbound message advances the generation.
 - Meta network access, sign-in, contact changes, templates and reminders remain outside scope.
 - Full TEE-57 completion still requires reconciling any additional current Linear criteria.

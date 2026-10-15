@@ -121,6 +121,12 @@ class SendSerializer(serializers.Serializer):
     client_request_key = serializers.UUIDField(help_text="Generated once per send attempt.")
 
 
+class MarkReadSerializer(serializers.Serializer):
+    """The inbound-message generation observed while the staff member opened the thread."""
+
+    unread_revision = serializers.IntegerField(min_value=0)
+
+
 class IdentitySerializer(serializers.ModelSerializer):
     provider = serializers.CharField(source="channel_account.provider", read_only=True)
     contact_name = serializers.CharField(
