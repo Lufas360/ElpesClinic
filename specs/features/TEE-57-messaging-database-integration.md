@@ -1,6 +1,6 @@
 # TEE-57: Messaging database integration
 
-Linear: https://linear.app/sumcap/issue/TEE-57 · Owner: messaging contributor · Status: approved for the safety-schema checkpoint
+Linear: https://linear.app/sumcap/issue/TEE-57 · Owner: messaging contributor · Status: approved for checkpoints 1–2
 
 ## References
 
@@ -12,13 +12,14 @@ Linear: https://linear.app/sumcap/issue/TEE-57 · Owner: messaging contributor �
 ## Scope
 
 The human authorized the two proposed messaging storage adjustments: an unread revision and an
-explicit unknown outbound outcome. This checkpoint prepares their schema, serializers and
-migration; later service checkpoints enforce read comparisons and dispatch/recovery behavior.
-It does not make the currently unbuilt inbox, mark-read or send services operational.
+explicit unknown outbound outcome. Checkpoint 1 prepares their schema, serializers and migration.
+Checkpoint 2 makes the persisted inbox and message-history reads operational; later service
+checkpoints enforce read comparisons and dispatch/recovery behavior.
 
-Only change `backend/apps/messaging/`, its tests, this spec and the messaging data-model section.
-Reuse the existing PostgreSQL, authentication, audit and provider infrastructure. No changes to
-accounts, contacts, scheduling, global configuration, frontend, or legacy Java implementation.
+Only change `backend/apps/messaging/`, the shared unbuilt-contract test, its tests, this spec and
+the messaging data-model section. Reuse the existing routes, PostgreSQL, authentication, audit
+and provider infrastructure. No changes to accounts, contacts, scheduling, global configuration,
+frontend, or legacy Java implementation.
 
 ## Acceptance criteria
 
@@ -43,14 +44,20 @@ accounts, contacts, scheduling, global configuration, frontend, or legacy Java i
 | 5 | An inbound message with UNKNOWN | Persisted | The existing inbound constraint rejects it | 1 |
 | 6 | Existing conversation and pending message | Migration applied | Their IDs, unread count and message state survive | 1 |
 | 7 | An unknown result | Migration reversed | It remains ambiguous as PENDING with an error marker | 1 |
+| 8 | A signed-in staff member | Opens the inbox | It receives persisted conversations in newest-first, deterministic order with safe linked-contact summary | 2 |
+| 9 | An inbox filter | Filters by state, provider or unread status | It returns only matching persisted conversations | 2 |
+| 10 | A signed-in staff member | Opens a conversation history | It receives only that conversation's persisted messages, newest-first and paginated | 2 |
+| 11 | An unknown conversation ID | Opens its history | It receives the shared 404 response rather than an empty, misleading page | 2 |
 
 ## Checkpoints
 
 1. `tee-57/1-messaging-safety-schema`: unread revision, unknown state, migration and tests (logic).
+2. `tee-57/2-persisted-inbox-reads`: PostgreSQL-backed inbox and message-history selectors,
+   existing GET routes, filters, deterministic order and tests (logic).
 
-The remaining inbox/history, versioned read, linking, send and webhook checkpoints are a proposed
-roadmap. Review their concrete scopes before implementation. This narrowly approved checkpoint
-is deliberately first so subsequent read and send services share the same storage contract.
+The remaining versioned read, linking, send and webhook checkpoints are a proposed roadmap.
+Review their concrete scopes before implementation. The first two checkpoints deliberately make
+the storage contract and read path reliable before staff can mutate message state.
 
 ## Out of scope and open questions
 
