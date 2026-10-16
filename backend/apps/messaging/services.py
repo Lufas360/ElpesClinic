@@ -41,6 +41,7 @@ from .models import (
 # parser lands (Instagram and Messenger: TEE-57, lead forms: TEE-29).
 PARSED_SOURCES = {WebhookDelivery.Source.META_WHATSAPP: Provider.WHATSAPP}
 STATUS_RANK = {"PENDING": 0, "SENT": 1, "DELIVERED": 2, "READ": 3}
+DISPATCH_IN_PROGRESS = "dispatch_in_progress"
 
 
 @transaction.atomic
@@ -231,13 +232,12 @@ def check_reply(*, conversation: Conversation, now: datetime, template: bool = F
 def send_message(
     *, conversation: Conversation, body: str, client_request_key: uuid.UUID, actor: User
 ) -> Message:
-    """Save PENDING, send through the provider, then SENT or FAILED (R-PROVIDER-WRITES).
+    """Save PENDING, send through the provider, then confirm the provider outcome.
 
     The same key with the same text returns the same message; with other text or another
-    conversation it is a 409. An ambiguous provider failure leaves the message PENDING with
-    `provider_unavailable`, and only a retry with the same key sends it again, which the
-    provider deduplicates. The conversation waits on the contact only once the send is
-    confirmed."""
+    conversation it is a 409. An ambiguous provider failure leaves the message UNKNOWN with
+    `provider_unavailable`, and the same key returns that recorded outcome without another
+    provider call. The conversation waits on the contact only once the send is confirmed."""
     message = Message.objects.filter(client_request_key=client_request_key).first()
     retry = message is not None
     if not retry:
@@ -257,11 +257,29 @@ def send_message(
             message = Message.objects.get(client_request_key=client_request_key)
     if message.conversation_id != conversation.id or message.body != body:
         raise ConflictError()
-    if message.state != Message.State.PENDING:
+    if message.state != Message.State.PENDING or message.error_code is not None:
         return message
     if retry:  # may come after an opt-out; the window was checked for the first attempt
         check_reply(conversation=conversation, now=timezone.now(), template=True)
+    if not _claim_delivery(message=message):
+        return message
     return _deliver(message=message, conversation=conversation)
+
+
+def _claim_delivery(*, message: Message) -> bool:
+    """Claim one pending request before its provider call without holding a transaction open.
+
+    The durable marker prevents a same-key request in another web process from dispatching the
+    same message while the first provider call is in flight. Recovery of an interrupted claim is
+    deliberately a later reconciliation concern; it must not cause a blind resend here.
+    """
+    claimed = Message.objects.filter(
+        id=message.id,
+        state=Message.State.PENDING,
+        error_code__isnull=True,
+    ).update(error_code=DISPATCH_IN_PROGRESS)
+    message.refresh_from_db()
+    return bool(claimed)
 
 
 def _deliver(*, message: Message, conversation: Conversation) -> Message:
@@ -276,7 +294,7 @@ def _deliver(*, message: Message, conversation: Conversation) -> Message:
         )
     except ProviderUnavailable as error:
         Message.objects.filter(id=message.id, state=Message.State.PENDING).update(
-            error_code=error.code
+            state=Message.State.UNKNOWN, error_code=error.code
         )
         message.refresh_from_db()
         return message

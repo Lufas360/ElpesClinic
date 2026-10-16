@@ -1,6 +1,6 @@
 # TEE-57: Messaging database integration
 
-Linear: https://linear.app/sumcap/issue/TEE-57 · Owner: messaging contributor · Status: approved for checkpoints 1–3
+Linear: https://linear.app/sumcap/issue/TEE-57 · Owner: messaging contributor · Status: approved for checkpoints 1–4
 
 ## References
 
@@ -15,7 +15,8 @@ The human authorized the two proposed messaging storage adjustments: an unread r
 explicit unknown outbound outcome. Checkpoint 1 prepares their schema, serializers and migration.
 Checkpoint 2 makes the persisted inbox and message-history reads operational. Checkpoint 3
 makes a staff read acknowledgement safe when an inbound message arrives concurrently; later
-checkpoints cover dispatch/recovery behavior.
+checkpoint 4 turns an ambiguous outbound timeout into a terminal-for-retry `UNKNOWN` result;
+later checkpoints can cover provider-confirmed reconciliation.
 
 Only change `backend/apps/messaging/`, the shared unbuilt-contract test, its tests, this spec and
 the messaging data-model section. Reuse the existing routes, PostgreSQL, authentication, audit
@@ -53,6 +54,9 @@ frontend, or legacy Java implementation.
 | 13 | An inbound message arrives after the inbox was read | Staff posts the old revision | The API returns 409 and preserves the new unread message | 3 |
 | 14 | A webhook is replayed | The same inbound message is processed again | The unread count and revision do not increment twice | 3 |
 | 15 | A malformed, missing or negative revision | Staff posts to the read endpoint | The API returns 400 without changing the conversation | 3 |
+| 16 | An outbound provider timeout | Staff sends a message | It is stored as `UNKNOWN` with an ambiguity reason, without claiming it was sent | 4 |
+| 17 | An ambiguous outbound request repeats | Staff repeats the same idempotency key | The existing `UNKNOWN` message returns unchanged and the provider is not called again | 4 |
+| 18 | The first outbound request is still calling the provider | The same idempotency key arrives concurrently | It observes the in-flight request and does not make a second provider call | 4 |
 
 ## Checkpoints
 
@@ -62,6 +66,9 @@ frontend, or legacy Java implementation.
 3. `tee-57/3-versioned-mark-read`: require the observed unread revision when marking a
    conversation read; increment it for each new inbound message; compare it transactionally and
    reject a stale acknowledgement without clearing unread messages (logic).
+4. `tee-57/4-ambiguous-outbound-outcome`: turn a provider-unavailable result into `UNKNOWN` and
+   atomically claim the existing idempotency key before the provider call so it remains
+   nonretryable, including while a request is in flight (logic).
 
 The remaining versioned read, linking, send and webhook checkpoints are a proposed roadmap.
 Review their concrete scopes before implementation. The first two checkpoints deliberately make
@@ -69,8 +76,11 @@ the storage contract and read path reliable before staff can mutate message stat
 
 ## Out of scope and open questions
 
-- Actual timeout handling, worker claims, reconciliation and no-resend guards are later behavior;
-  adding an enum alone does not implement them. PENDING ambiguity markers must remain nonretryable.
+- Provider-confirmed reconciliation, worker claims and recovery remain later behavior. `UNKNOWN`
+  records a timeout without authorizing an automatic or same-key resend.
+- A process interruption after the durable in-flight claim remains `PENDING` with
+  `dispatch_in_progress`; a later reconciliation workflow must resolve it from provider evidence,
+  never by blindly resending it.
 - A read acknowledgement does not itself increment `unread_revision`: it acknowledges the
   inbound-message generation seen by staff, so retrying the same successful acknowledgement is
   harmless. Only a newly persisted inbound message advances the generation.

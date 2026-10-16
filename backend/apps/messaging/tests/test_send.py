@@ -16,7 +16,7 @@ from apps.messaging.models import (
     Message,
     MessageEvent,
 )
-from apps.messaging.services import check_reply
+from apps.messaging.services import _claim_delivery, check_reply, send_message
 
 pytestmark = pytest.mark.django_db
 NOW = datetime(2026, 9, 24, 9, 0, tzinfo=UTC)
@@ -189,39 +189,83 @@ def test_a_rejected_send_is_failed_and_the_conversation_still_waits_on_the_clini
     assert thread.waiting_on == "CLINIC"
 
 
-def test_an_ambiguous_send_stays_pending_until_a_retry_with_the_same_key(
+def test_an_ambiguous_send_is_unknown_and_never_retried_with_the_same_key(
     staff_client, thread, monkeypatch
 ):
     provider = Failing(ProviderUnavailable("timeout"))
     monkeypatch.setattr(providers, "messaging", lambda: provider)
     key = uuid.uuid4()
 
-    first = send(staff_client, thread, key=key).json()
+    first_response = send(staff_client, thread, key=key)
+    first = first_response.json()
+    message_before_retry = Message.objects.get(id=first["id"])
+    thread.refresh_from_db()
+    conversation_before_retry = (thread.waiting_on, thread.last_message_at)
     provider.error = None
-    retried = send(staff_client, thread, key=key).json()
+    retry_response = send(staff_client, thread, key=key)
+    retried = retry_response.json()
 
-    assert (first["state"], first["error_code"]) == ("PENDING", "provider_unavailable")
-    assert (retried["id"], retried["state"], retried["error_code"]) == (first["id"], "SENT", None)
-    assert provider.calls == 2  # only because staff retried; nothing resends on its own
-    assert len(provider.outbox) == 1
+    assert first_response.status_code == retry_response.status_code == 201
+    assert (first["state"], first["error_code"]) == ("UNKNOWN", "provider_unavailable")
+    assert retried == first
+    assert provider.calls == 1
+    assert provider.outbox == []
+    message_before_retry.refresh_from_db()
+    thread.refresh_from_db()
+    assert (message_before_retry.state, message_before_retry.error_code) == (
+        "UNKNOWN",
+        "provider_unavailable",
+    )
+    assert (thread.waiting_on, thread.last_message_at) == conversation_before_retry
 
 
-def test_a_retry_after_an_opt_out_is_refused(staff_client, thread, contact, monkeypatch):
+def test_an_ambiguous_send_is_not_retried_after_an_opt_out(
+    staff_client, thread, contact, monkeypatch
+):
     provider = Failing(ProviderUnavailable("timeout"))
     monkeypatch.setattr(providers, "messaging", lambda: provider)
     ChannelIdentity.objects.filter(id=thread.channel_identity_id).update(
         contact=contact, link_state="LINKED"
     )
     key = uuid.uuid4()
-    send(staff_client, thread, key=key)
+    first = send(staff_client, thread, key=key)
     opt_out(contact)
     provider.error = None
 
     response = send(staff_client, thread, key=key)
 
-    assert response.json()["error"]["code"] == "opted_out"
+    assert first.status_code == response.status_code == 201
+    assert response.json() == first.json()
     assert provider.calls == 1
-    assert Message.objects.get(direction="OUTBOUND").state == "PENDING"
+    assert Message.objects.get(direction="OUTBOUND").state == "UNKNOWN"
+
+
+def test_an_in_flight_request_key_is_not_delivered_twice(staff, thread, fake):
+    key = uuid.uuid4()
+    first = Message.objects.create(
+        conversation=thread,
+        channel_account=thread.channel_identity.channel_account,
+        direction="OUTBOUND",
+        body="Temos vaga amanhã às 10h.",
+        state="PENDING",
+        client_request_key=key,
+        sent_by=staff,
+    )
+    assert _claim_delivery(message=first)
+
+    duplicate = send_message(
+        conversation=thread,
+        body="Temos vaga amanhã às 10h.",
+        client_request_key=key,
+        actor=staff,
+    )
+
+    assert (duplicate.id, duplicate.state, duplicate.error_code) == (
+        first.id,
+        "PENDING",
+        "dispatch_in_progress",
+    )
+    assert fake.outbox == []
 
 
 def test_a_reply_that_arrives_during_the_send_keeps_the_clinic_waiting(
