@@ -8,7 +8,7 @@ from uuid import UUID
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.utils import timezone
 from rest_framework.exceptions import ParseError
 
@@ -42,6 +42,8 @@ from .models import (
 PARSED_SOURCES = {WebhookDelivery.Source.META_WHATSAPP: Provider.WHATSAPP}
 STATUS_RANK = {"PENDING": 0, "SENT": 1, "DELIVERED": 2, "READ": 3}
 DISPATCH_IN_PROGRESS = "dispatch_in_progress"
+DISPATCH_OUTCOME_UNKNOWN = "dispatch_outcome_unknown"
+INTERRUPTED_DISPATCH_GRACE = timedelta(minutes=5)
 
 
 @transaction.atomic
@@ -273,13 +275,35 @@ def _claim_delivery(*, message: Message) -> bool:
     same message while the first provider call is in flight. Recovery of an interrupted claim is
     deliberately a later reconciliation concern; it must not cause a blind resend here.
     """
-    claimed = Message.objects.filter(
-        id=message.id,
-        state=Message.State.PENDING,
-        error_code__isnull=True,
-    ).update(error_code=DISPATCH_IN_PROGRESS)
+    now = timezone.now()
+    with transaction.atomic():
+        claimed = Message.objects.filter(
+            id=message.id,
+            state=Message.State.PENDING,
+            error_code__isnull=True,
+        ).update(error_code=DISPATCH_IN_PROGRESS, updated_at=now)
+        if claimed:
+            # Keep the claim and its recovery task atomic: a stopped process cannot leave an
+            # in-flight message without a later, non-sending reconciliation.
+            from .tasks import reconcile_interrupted_dispatches as recovery_task
+
+            recovery_task.using(run_after=now + INTERRUPTED_DISPATCH_GRACE).enqueue()
     message.refresh_from_db()
     return bool(claimed)
+
+
+def reconcile_interrupted_dispatches(*, now: datetime) -> int:
+    """Make an old in-flight provider call explicit without ever sending it again.
+
+    A running request has a short grace period.  Once that period passes, no process can safely
+    claim whether the provider accepted the request, so the durable result becomes UNKNOWN.
+    """
+    cutoff = now - INTERRUPTED_DISPATCH_GRACE
+    return Message.objects.filter(
+        state=Message.State.PENDING,
+        error_code=DISPATCH_IN_PROGRESS,
+        updated_at__lte=cutoff,
+    ).update(state=Message.State.UNKNOWN, error_code=DISPATCH_OUTCOME_UNKNOWN, updated_at=now)
 
 
 def _deliver(*, message: Message, conversation: Conversation) -> Message:
@@ -299,19 +323,29 @@ def _deliver(*, message: Message, conversation: Conversation) -> Message:
         message.refresh_from_db()
         return message
     except ProviderError as error:
-        Message.objects.filter(id=message.id, state=Message.State.PENDING).update(
-            state=Message.State.FAILED, error_code=error.code
-        )
+        Message.objects.filter(id=message.id).filter(
+            Q(state=Message.State.PENDING, error_code=DISPATCH_IN_PROGRESS)
+            | Q(state=Message.State.UNKNOWN, error_code=DISPATCH_OUTCOME_UNKNOWN)
+        ).update(state=Message.State.FAILED, error_code=error.code)
         message.refresh_from_db()
         return message
     with transaction.atomic():
-        Message.objects.filter(id=message.id, state=Message.State.PENDING).update(
-            state=Message.State.SENT,
-            provider_message_id=sent.provider_message_id,
-            provider_confirmed_at=timezone.now(),
-            error_code=None,
+        finalized = (
+            Message.objects.filter(id=message.id)
+            .filter(
+                Q(state=Message.State.PENDING, error_code=DISPATCH_IN_PROGRESS)
+                | Q(state=Message.State.UNKNOWN, error_code=DISPATCH_OUTCOME_UNKNOWN)
+            )
+            .update(
+                state=Message.State.SENT,
+                provider_message_id=sent.provider_message_id,
+                provider_confirmed_at=timezone.now(),
+                error_code=None,
+            )
         )
         message.refresh_from_db()
+        if not finalized:
+            return message
         early = MessageEvent.objects.filter(
             channel_account=message.channel_account,
             provider_message_id=sent.provider_message_id,

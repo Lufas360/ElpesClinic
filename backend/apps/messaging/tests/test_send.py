@@ -16,7 +16,12 @@ from apps.messaging.models import (
     Message,
     MessageEvent,
 )
-from apps.messaging.services import _claim_delivery, check_reply, send_message
+from apps.messaging.services import (
+    _claim_delivery,
+    check_reply,
+    reconcile_interrupted_dispatches,
+    send_message,
+)
 
 pytestmark = pytest.mark.django_db
 NOW = datetime(2026, 9, 24, 9, 0, tzinfo=UTC)
@@ -266,6 +271,192 @@ def test_an_in_flight_request_key_is_not_delivered_twice(staff, thread, fake):
         "dispatch_in_progress",
     )
     assert fake.outbox == []
+
+
+def test_reconciliation_marks_only_stale_interrupted_dispatches_as_unknown(
+    thread, fake, monkeypatch, staff
+):
+    stale = Message.objects.create(
+        conversation=thread,
+        channel_account=thread.channel_identity.channel_account,
+        direction="OUTBOUND",
+        body="Mensagem fictícia interrompida.",
+        state="PENDING",
+        error_code="dispatch_in_progress",
+        client_request_key=uuid.uuid4(),
+    )
+    recent = Message.objects.create(
+        conversation=thread,
+        channel_account=thread.channel_identity.channel_account,
+        direction="OUTBOUND",
+        body="Mensagem fictícia em curso.",
+        state="PENDING",
+        error_code="dispatch_in_progress",
+        client_request_key=uuid.uuid4(),
+    )
+    ordinary_pending = Message.objects.create(
+        conversation=thread,
+        channel_account=thread.channel_identity.channel_account,
+        direction="OUTBOUND",
+        body="Mensagem fictícia pendente.",
+        state="PENDING",
+        client_request_key=uuid.uuid4(),
+    )
+    old_provider_failure = Message.objects.create(
+        conversation=thread,
+        channel_account=thread.channel_identity.channel_account,
+        direction="OUTBOUND",
+        body="Mensagem fictícia com falha.",
+        state="PENDING",
+        error_code="provider_unavailable",
+        client_request_key=uuid.uuid4(),
+    )
+    Message.objects.filter(id=stale.id).update(updated_at=NOW - timedelta(minutes=5))
+    Message.objects.filter(id=recent.id).update(updated_at=NOW - timedelta(minutes=4, seconds=59))
+    Message.objects.filter(id__in=[ordinary_pending.id, old_provider_failure.id]).update(
+        updated_at=NOW - timedelta(days=1)
+    )
+
+    def provider_must_not_be_used(*_args, **_kwargs):
+        pytest.fail("Reconciliation must not contact a provider.")
+
+    monkeypatch.setattr(providers, "messaging", provider_must_not_be_used)
+
+    assert reconcile_interrupted_dispatches(now=NOW) == 1
+    assert reconcile_interrupted_dispatches(now=NOW) == 0
+
+    stale.refresh_from_db()
+    recent.refresh_from_db()
+    ordinary_pending.refresh_from_db()
+    old_provider_failure.refresh_from_db()
+    assert (stale.state, stale.error_code) == ("UNKNOWN", "dispatch_outcome_unknown")
+    assert (recent.state, recent.error_code) == ("PENDING", "dispatch_in_progress")
+    assert (ordinary_pending.state, ordinary_pending.error_code) == ("PENDING", None)
+    assert (old_provider_failure.state, old_provider_failure.error_code) == (
+        "PENDING",
+        "provider_unavailable",
+    )
+    assert fake.outbox == []
+
+    repeated = send_message(
+        conversation=thread,
+        body=stale.body,
+        client_request_key=stale.client_request_key,
+        actor=staff,
+    )
+    assert (repeated.id, repeated.state, repeated.error_code) == (
+        stale.id,
+        "UNKNOWN",
+        "dispatch_outcome_unknown",
+    )
+
+
+def test_reconciliation_does_not_change_final_or_already_unknown_results(thread):
+    messages = [
+        Message.objects.create(
+            conversation=thread,
+            channel_account=thread.channel_identity.channel_account,
+            direction="OUTBOUND",
+            body="Resultado fictício.",
+            state=state,
+            error_code="dispatch_in_progress" if state == "PENDING" else "provider_unavailable",
+            client_request_key=uuid.uuid4(),
+        )
+        for state in ("SENT", "FAILED", "UNKNOWN")
+    ]
+    Message.objects.filter(id__in=[message.id for message in messages]).update(
+        updated_at=NOW - timedelta(days=1)
+    )
+
+    assert reconcile_interrupted_dispatches(now=NOW) == 0
+
+    assert list(
+        Message.objects.filter(id__in=[message.id for message in messages]).values_list(
+            "state", "error_code"
+        )
+    ) == [
+        ("SENT", "provider_unavailable"),
+        ("FAILED", "provider_unavailable"),
+        ("UNKNOWN", "provider_unavailable"),
+    ]
+
+
+def test_dispatch_grace_starts_when_the_request_is_claimed(thread):
+    message = Message.objects.create(
+        conversation=thread,
+        channel_account=thread.channel_identity.channel_account,
+        direction="OUTBOUND",
+        body="Mensagem fictícia com início antigo.",
+        state="PENDING",
+        client_request_key=uuid.uuid4(),
+    )
+    Message.objects.filter(id=message.id).update(updated_at=NOW - timedelta(days=1))
+
+    with time_machine.travel(NOW, tick=False):
+        assert _claim_delivery(message=message)
+
+    assert reconcile_interrupted_dispatches(now=NOW + timedelta(minutes=4, seconds=59)) == 0
+    assert reconcile_interrupted_dispatches(now=NOW + timedelta(minutes=5)) == 1
+
+    message.refresh_from_db()
+    assert (message.state, message.error_code) == ("UNKNOWN", "dispatch_outcome_unknown")
+
+
+def test_claim_schedules_one_durable_recovery_after_the_grace_period(thread, monkeypatch):
+    from apps.messaging import tasks
+
+    scheduled = []
+
+    class RecoveryTask:
+        def using(self, *, run_after):
+            scheduled.append(run_after)
+            return self
+
+        def enqueue(self):
+            return None
+
+    monkeypatch.setattr(tasks, "reconcile_interrupted_dispatches", RecoveryTask())
+    message = Message.objects.create(
+        conversation=thread,
+        channel_account=thread.channel_identity.channel_account,
+        direction="OUTBOUND",
+        body="Mensagem fictícia para recuperação.",
+        state="PENDING",
+        client_request_key=uuid.uuid4(),
+    )
+
+    with time_machine.travel(NOW, tick=False):
+        assert _claim_delivery(message=message)
+
+    assert scheduled == [NOW + timedelta(minutes=5)]
+
+
+def test_confirmed_provider_success_supersedes_recovery_during_a_slow_send(
+    staff_client, thread, monkeypatch
+):
+    key = uuid.uuid4()
+
+    class SlowProvider(FakeMessaging):
+        def send_text(self, **kwargs):
+            message = Message.objects.get(client_request_key=key)
+            Message.objects.filter(id=message.id).update(updated_at=NOW - timedelta(minutes=5))
+            assert reconcile_interrupted_dispatches(now=NOW) == 1
+            return super().send_text(**kwargs)
+
+    provider = SlowProvider(now=lambda: NOW)
+    monkeypatch.setattr(providers, "messaging", lambda _provider=None: provider)
+
+    response = send(staff_client, thread, key=key)
+
+    assert response.status_code == 201
+    message = Message.objects.get(id=response.json()["id"])
+    assert (message.state, message.error_code, message.provider_message_id) == (
+        "SENT",
+        None,
+        provider.sent[key].provider_message_id,
+    )
+    thread.refresh_from_db()
+    assert thread.waiting_on == "CONTACT"
 
 
 def test_a_reply_that_arrives_during_the_send_keeps_the_clinic_waiting(

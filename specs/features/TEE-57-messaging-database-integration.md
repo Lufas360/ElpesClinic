@@ -34,6 +34,8 @@ frontend, or legacy Java implementation.
 - [ ] The migration reverses safely by mapping unknown results to `PENDING` with a stable
   ambiguity marker before removing `UNKNOWN` from the choices. Never convert them to `FAILED`.
 - [ ] Generated contracts are regenerated for validation, not committed.
+- [ ] A send left in `PENDING` with a durable in-flight claim is never resent after an interruption.
+- [ ] After a five-minute grace period, reconciliation records that unresolved result as `UNKNOWN`.
 
 ## Test cases
 
@@ -57,6 +59,8 @@ frontend, or legacy Java implementation.
 | 16 | An outbound provider timeout | Staff sends a message | It is stored as `UNKNOWN` with an ambiguity reason, without claiming it was sent | 4 |
 | 17 | An ambiguous outbound request repeats | Staff repeats the same idempotency key | The existing `UNKNOWN` message returns unchanged and the provider is not called again | 4 |
 | 18 | The first outbound request is still calling the provider | The same idempotency key arrives concurrently | It observes the in-flight request and does not make a second provider call | 4 |
+| 19 | A process leaves an outbound request claimed and pending for more than five minutes | Reconciliation runs | It becomes `UNKNOWN` with `dispatch_outcome_unknown`; no provider call occurs | 5 |
+| 20 | A recent claimed request, an ordinary pending request, or a final result | Reconciliation runs | Its state is unchanged | 5 |
 
 ## Checkpoints
 
@@ -69,6 +73,8 @@ frontend, or legacy Java implementation.
 4. `tee-57/4-ambiguous-outbound-outcome`: turn a provider-unavailable result into `UNKNOWN` and
    atomically claim the existing idempotency key before the provider call so it remains
    nonretryable, including while a request is in flight (logic).
+5. `tee-57/5-interrupted-dispatch-recovery`: after a grace period, record an interrupted durable
+   claim as `UNKNOWN` without calling the provider or resending it (logic).
 
 The remaining versioned read, linking, send and webhook checkpoints are a proposed roadmap.
 Review their concrete scopes before implementation. The first two checkpoints deliberately make
@@ -78,9 +84,8 @@ the storage contract and read path reliable before staff can mutate message stat
 
 - Provider-confirmed reconciliation, worker claims and recovery remain later behavior. `UNKNOWN`
   records a timeout without authorizing an automatic or same-key resend.
-- A process interruption after the durable in-flight claim remains `PENDING` with
-  `dispatch_in_progress`; a later reconciliation workflow must resolve it from provider evidence,
-  never by blindly resending it.
+- Reconciliation records an interrupted in-flight claim as `UNKNOWN`; provider-confirmed
+  reconciliation remains a later capability and must never blindly resend it.
 - A read acknowledgement does not itself increment `unread_revision`: it acknowledges the
   inbound-message generation seen by staff, so retrying the same successful acknowledgement is
   harmless. Only a newly persisted inbound message advances the generation.

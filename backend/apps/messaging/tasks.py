@@ -16,3 +16,9 @@ def process_webhook(delivery_id: str) -> None:
 @task()
 def purge_webhook_payloads() -> int:
     return services.purge_webhook_payloads(now=timezone.now())
+
+
+@task()
+def reconcile_interrupted_dispatches() -> int:
+    """Expose safe interrupted-send reconciliation to the existing task runner."""
+    return services.reconcile_interrupted_dispatches(now=timezone.now())
