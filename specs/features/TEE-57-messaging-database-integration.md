@@ -1,6 +1,6 @@
 # TEE-57: Messaging database integration
 
-Linear: https://linear.app/sumcap/issue/TEE-57 · Owner: messaging contributor · Status: approved for checkpoints 1–4
+Linear: https://linear.app/sumcap/issue/TEE-57 · Owner: messaging contributor · Status: approved for checkpoints 1–6
 
 ## References
 
@@ -16,7 +16,8 @@ explicit unknown outbound outcome. Checkpoint 1 prepares their schema, serialize
 Checkpoint 2 makes the persisted inbox and message-history reads operational. Checkpoint 3
 makes a staff read acknowledgement safe when an inbound message arrives concurrently; later
 checkpoint 4 turns an ambiguous outbound timeout into a terminal-for-retry `UNKNOWN` result;
-later checkpoints can cover provider-confirmed reconciliation.
+checkpoint 5 safely reconciles an interrupted claim; checkpoint 6 lets staff classify a received
+reply against the linked contact's appointment without changing the agenda.
 
 Only change `backend/apps/messaging/`, the shared unbuilt-contract test, its tests, this spec and
 the messaging data-model section. Reuse the existing routes, PostgreSQL, authentication, audit
@@ -36,6 +37,14 @@ frontend, or legacy Java implementation.
 - [ ] Generated contracts are regenerated for validation, not committed.
 - [ ] A send left in `PENDING` with a durable in-flight claim is never resent after an interruption.
 - [ ] After a five-minute grace period, reconciliation records that unresolved result as `UNKNOWN`.
+- [ ] Staff can classify a received message as a confirmation, change request or cancellation
+  request against an appointment belonging to the conversation's linked contact.
+- [ ] Classification does not alter an appointment, its history, the calendar or notification jobs;
+  it records an auditable message-only change.
+- [ ] An unlinked conversation, an outbound message, or an appointment for a different contact is
+  rejected without changing the message.
+- [ ] Relinking an identity is refused when it would leave one of its existing classifications
+  pointing at an appointment for a different contact.
 
 ## Test cases
 
@@ -61,6 +70,9 @@ frontend, or legacy Java implementation.
 | 18 | The first outbound request is still calling the provider | The same idempotency key arrives concurrently | It observes the in-flight request and does not make a second provider call | 4 |
 | 19 | A process leaves an outbound request claimed and pending for more than five minutes | Reconciliation runs | It becomes `UNKNOWN` with `dispatch_outcome_unknown`; no provider call occurs | 5 |
 | 20 | A recent claimed request, an ordinary pending request, or a final result | Reconciliation runs | Its state is unchanged | 5 |
+| 21 | A linked inbound message and that contact's appointment | Staff classifies the reply | The message links to the appointment with an audit event; the appointment stays unchanged | 6 |
+| 22 | An outbound or unlinked message, or another contact's appointment | Staff classifies the reply | The request is rejected with a stable code and the message stays unchanged | 6 |
+| 23 | A classified conversation is relinked, or a relink happens before classification | The second operation runs | No final state links a message classification to an appointment for a different contact | 6 |
 
 ## Checkpoints
 
@@ -75,6 +87,9 @@ frontend, or legacy Java implementation.
    nonretryable, including while a request is in flight (logic).
 5. `tee-57/5-interrupted-dispatch-recovery`: after a grace period, record an interrupted durable
    claim as `UNKNOWN` without calling the provider or resending it (logic).
+6. `tee-57/6-appointment-reply-classification`: let staff classify an inbound reply only against
+   the linked contact's appointment, audit it, and refuse a relink that would invalidate an
+   existing classification (logic).
 
 The remaining versioned read, linking, send and webhook checkpoints are a proposed roadmap.
 Review their concrete scopes before implementation. The first two checkpoints deliberately make
@@ -82,10 +97,9 @@ the storage contract and read path reliable before staff can mutate message stat
 
 ## Out of scope and open questions
 
-- Provider-confirmed reconciliation, worker claims and recovery remain later behavior. `UNKNOWN`
-  records a timeout without authorizing an automatic or same-key resend.
-- Reconciliation records an interrupted in-flight claim as `UNKNOWN`; provider-confirmed
-  reconciliation remains a later capability and must never blindly resend it.
+- `UNKNOWN` records a timeout without authorizing an automatic or same-key resend.
+- Classification does not confirm, reschedule, cancel or otherwise mutate an appointment. Those
+  agenda actions remain owned by their separate scheduling contracts.
 - A read acknowledgement does not itself increment `unread_revision`: it acknowledges the
   inbound-message generation seen by staff, so retrying the same successful acknowledgement is
   harmless. Only a newly persisted inbound message advances the generation.

@@ -9,6 +9,7 @@ from uuid import UUID
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import F, Q
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import ParseError
 
@@ -26,6 +27,7 @@ from apps.integrations.meta import (
     StatusUpdate,
     verify_signature,
 )
+from apps.scheduling.models import Appointment
 
 from .models import (
     ChannelAccount,
@@ -439,6 +441,20 @@ def _set_link(*, identity, expected_version, contact, state, action, actor, ip_a
         raise ConflictError()
     if contact is None and identity.link_state != ChannelIdentity.LinkState.LINKED:
         raise DomainError({"code": "not_linked", "message": "Esta identidade não está ligada."})
+    if (
+        contact
+        and Message.objects.filter(
+            conversation__channel_identity=identity, appointment__isnull=False
+        )
+        .exclude(appointment__contact=contact)
+        .exists()
+    ):
+        raise DomainError(
+            {
+                "code": "classified_message_contact_mismatch",
+                "message": "A associação criaria uma classificação de marcação inconsistente.",
+            }
+        )
     before = (identity.link_state, str(identity.contact_id) if identity.contact_id else None)
     identity.contact = contact
     identity.link_state = state
@@ -477,11 +493,55 @@ def mark_read(
     return current
 
 
+@transaction.atomic
 def classify_reply(
     *, message: Message, appointment_id: UUID, reply: Message.AppointmentReply, actor: User
 ) -> Message:
-    """Staff tag a reply as a confirmation or change request (RF-14). Never edits the agenda."""
-    raise NotImplementedError("TEE-57")
+    """Link a received reply to its contact's appointment without changing the agenda (RF-14)."""
+    current = Message.objects.select_for_update().get(id=message.id)
+    if current.direction != Message.Direction.INBOUND:
+        raise DomainError(
+            {
+                "code": "inbound_message_required",
+                "message": "Só mensagens recebidas podem ser classificadas.",
+            }
+        )
+    # Link and classify take the same identity lock, so a relink cannot make the contact check
+    # stale between validation and the message update.
+    identity = ChannelIdentity.objects.select_for_update().get(
+        id=current.conversation.channel_identity_id
+    )
+    if identity.link_state != ChannelIdentity.LinkState.LINKED or not identity.contact_id:
+        raise DomainError(
+            {
+                "code": "linked_contact_required",
+                "message": "Associe primeiro a conversa a um contacto.",
+            }
+        )
+    appointment = get_object_or_404(Appointment.objects, id=appointment_id)
+    if appointment.contact_id != identity.contact_id:
+        raise DomainError(
+            {
+                "code": "appointment_contact_mismatch",
+                "message": "A marcação não pertence ao contacto desta conversa.",
+            }
+        )
+    before = (current.appointment_id, current.appointment_reply)
+    if before == (appointment.id, reply):
+        return current
+    current.appointment = appointment
+    current.appointment_reply = reply
+    current.save(update_fields=["appointment", "appointment_reply", "updated_at"])
+    record_audit(
+        actor=actor,
+        action=AuditEvent.Action.UPDATE,
+        entity=current,
+        changes={
+            "appointment": [str(before[0]) if before[0] else None, str(appointment.id)],
+            "appointment_reply": [before[1], reply],
+        },
+    )
+    return current
 
 
 PAYLOAD_RETENTION = timedelta(days=30)

@@ -1,10 +1,15 @@
+import threading
 import uuid
 from datetime import timedelta
 
 import pytest
+from django.db import connections
 from django.utils import timezone
 
+from apps.core.errors import DomainError
+from apps.core.models import AuditEvent
 from apps.messaging.models import ChannelAccount, ChannelIdentity, Conversation, Message
+from apps.scheduling.models import Appointment, Calendar
 
 pytestmark = pytest.mark.django_db
 
@@ -35,32 +40,265 @@ def test_inbox_rejects_unknown_filters(staff_client):
     assert staff_client.get("/api/v1/conversations", {"provider": "SMS"}).status_code == 400
 
 
-@pytest.mark.parametrize(
-    ("method", "path", "body"),
-    [
-        (
-            "post",
-            "/api/v1/messages/{message}/classify",
-            {"appointment": "{key}", "reply": "CONFIRMED"},
+@pytest.fixture
+def appointment(contact, staff):
+    start = timezone.now()
+    return Appointment.objects.create(
+        calendar=Calendar.objects.create(
+            google_calendar_id="calendar-classification", label="Clínica"
         ),
-    ],
-)
-def test_unbuilt_inbox_operations_answer_501(staff_client, contact, thread, method, path, body):
-    values = {
-        "conversation": thread["conversation"].id,
-        "identity": thread["identity"].id,
-        "message": thread["message"].id,
-        "contact": contact.id,
-        "key": uuid.uuid4(),
-    }
-    body = {k: v.format(**values) if isinstance(v, str) else v for k, v in (body or {}).items()}
-
-    response = getattr(staff_client, method)(
-        path.format(**values), body, content_type="application/json"
+        contact=contact,
+        created_by=staff,
+        starts_at=start,
+        ends_at=start + timedelta(minutes=30),
+        client_request_key=uuid.uuid4(),
     )
 
-    assert response.status_code == 501
-    assert response.json()["error"]["code"] == "not_implemented"
+
+@pytest.mark.parametrize("reply", ["CONFIRMED", "CANCEL_REQUEST"])
+def test_staff_classifies_a_linked_inbound_reply_without_changing_the_appointment(
+    staff_client, staff, thread, appointment, reply
+):
+    before = (appointment.state, appointment.version, appointment.starts_at, appointment.ends_at)
+
+    response = staff_client.post(
+        f"/api/v1/messages/{thread['message'].id}/classify",
+        {"appointment": str(appointment.id), "reply": reply},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 200
+    assert response.json()["appointment"] == str(appointment.id)
+    assert response.json()["appointment_reply"] == reply
+    appointment.refresh_from_db()
+    assert (
+        appointment.state,
+        appointment.version,
+        appointment.starts_at,
+        appointment.ends_at,
+    ) == before
+    assert AuditEvent.objects.filter(
+        actor=staff,
+        action="UPDATE",
+        entity_type="messaging.message",
+        entity_id=thread["message"].id,
+    ).exists()
+
+
+def test_staff_can_correct_a_reply_classification_and_the_audit_keeps_the_change(
+    staff_client, staff, thread, appointment
+):
+    url = f"/api/v1/messages/{thread['message'].id}/classify"
+    first = staff_client.post(
+        url,
+        {"appointment": str(appointment.id), "reply": "CONFIRMED"},
+        content_type="application/json",
+    )
+    corrected = staff_client.post(
+        url,
+        {"appointment": str(appointment.id), "reply": "CHANGE_REQUEST"},
+        content_type="application/json",
+    )
+
+    assert (first.status_code, corrected.status_code) == (200, 200)
+    assert corrected.json()["appointment_reply"] == "CHANGE_REQUEST"
+    assert (
+        AuditEvent.objects.filter(
+            actor=staff,
+            action="UPDATE",
+            entity_type="messaging.message",
+            entity_id=thread["message"].id,
+        ).count()
+        == 2
+    )
+
+
+def test_classification_rejects_an_appointment_for_another_contact(staff_client, staff, thread):
+    from apps.contacts.models import Contact
+
+    other = Contact.objects.create(display_name="Outro contacto de teste", source="MANUAL")
+    start = timezone.now()
+    appointment = Appointment.objects.create(
+        calendar=Calendar.objects.create(
+            google_calendar_id="calendar-other-contact", label="Clínica"
+        ),
+        contact=other,
+        created_by=staff,
+        starts_at=start,
+        ends_at=start + timedelta(minutes=30),
+        client_request_key=uuid.uuid4(),
+    )
+
+    response = staff_client.post(
+        f"/api/v1/messages/{thread['message'].id}/classify",
+        {"appointment": str(appointment.id), "reply": "CONFIRMED"},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "appointment_contact_mismatch"
+    thread["message"].refresh_from_db()
+    assert thread["message"].appointment_id is None
+
+
+def test_classification_rejects_an_outbound_message(staff_client, staff, thread, appointment):
+    message = Message.objects.create(
+        conversation=thread["conversation"],
+        channel_account=thread["identity"].channel_account,
+        direction="OUTBOUND",
+        state="SENT",
+        body="Mensagem fictícia enviada.",
+        client_request_key=uuid.uuid4(),
+        sent_by=staff,
+    )
+
+    response = staff_client.post(
+        f"/api/v1/messages/{message.id}/classify",
+        {"appointment": str(appointment.id), "reply": "CONFIRMED"},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "inbound_message_required"
+
+
+def test_classification_requires_a_linked_conversation_contact(staff_client, thread, appointment):
+    ChannelIdentity.objects.filter(id=thread["identity"].id).update(
+        contact=None, link_state="UNLINKED"
+    )
+
+    response = staff_client.post(
+        f"/api/v1/messages/{thread['message'].id}/classify",
+        {"appointment": str(appointment.id), "reply": "CONFIRMED"},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "linked_contact_required"
+    thread["message"].refresh_from_db()
+    assert (thread["message"].appointment_id, thread["message"].appointment_reply) == (None, None)
+
+
+def test_relink_refuses_to_break_an_existing_reply_classification(
+    staff_client, staff, thread, appointment
+):
+    from apps.contacts.models import Contact
+
+    classified = staff_client.post(
+        f"/api/v1/messages/{thread['message'].id}/classify",
+        {"appointment": str(appointment.id), "reply": "CONFIRMED"},
+        content_type="application/json",
+    )
+    other = Contact.objects.create(display_name="Novo contacto de teste", source="MANUAL")
+
+    relink = staff_client.post(
+        f"/api/v1/channel-identities/{thread['identity'].id}/link",
+        {"contact": str(other.id), "version": 1},
+        content_type="application/json",
+    )
+
+    assert classified.status_code == 200
+    assert relink.status_code == 400
+    assert relink.json()["error"]["code"] == "classified_message_contact_mismatch"
+    thread["identity"].refresh_from_db()
+    thread["message"].refresh_from_db()
+    assert thread["identity"].contact_id == appointment.contact_id
+    assert thread["message"].appointment_id == appointment.id
+
+
+def test_classification_after_a_relink_refuses_the_prior_contacts_appointment(
+    staff_client, thread, appointment
+):
+    from apps.contacts.models import Contact
+
+    other = Contact.objects.create(display_name="Novo contacto de teste", source="MANUAL")
+    relink = staff_client.post(
+        f"/api/v1/channel-identities/{thread['identity'].id}/link",
+        {"contact": str(other.id), "version": 1},
+        content_type="application/json",
+    )
+    classified = staff_client.post(
+        f"/api/v1/messages/{thread['message'].id}/classify",
+        {"appointment": str(appointment.id), "reply": "CONFIRMED"},
+        content_type="application/json",
+    )
+
+    assert relink.status_code == 200
+    assert classified.status_code == 400
+    assert classified.json()["error"]["code"] == "appointment_contact_mismatch"
+    thread["message"].refresh_from_db()
+    assert thread["message"].appointment_id is None
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_concurrent_relink_cannot_break_a_reply_classification(
+    monkeypatch, staff, thread, appointment
+):
+    from apps.contacts.models import Contact
+    from apps.messaging import services
+
+    other = Contact.objects.create(display_name="Novo contacto concorrente", source="MANUAL")
+    classification_locked = threading.Event()
+    relink_started = threading.Event()
+    release_classification = threading.Event()
+    errors = []
+    real_record_audit = services.record_audit
+
+    def pause_classification_audit(**kwargs):
+        if threading.current_thread().name == "classify":
+            classification_locked.set()
+            assert release_classification.wait(timeout=5)
+        return real_record_audit(**kwargs)
+
+    monkeypatch.setattr(services, "record_audit", pause_classification_audit)
+
+    def classify():
+        try:
+            connections.close_all()
+            services.classify_reply(
+                message=Message.objects.get(id=thread["message"].id),
+                appointment_id=appointment.id,
+                reply="CONFIRMED",
+                actor=staff,
+            )
+        except Exception as error:  # surfaced below
+            errors.append(error)
+        finally:
+            connections.close_all()
+
+    def relink():
+        try:
+            connections.close_all()
+            relink_started.set()
+            services.link_identity(
+                identity=ChannelIdentity.objects.get(id=thread["identity"].id),
+                contact_id=other.id,
+                expected_version=1,
+                actor=staff,
+            )
+        except Exception as error:  # surfaced below
+            errors.append(error)
+        finally:
+            connections.close_all()
+
+    classification = threading.Thread(target=classify, name="classify")
+    classification.start()
+    assert classification_locked.wait(timeout=5)
+    relinking = threading.Thread(target=relink, name="relink")
+    relinking.start()
+    assert relink_started.wait(timeout=5)
+    release_classification.set()
+    classification.join(timeout=5)
+    relinking.join(timeout=5)
+
+    assert not classification.is_alive() and not relinking.is_alive()
+    assert len(errors) == 1
+    assert isinstance(errors[0], DomainError)
+    assert errors[0].detail["code"] == "classified_message_contact_mismatch"
+    thread["identity"].refresh_from_db()
+    thread["message"].refresh_from_db()
+    assert thread["identity"].contact_id == appointment.contact_id
+    assert thread["message"].appointment_id == appointment.id
 
 
 def create_conversation(
