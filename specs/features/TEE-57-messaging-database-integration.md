@@ -1,6 +1,6 @@
 # TEE-57: Messaging database integration
 
-Linear: https://linear.app/sumcap/issue/TEE-57 · Owner: messaging contributor · Status: approved for checkpoints 1–6
+Linear: https://linear.app/sumcap/issue/TEE-57 · Owner: messaging contributor · Status: approved for checkpoints 1–7
 
 ## References
 
@@ -17,7 +17,8 @@ Checkpoint 2 makes the persisted inbox and message-history reads operational. Ch
 makes a staff read acknowledgement safe when an inbound message arrives concurrently; later
 checkpoint 4 turns an ambiguous outbound timeout into a terminal-for-retry `UNKNOWN` result;
 checkpoint 5 safely reconciles an interrupted claim; checkpoint 6 lets staff classify a received
-reply against the linked contact's appointment without changing the agenda.
+reply against the linked contact's appointment without changing the agenda; checkpoint 7 replaces
+the obsolete Java-facing route notes with one concise Django integration guide.
 
 Only change `backend/apps/messaging/`, the shared unbuilt-contract test, its tests, this spec and
 the messaging data-model section. Reuse the existing routes, PostgreSQL, authentication, audit
@@ -45,6 +46,8 @@ frontend, or legacy Java implementation.
   rejected without changing the message.
 - [ ] Relinking an identity is refused when it would leave one of its existing classifications
   pointing at an appointment for a different contact.
+- [ ] One current guide identifies Django as the authoritative runtime and lists only the actual
+  staff and webhook routes, mock-provider status and live-integration boundary.
 
 ## Test cases
 
@@ -73,6 +76,7 @@ frontend, or legacy Java implementation.
 | 21 | A linked inbound message and that contact's appointment | Staff classifies the reply | The message links to the appointment with an audit event; the appointment stays unchanged | 6 |
 | 22 | An outbound or unlinked message, or another contact's appointment | Staff classifies the reply | The request is rejected with a stable code and the message stays unchanged | 6 |
 | 23 | A classified conversation is relinked, or a relink happens before classification | The second operation runs | No final state links a message classification to an appointment for a different contact | 6 |
+| 24 | A contributor reads the current messaging guide | It needs the API or provider status | It finds the Django routes, database behaviour and mock/live boundary without relying on the legacy Java draft | 7 |
 
 ## Checkpoints
 
@@ -90,6 +94,8 @@ frontend, or legacy Java implementation.
 6. `tee-57/6-appointment-reply-classification`: let staff classify an inbound reply only against
    the linked contact's appointment, audit it, and refuse a relink that would invalidate an
    existing classification (logic).
+7. `tee-57/7-messaging-contract-documentation`: publish the current Django integration guide and
+   mark the retained Java prototype as non-authoritative (documentation).
 
 The remaining versioned read, linking, send and webhook checkpoints are a proposed roadmap.
 Review their concrete scopes before implementation. The first two checkpoints deliberately make
