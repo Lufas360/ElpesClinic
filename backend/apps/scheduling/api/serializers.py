@@ -12,6 +12,13 @@ class CalendarSerializer(serializers.ModelSerializer):
 
 class AppointmentSerializer(serializers.ModelSerializer):
     contact_name = serializers.CharField(source="contact.display_name", read_only=True)
+    contact_source = serializers.CharField(source="contact.source", read_only=True)
+    contact_stage = serializers.CharField(
+        source="contact.journey_card.stage", default=None, read_only=True
+    )
+    service_name = serializers.CharField(source="service.label", default="Consulta", read_only=True)
+    calendar_name = serializers.CharField(source="calendar.label", read_only=True)
+    owner_name = serializers.CharField(source="created_by.display_name", read_only=True)
 
     class Meta:
         model = Appointment
@@ -20,6 +27,11 @@ class AppointmentSerializer(serializers.ModelSerializer):
             "calendar",
             "contact",
             "contact_name",
+            "contact_source",
+            "contact_stage",
+            "service_name",
+            "calendar_name",
+            "owner_name",
             "service",
             "state",
             "is_first_consultation",
@@ -52,10 +64,17 @@ class TimeRangeSerializer(serializers.Serializer):
 
 
 class BookSerializer(TimeRangeSerializer):
-    contact = serializers.UUIDField()
+    contact = serializers.UUIDField(required=False)
+    contact_name = serializers.CharField(required=False, max_length=80, trim_whitespace=True)
     calendar = serializers.UUIDField()
     service = serializers.UUIDField(required=False, allow_null=True)
     client_request_key = serializers.UUIDField(help_text="Generated once per booking attempt.")
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if bool(attrs.get("contact")) == bool(attrs.get("contact_name")):
+            raise serializers.ValidationError("Escolha um contacto ou indique um novo nome.")
+        return attrs
 
 
 class RescheduleSerializer(TimeRangeSerializer, VersionedSerializer):

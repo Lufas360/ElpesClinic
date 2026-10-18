@@ -40,6 +40,12 @@ class EventPage:
 
 
 class CalendarProvider(Protocol):
+    def find_event_by_request_key(
+        self, *, calendar_id: str, request_key: uuid.UUID
+    ) -> CalendarEvent | None:
+        """Reconcile an ambiguous create without issuing another provider write."""
+        ...
+
     def list_events(
         self, *, calendar_id: str, start: datetime, end: datetime
     ) -> list[CalendarEvent]: ...
@@ -119,6 +125,10 @@ class FakeCalendar:
         )
         self.by_request_key[(calendar_id, request_key)] = event.event_id
         return self._store(calendar_id, event)
+
+    def find_event_by_request_key(self, *, calendar_id, request_key):
+        event_id = self.by_request_key.get((calendar_id, request_key))
+        return self._calendar(calendar_id).get(event_id) if event_id else None
 
     def update_event(self, *, calendar_id, event_id, etag, draft):
         event = replace(

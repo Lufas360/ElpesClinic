@@ -1,14 +1,28 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render as testingRender, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import CalendarView from './CalendarView';
+import { ApiProvider } from '../api/provider';
+vi.mock('../api/queries', () => ({ queryKeys: { appointments: ['appointments'] },
+  useAppointments: () => ({ data: [], isPending: false, isError: false }) }));
+const render = (element: React.ReactNode) => testingRender(<ApiProvider>{element}</ApiProvider>);
 
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 
 function renderCalendarView() {
   render(<CalendarView />);
 }
 
 describe('agenda month navigation', () => {
+  it('opens and returns to the Lisbon month at a boundary with another browser timezone', () => {
+    vi.stubEnv('TZ', 'America/Los_Angeles');
+    vi.setSystemTime(new Date('2026-09-30T23:30:00Z'));
+    renderCalendarView();
+    expect(screen.getByText('Outubro de 2026')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mês anterior' }));
+    expect(screen.getByText('Setembro de 2026')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hoje' }));
+    expect(screen.getByText('Outubro de 2026')).toBeInTheDocument();
+  });
   it('shows September 2026 and navigates backward and forward one month', () => {
     renderCalendarView();
 

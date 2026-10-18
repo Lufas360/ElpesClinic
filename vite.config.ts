@@ -7,7 +7,11 @@ export default defineConfig({
   // and CSRF simple.
   server: {
     proxy: Object.fromEntries(
-      ['/api', '/admin', '/static'].map((path) => [path, `http://127.0.0.1:${process.env.DEV_API_PORT ?? 8000}`]),
+      ['/api', '/admin', '/static'].map((path) => [path, {
+        target: `http://127.0.0.1:${process.env.DEV_API_PORT ?? 8000}`,
+        // Preserve the browser Host so Django can compare it with Origin for CSRF.
+        changeOrigin: false,
+      }]),
     ),
   },
   test: {

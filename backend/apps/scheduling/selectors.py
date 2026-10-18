@@ -12,7 +12,12 @@ def agenda(
 ) -> QuerySet[Appointment]:
     """Appointments overlapping [start, end) for the Agenda screen (RF-08). Google-only events
     are read live from the provider by the view, not stored (DEC-01)."""
-    raise NotImplementedError("TEE-56")
+    appointments = Appointment.objects.filter(starts_at__lt=end, ends_at__gt=start)
+    if calendar_ids is not None:
+        appointments = appointments.filter(calendar_id__in=calendar_ids)
+    return appointments.select_related(
+        "contact__journey_card", "calendar", "service", "created_by"
+    ).order_by("starts_at", "id")
 
 
 def contact_appointments(*, contact_id: UUID) -> QuerySet[Appointment]:

@@ -33,6 +33,36 @@
 1. `tee-56/1-agenda-query-states` — month query, typed appointment rows and loading/error/empty states (logic).
 2. `tee-56/2-book-appointment` — reference selectors, idempotent creation mutation and cache invalidation (logic).
 
-## Known backend dependency
+## Persistence recovery authorized in chat
 
-The scheduling API contract exists, but `selectors.agenda` and `services.book_appointment` still raise `NotImplementedError("TEE-56")`. Until the backend checkpoint lands, these frontend calls will receive controlled API errors rather than live appointments or successful bookings.
+The user explicitly requested persistent bookings after restarting `./dev`. The agenda now reads
+PostgreSQL through `selectors.agenda`, and `services.book_appointment` saves an appointment, its
+history and audit before requesting the configured calendar provider. The development provider is
+still a fake; this does not implement live Google Calendar.
+
+The form preserves its name entry flow: `contact_name` explicitly creates a new contact inside the
+idempotent booking action, without merging people by name. API clients may instead supply a contact
+UUID. Exactly one is required. Calendars/services are selected from the API, and Lisbon wall times
+become UTC instants. Missing or ambiguous DST times are rejected.
+
+Request identities are retained across reloads using only a SHA-256 booking fingerprint and UUID
+in browser storage; booking contents are not stored there. Provider timeouts retain a pending row.
+A same-key retry reconciles through the provider's request-key lookup without another create call.
+Absent confirmation, the pending booking remains visible with an explicit synchronization state.
+Saved appointments are loaded from PostgreSQL after process/browser restart, independently of the
+fake provider's in-memory events. A successful booking navigates to its calendar month.
+
+Regression coverage includes persistence after provider reset and browser component remount,
+same-key duplicate suppression, changed-key payload conflicts, lost-response recovery, permissions,
+inactive calendars, inline contact creation and no name-based merge, error value retention, pending
+submission, month navigation and Lisbon DST conversion.
+
+## Booking permission and calendar-selector correction
+
+User requested fixing booking's permission error and removing the calendar selector. The Vite
+proxy now preserves the browser Host instead of replacing it with the API target host, allowing
+Django's normal Origin/CSRF checks to validate same-origin browser requests without trusting
+foreign origins or disabling CSRF. The form automatically uses the unique calendar named Clínica
+(accent-insensitive) or the sole active calendar. Ambiguous configurations remain blocked with
+an explicit error rather than silently selecting an unrelated calendar. No calendar selector or
+placeholder is shown. Database booking persistence and request identities remain unchanged.

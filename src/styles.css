@@ -1,6 +1,7 @@
 @import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
 
 :root {
+  color-scheme: light;
   font-family: 'Space Grotesk', Arial, sans-serif;
   color: #183c3c;
   background: #fff;
@@ -630,6 +631,31 @@ h1 {
   width: 100%;
 }
 
+.calendar-layout.has-detail { display: flex; align-items: flex-start; gap: 18px; }
+.has-detail .calendar-workspace { flex: 1; }
+.appointment-panel { width: 350px; flex-shrink: 0; border: 1px solid var(--line); background: var(--panel); position: sticky; top: 15px; max-height: calc(100vh - 30px); overflow-y: auto; }
+.appointment-panel > header { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.appointment-panel > header h3 { font: 500 14px var(--body); }
+.panel-content { padding: 20px; }
+.panel-content > h2 { font: 500 19px var(--heading); margin: 12px 0 24px; }
+.detail-field { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 22px; }
+.detail-field svg { width: 20px; height: 20px; color: var(--muted); flex-shrink: 0; }
+.detail-field > div { min-width: 0; }
+.status-field { display: flex; align-items: center; gap: 12px; font-size: 12px; border-top: 1px solid var(--line); padding-top: 20px; }
+.status-field select { flex: 1; min-width: 0; }
+.booking-fields { display: grid; gap: 16px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.appointment-panel > footer { padding: 15px 20px; border-top: 1px solid var(--line); }
+.detail-field dt { font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+.detail-field dd { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+.panel-note { font-size: 10px; margin-top: 15px; }
+@media (min-width: 768px) and (max-width: 1250px) { .appointment-panel { width: 300px; } }
+@media (max-width: 767px) {
+  .calendar-layout.has-detail { display: block; }
+  .appointment-panel { position: fixed; inset: 70px 0 calc(64px + env(safe-area-inset-bottom)) auto; z-index: 25; width: min(360px, 100%); max-height: none; }
+  .appointment-panel .panel-content { padding: 16px; }
+  .detail-field { margin-bottom: 16px; }
+}
+
 .work-toolbar {
   display: flex;
   min-height: 64px;
@@ -843,6 +869,19 @@ select.control {
   position: absolute;
   top: 12px;
   right: 12px;
+}
+
+.contact-example-dialog .dialog-inner { padding: 32px; border: 1px solid var(--line); background: radial-gradient(150% 150% at 0 0, var(--wash), transparent 90%); }
+.contact-example-dialog h2 { margin: 12px 30px 10px 0; font: 700 24px/1.2 var(--heading); text-transform: uppercase; }
+.contact-example-dialog .form select { min-height: 40px; }
+.contact-example-dialog .dialog-inner p { color: var(--muted); font-size: 13px; }
+.contact-example-dialog .sheet-handle { display: none; }
+.contact-example-dialog::before, .contact-example-dialog::after { position: absolute; width: 6px; height: 6px; border-color: var(--muted); border-style: solid; content: ''; pointer-events: none; }
+.contact-example-dialog::before { top: 5px; left: 5px; border-width: 1px 0 0 1px; }
+.contact-example-dialog::after { bottom: 5px; right: 5px; border-width: 0 1px 1px 0; }
+@media (max-width: 767px), (pointer: coarse) {
+  .contact-example-dialog .dialog-inner { padding: 30px 22px calc(25px + env(safe-area-inset-bottom)); }
+  .contact-example-dialog .sheet-handle { display: block; width: 40px; height: 4px; background: var(--line); margin: -18px auto 22px; border-radius: 5px; }
 }
 
 .form {
