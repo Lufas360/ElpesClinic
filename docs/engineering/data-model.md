@@ -358,7 +358,7 @@ The background job queue (`django-tasks`) adds its own tables.
 
 ## Open questions (defaults in force until decided)
 
-1. **Which appointment is the first consultation?** Default: the service sets `is_first_consultation` when a card in NOVO_CONTACTO, PENDENCIA or ACOMPANHAMENTO gets an appointment and the contact has no ATTENDED or NO_SHOW appointment; staff can correct it.
+1. **Which appointment is the first consultation?** Default: the service sets `is_first_consultation` when a card in NOVO_CONTACTO, PENDENCIA or ACOMPANHAMENTO gets an appointment and the contact has no ATTENDED or NO_SHOW appointment; staff can correct it. A replacement after cancellation also qualifies while the card remains PRIMEIRA_CONSULTA_MARCADA, provided no active first consultation or recorded outcome exists.
 2. **Does "Confirmado" mean booked or confirmed by the patient?** Default: booked and synced. The patient's reply lives in `Message.appointment_reply`.
 3. **Retention of message bodies** (not listed in RGPD §1.2). Default: kept in plain text and anonymized with the contact.
 4. **Budget level for RF-28.** Default: no campaign tables beyond `Campaign` until the client reconfirms.

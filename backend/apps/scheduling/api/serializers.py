@@ -7,7 +7,11 @@ from apps.scheduling.models import Appointment, Calendar
 class CalendarSerializer(serializers.ModelSerializer):
     class Meta:
         model = Calendar
-        fields = ["id", "label", "time_zone"]
+        fields = ["id", "label", "time_zone", "last_synced_at"]
+
+
+class SyncResultSerializer(serializers.Serializer):
+    synced = serializers.IntegerField()
 
 
 class AppointmentSerializer(serializers.ModelSerializer):

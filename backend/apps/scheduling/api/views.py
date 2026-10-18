@@ -15,6 +15,7 @@ from .serializers import (
     CancelSerializer,
     ExternalEventSerializer,
     RescheduleSerializer,
+    SyncResultSerializer,
 )
 
 
@@ -22,6 +23,12 @@ class CalendarListView(APIView):
     @extend_schema(responses=CalendarSerializer(many=True))
     def get(self, request):
         return Response(CalendarSerializer(selectors.active_calendars(), many=True).data)
+
+
+class CalendarSyncView(APIView):
+    @extend_schema(request=None, responses=SyncResultSerializer)
+    def post(self, request):
+        return Response({"synced": services.sync_active_calendars()})
 
 
 class AgendaOptionsView(APIView):

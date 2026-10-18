@@ -84,7 +84,8 @@ def book_appointment(
             card = JourneyCard.objects.select_for_update().filter(contact=contact).first()
             first = (
                 card is not None
-                and card.stage in {"NOVO_CONTACTO", "PENDENCIA", "ACOMPANHAMENTO"}
+                and card.stage
+                in {"NOVO_CONTACTO", "PENDENCIA", "ACOMPANHAMENTO", "PRIMEIRA_CONSULTA_MARCADA"}
                 and not Appointment.objects.filter(contact=contact)
                 .exclude(state="CANCELLED")
                 .filter(is_first_consultation=True)
@@ -373,17 +374,109 @@ def record_attendance(
     actor: User,
 ) -> Appointment:
     """Staff mark ATTENDED or NO_SHOW (never from RSVP). Calls journey.apply_attendance."""
-    raise NotImplementedError("TEE-56")
+    from apps.journey import services as journey_services
+
+    target = "ATTENDED" if attended else "NO_SHOW"
+    with transaction.atomic():
+        Calendar.objects.select_for_update().get(id=appointment.calendar_id)
+        Contact.objects.select_for_update().get(id=appointment.contact_id)
+        row = Appointment.objects.select_for_update().get(id=appointment.id)
+        if row.state == target and expected_version in {row.version, row.version - 1}:
+            return row
+        if row.version != expected_version:
+            raise ConflictError()
+        if (
+            row.state not in {"CONFIRMED", "EXPIRED"}
+            or row.sync_state != "SYNCED"
+            or row.pending_change
+        ):
+            raise DomainError("Confirme primeiro o estado desta consulta no calendário.")
+        if row.ends_at > timezone.now():
+            raise DomainError("Registe a presença depois do fim da consulta.")
+        previous = row.state
+        row.state, row.version = target, row.version + 1
+        row.save(update_fields=["state", "version", "updated_at"])
+        _history(row, "ATTENDANCE_RECORDED", actor)
+        journey_services.apply_attendance(appointment=row, actor=actor)
+        row.notification_jobs.filter(state="SCHEDULED").update(state="SUPERSEDED")
+        record_audit(
+            actor=actor,
+            action=AuditEvent.Action.UPDATE,
+            entity=row,
+            changes={"state": [previous, target]},
+        )
+        return row
 
 
 def expire_past_appointments(*, now: datetime) -> int:
     """CONFIRMED appointments past their end with no attendance become EXPIRED."""
-    raise NotImplementedError("TEE-56")
+    count = 0
+    candidates = Appointment.objects.filter(
+        state="CONFIRMED", ends_at__lte=now, sync_state="SYNCED", pending_change__isnull=True
+    ).values_list("id", "calendar_id")
+    for appointment_id, calendar_id in list(candidates):
+        with transaction.atomic():
+            Calendar.objects.select_for_update().get(id=calendar_id)
+            row = Appointment.objects.select_for_update().get(id=appointment_id)
+            if (
+                row.state != "CONFIRMED"
+                or row.ends_at > now
+                or row.pending_change
+                or row.sync_state != "SYNCED"
+            ):
+                continue
+            row.state, row.version = "EXPIRED", row.version + 1
+            row.save(update_fields=["state", "version", "updated_at"])
+            _history(row, "EXPIRED")
+            row.notification_jobs.filter(state="SCHEDULED").update(state="SUPERSEDED")
+            count += 1
+    return count
 
 
 def sync_calendar(*, calendar_id: UUID) -> int:
     """Pull Google changes with the sync token; record UPDATED_FROM_GOOGLE history."""
-    raise NotImplementedError("TEE-56")
+    with transaction.atomic():
+        calendar = get_object_or_404(
+            Calendar.objects.select_for_update(), id=calendar_id, is_active=True
+        )
+        try:
+            page = providers.calendar().sync_events(
+                calendar_id=calendar.google_calendar_id, sync_token=calendar.sync_token
+            )
+        except ProviderError as error:
+            raise _provider_failure(error) from error
+        changed, deferred = 0, False
+        for event in page.events:
+            row = (
+                Appointment.objects.select_for_update()
+                .filter(calendar=calendar, google_event_id=event.event_id)
+                .first()
+            )
+            if row is None or row.google_etag == event.etag:
+                continue
+            if row.pending_change:
+                deferred = True
+                continue
+            if event.cancelled and row.state in {"CONFIRMED", "EXPIRED"}:
+                row.state, row.cancelled_at = "CANCELLED", timezone.now()
+            if not event.cancelled:
+                row.starts_at, row.ends_at = event.starts_at, event.ends_at
+                if row.state == "EXPIRED" and row.ends_at > timezone.now():
+                    row.state = "CONFIRMED"
+            row.google_etag, row.sync_state, row.sync_error = event.etag, "SYNCED", None
+            row.last_synced_at = timezone.now()
+            row.version += 1
+            row.save()
+            _history(row, "UPDATED_FROM_GOOGLE")
+            row.notification_jobs.filter(state="SCHEDULED").update(state="SUPERSEDED")
+            record_audit(actor=None, action=AuditEvent.Action.UPDATE, entity=row)
+            changed += 1
+        # Don't consume a change belonging to a pending write: its retry must reconcile first.
+        if not deferred:
+            calendar.sync_token = page.next_sync_token
+        calendar.last_synced_at = timezone.now()
+        calendar.save(update_fields=["sync_token", "last_synced_at", "updated_at"])
+        return changed
 
 
 def dispatch_notification(*, job: NotificationJob) -> NotificationJob:

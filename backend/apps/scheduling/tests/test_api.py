@@ -180,20 +180,6 @@ def test_external_events_are_read_only_and_linked_events_are_not_duplicated(
 
 
 @pytest.mark.parametrize(
-    ("action", "body"),
-    [
-        ("attendance", {"version": 1, "attended": True}),
-    ],
-)
-def test_unbuilt_appointment_changes_answer_501(staff_client, appointment, action, body):
-    response = staff_client.post(
-        f"/api/v1/appointments/{appointment.id}/{action}", body, content_type="application/json"
-    )
-
-    assert response.status_code == 501
-
-
-@pytest.mark.parametrize(
     ("action", "body", "field"),
     [
         (
