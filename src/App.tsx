@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import type { Schemas } from './api/client';
+import { useMe } from './api/queries';
 import CalendarView from './calendar/CalendarView';
 
 const pages = [

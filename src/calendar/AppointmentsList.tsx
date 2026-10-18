@@ -25,9 +25,9 @@ export function AppointmentsList({ appointments }: AppointmentsListProps) {
           </tr>
         </thead>
         <tbody>
-          {appointments.map((appt, idx) => (
-            <tr key={idx}>
-              <td>{appt.date}</td>
+          {appointments.map((appt) => (
+            <tr key={`${appt.date}-${appt.time}-${appt.name}`}>
+              <td>{new Date(`${appt.date}T12:00:00`).toLocaleDateString('pt-PT')}</td>
               <td>{appt.time}</td>
               <td>
                 <button>{appt.name} ↗</button>
@@ -43,7 +43,7 @@ export function AppointmentsList({ appointments }: AppointmentsListProps) {
       
       {/* Mensagem caso não existam consultas */}
       {appointments.length === 0 && (
-        <p className="empty">A agenda real ainda não está ligada. Não há consultas para apresentar.</p>
+        <p className="empty">Não existem consultas neste mês.</p>
       )}
     </div>
   );

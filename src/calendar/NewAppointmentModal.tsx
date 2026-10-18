@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { FormEvent } from 'react';
+import type { Appointment } from './AppointmentsList';
 
 interface NewAppointmentModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onSave: (appointment: Appointment) => void;
 }
 
-export function NewAppointmentModal({ isOpen, onClose }: NewAppointmentModalProps) {
+export function NewAppointmentModal({ isOpen, onClose, onSave }: NewAppointmentModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [saveError, setSaveError] = useState('');
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -35,7 +36,16 @@ export function NewAppointmentModal({ isOpen, onClose }: NewAppointmentModalProp
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSaveError('A agenda real ainda não está ligada. A consulta não foi guardada.');
+    const formData = new FormData(event.currentTarget);
+    const name = String(formData.get('name') ?? '').trim();
+    const date = String(formData.get('date') ?? '');
+    const time = String(formData.get('time') ?? '');
+    const service = String(formData.get('service') ?? '').trim();
+
+    if (!name || !date || !time || !service) return;
+
+    onSave({ date, time, name, service, status: 'Confirmada' });
+    dismiss();
   }
 
   return (
@@ -83,8 +93,6 @@ export function NewAppointmentModal({ isOpen, onClose }: NewAppointmentModalProp
               <option>Primeira consulta</option>
             </select>
           </label>
-          <p className="dialog-note">A consulta só será guardada quando a agenda real estiver ligada.</p>
-          {saveError && <p className="dialog-error" role="alert">{saveError}</p>}
           <div className="actions">
             <button className="secondary-button" type="button" onClick={dismiss}>
               <span>Cancelar</span>

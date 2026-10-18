@@ -1,20 +1,28 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AppointmentsList } from './AppointmentsList';
 import type { Appointment } from './AppointmentsList';
 import { NewAppointmentModal } from './NewAppointmentModal';
 
-export default function CalendarView() {
-  // Estado para controlar que aba está selecionada
-  const [agendaView, setAgendaView] = useState<'Mês' | 'Lista'>('Lista');
-  const appointments: Appointment[] = [];
-  const [isAppointmentModalOpen, setIsAppointmentModalOpen] = useState(false);
+const sampleAppointments: Appointment[] = [
+  { date: '2026-09-24', time: '09:00', name: 'Rita Martins', service: 'Consulta de avaliação', status: 'Confirmada' },
+  { date: '2026-09-25', time: '11:30', name: 'João Silva', service: 'Consulta de seguimento', status: 'Confirmada' },
+  { date: '2026-09-28', time: '15:00', name: 'Inês Costa', service: 'Primeira consulta', status: 'Confirmada' },
+];
 
+export default function CalendarView() {
+  const [agendaView, setAgendaView] = useState<'Mês' | 'Lista'>('Lista');
+  const [isAppointmentModalOpen, setIsAppointmentModalOpen] = useState(false);
+  const [appointments, setAppointments] = useState<Appointment[]>(sampleAppointments);
   const [currentDate, setCurrentDate] = useState(() => new Date(2026, 8, 1));
   const monthLabel = currentDate.toLocaleDateString('pt-PT', {
     month: 'long',
     year: 'numeric',
   });
   const formattedMonthLabel = monthLabel.charAt(0).toLocaleUpperCase('pt-PT') + monthLabel.slice(1);
+  const visibleAppointments = useMemo(() => {
+    const monthPrefix = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}`;
+    return appointments.filter((appointment) => appointment.date.startsWith(monthPrefix));
+  }, [appointments, currentDate]);
 
   function changeMonth(offset: number) {
     setCurrentDate((current) => new Date(current.getFullYear(), current.getMonth() + offset, 1));
@@ -23,15 +31,6 @@ export default function CalendarView() {
   function handleToday() {
     setCurrentDate(new Date(2026, 8, 1));
   }
-
-  const visibleAppointments = appointments.filter((appointment) => {
-    const dateParts = appointment.date.includes('/')
-      ? appointment.date.split('/').reverse()
-      : appointment.date.split('-');
-    const year = Number(dateParts[0]);
-    const month = Number(dateParts[1]);
-    return year === currentDate.getFullYear() && month === currentDate.getMonth() + 1;
-  });
 
   return (
     <>
@@ -45,7 +44,6 @@ export default function CalendarView() {
         </button>
       </div>
 
-      {/* Abas superiores */}
       <div className="workspace-tabs">
         <button
           className={agendaView === 'Mês' ? 'active' : ''}
@@ -63,8 +61,6 @@ export default function CalendarView() {
 
       <div className="calendar-layout">
         <section className="calendar-workspace">
-          
-          {/* Barra de Ferramentas (Toolbar) */}
           <div className="work-toolbar">
             <div className="toolbar-group">
               <button className="control" onClick={handleToday}>Hoje</button>
@@ -74,24 +70,22 @@ export default function CalendarView() {
             </div>
             <label className="toolbar-group">
               <span className="sr-only">Vista da agenda</span>
-              <select 
-                className="control" 
-                value={agendaView} 
-                onChange={(e) => setAgendaView(e.target.value as 'Mês' | 'Lista')}
+              <select
+                className="control"
+                value={agendaView}
+                onChange={(event) => setAgendaView(event.target.value as 'Mês' | 'Lista')}
               >
                 <option value="Mês">Mês</option>
                 <option value="Lista">Lista</option>
               </select>
             </label>
             <span className="calendar-key">
-              <i className="dot"></i> Consultas <span className="muted">· Europe/Lisbon</span>
+              <i className="dot" /> Consultas <span className="muted">· Europe/Lisbon</span>
             </span>
           </div>
 
-          {/* Renderização Condicional */}
           {agendaView === 'Mês' ? (
             <div className="month-scroll">
-              {/* O SEU CÓDIGO DA GRELHA MENSAL ENTRA AQUI */}
               <div style={{ padding: '20px', textAlign: 'center', color: 'var(--muted)' }}>
                 [ Componente original da Vista de Calendário Mensal ]
               </div>
@@ -99,12 +93,12 @@ export default function CalendarView() {
           ) : (
             <AppointmentsList appointments={visibleAppointments} />
           )}
-
         </section>
       </div>
       <NewAppointmentModal
         isOpen={isAppointmentModalOpen}
         onClose={() => setIsAppointmentModalOpen(false)}
+        onSave={(appointment) => setAppointments((current) => [appointment, ...current])}
       />
     </>
   );

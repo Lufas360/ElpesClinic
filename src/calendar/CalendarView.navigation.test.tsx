@@ -2,11 +2,15 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import CalendarView from './CalendarView';
 
-afterEach(cleanup);
+afterEach(() => cleanup());
+
+function renderCalendarView() {
+  render(<CalendarView />);
+}
 
 describe('agenda month navigation', () => {
   it('shows September 2026 and navigates backward and forward one month', () => {
-    render(<CalendarView />);
+    renderCalendarView();
 
     expect(screen.getByText('Setembro de 2026')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Mês anterior' }));
@@ -16,7 +20,7 @@ describe('agenda month navigation', () => {
   });
 
   it('wraps across years and Today returns to September 2026', () => {
-    render(<CalendarView />);
+    renderCalendarView();
     const previousMonth = screen.getByRole('button', { name: 'Mês anterior' });
     const nextMonth = screen.getByRole('button', { name: 'Mês seguinte' });
 
