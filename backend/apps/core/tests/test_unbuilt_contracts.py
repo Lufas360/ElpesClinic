@@ -32,11 +32,9 @@ UNBUILT = [
     "apps.journey.services.move_card",
     "apps.journey.services.set_service_of_interest",
     "apps.messaging.services.classify_reply",
-    "apps.scheduling.services.cancel_appointment",
     "apps.scheduling.services.dispatch_notification",
     "apps.scheduling.services.expire_past_appointments",
     "apps.scheduling.services.record_attendance",
-    "apps.scheduling.services.reschedule_appointment",
     "apps.scheduling.services.sync_calendar",
 ]
 

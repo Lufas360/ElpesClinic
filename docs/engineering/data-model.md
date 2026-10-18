@@ -165,6 +165,7 @@ Indexes: `due_at` where OPEN, `(owner, state, due_at)`, `(contact, state)`.
 | `sync_state` | PENDING, SYNCED, FAILED, CONFLICT | SYNCED requires `google_event_id` |
 | `sync_error` | Char(100), null | an error code, never provider text with personal data |
 | `last_synced_at`, `cancelled_at` | DateTime, null | |
+| `pending_change` 🔒 | encrypted JSON, null | Immutable reschedule/cancel intent: action, base version, actor, target UTC range and reason. Committed before the provider write; cleared only on confirmation or a definite conflict. Same intent retries reconcile the linked event before issuing another conditional write. |
 | `version` | PosInt | |
 
 Indexes: `(calendar, starts_at)` including `ends_at` for the agenda range, `(contact, starts_at)`, `updated_at` where not SYNCED.

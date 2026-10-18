@@ -3,6 +3,7 @@ from django.db import models
 from django.db.models import F, Q
 from django.utils import timezone
 
+from apps.core.crypto import EncryptedJSONField
 from apps.core.models import BaseModel, UUIDModel
 
 LISBON = "Europe/Lisbon"
@@ -69,6 +70,7 @@ class Appointment(BaseModel):
     last_synced_at = models.DateTimeField(null=True, blank=True)
     cancelled_at = models.DateTimeField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)
+    pending_change = EncryptedJSONField(null=True, blank=True)
 
     class Meta:
         constraints = [

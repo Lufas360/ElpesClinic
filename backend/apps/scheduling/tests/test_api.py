@@ -182,11 +182,6 @@ def test_external_events_are_read_only_and_linked_events_are_not_duplicated(
 @pytest.mark.parametrize(
     ("action", "body"),
     [
-        (
-            "reschedule",
-            {"version": 1, "starts_at": "2026-09-25T09:00:00Z", "ends_at": "2026-09-25T09:30:00Z"},
-        ),
-        ("cancel", {"version": 1, "reason": "Pedido do contacto"}),
         ("attendance", {"version": 1, "attended": True}),
     ],
 )

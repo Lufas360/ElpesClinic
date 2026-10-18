@@ -6,7 +6,8 @@ after SYNCED. A retry with the same key returns the existing appointment.
 """
 
 import uuid
-from datetime import datetime
+from dataclasses import replace
+from datetime import UTC, datetime
 from uuid import UUID
 
 from django.db import IntegrityError, transaction
@@ -114,7 +115,9 @@ def book_appointment(
         Calendar.objects.select_for_update().get(id=calendar_id)
         Contact.objects.select_for_update().get(id=contact_id)
         appointment = Appointment.objects.select_for_update().get(id=appointment.id)
-        if appointment.sync_state == "SYNCED":
+        if appointment.google_event_id:
+            # A later change may be pending/failed. Replaying its original booking must
+            # return that honest current state, not create another CREATED history row.
             return appointment
         try:
             provider = providers.calendar()
@@ -227,14 +230,139 @@ def reschedule_appointment(
     actor: User,
 ) -> Appointment:
     """Compare-and-swap; updates Google with the etag; supersedes scheduled jobs (RNF-04)."""
-    raise NotImplementedError("TEE-56")
+    return _change(
+        appointment, expected_version, actor, "RESCHEDULED", starts_at=starts_at, ends_at=ends_at
+    )
 
 
 def cancel_appointment(
     *, appointment: Appointment, expected_version: int, actor: User, reason: str = ""
 ) -> Appointment:
     """Cancel in Google (with the etag) and here; supersedes scheduled jobs (RNF-04)."""
-    raise NotImplementedError("TEE-56")
+    return _change(appointment, expected_version, actor, "CANCELLED", reason=reason)
+
+
+def _replay(row, version, action, actor, start, end, reason):
+    return (
+        row.version == version + 1
+        and row.history.filter(
+            appointment_version=row.version,
+            event_type=action,
+            actor=actor,
+            reason=reason,
+            starts_at=start,
+            ends_at=end,
+        ).exists()
+    )
+
+
+def _change(appointment, version, actor, action, *, starts_at=None, ends_at=None, reason=""):
+    failure = None
+    start, end = starts_at or appointment.starts_at, ends_at or appointment.ends_at
+    intent = {
+        "action": action,
+        "version": version,
+        "actor": str(actor.id),
+        "start": start.astimezone(UTC).isoformat(),
+        "end": end.astimezone(UTC).isoformat(),
+        "reason": reason,
+    }
+    with transaction.atomic():
+        calendar = Calendar.objects.select_for_update().get(id=appointment.calendar_id)
+        row = Appointment.objects.select_for_update().get(id=appointment.id)
+        if _replay(row, version, action, actor, start, end, reason):
+            return row
+        if row.version != version:
+            raise ConflictError()
+        if row.state != "CONFIRMED" or not row.google_event_id:
+            raise DomainError("Esta consulta já não permite esta alteração.")
+        recovering = row.pending_change is not None
+        if recovering and row.pending_change != intent:
+            raise ConflictError("Existe uma alteração por confirmar. Retome essa operação.")
+        if not recovering:
+            if action == "RESCHEDULED":
+                if not calendar.is_active:
+                    raise DomainError("Este calendário está inativo.")
+                _available(calendar, start, end, exclude=row)
+            try:
+                remote = providers.calendar().get_event(
+                    calendar_id=calendar.google_calendar_id, event_id=row.google_event_id
+                )
+            except ProviderError as error:
+                raise _provider_failure(error) from error
+            if remote.etag != row.google_etag or remote.cancelled:
+                raise ConflictError("O evento foi alterado no Google. Atualize a agenda.")
+            row.pending_change, row.sync_state = intent, "PENDING"
+            row.save(update_fields=["pending_change", "sync_state", "updated_at"])
+
+    # Durable intent survives a process failure after Google confirms the update.
+    with transaction.atomic():
+        Calendar.objects.select_for_update().get(id=calendar.id)
+        row = Appointment.objects.select_for_update().get(id=appointment.id)
+        if _replay(row, version, action, actor, start, end, reason):
+            return row
+        if row.version != version or row.pending_change != intent:
+            raise ConflictError()
+        try:
+            provider = providers.calendar()
+            remote = provider.get_event(
+                calendar_id=calendar.google_calendar_id, event_id=row.google_event_id
+            )
+            reached = (
+                remote.cancelled
+                if action == "CANCELLED"
+                else (not remote.cancelled and remote.starts_at == start and remote.ends_at == end)
+            )
+            # The durable, validated intent is current under this lock. Another identical
+            # request may already have completed Google during the handoff between locks.
+            if not reached:
+                if remote.etag != row.google_etag or remote.cancelled:
+                    raise ProviderConflict()
+                if action == "RESCHEDULED":
+                    _available(calendar, start, end, exclude=row)
+                    remote = provider.update_event(
+                        calendar_id=calendar.google_calendar_id,
+                        event_id=row.google_event_id,
+                        etag=row.google_etag,
+                        draft=replace(_draft(row), starts_at=start, ends_at=end),
+                    )
+                else:
+                    remote = provider.cancel_event(
+                        calendar_id=calendar.google_calendar_id,
+                        event_id=row.google_event_id,
+                        etag=row.google_etag,
+                    )
+        except ProviderError as error:
+            row.sync_state = "CONFLICT" if isinstance(error, ProviderConflict) else "FAILED"
+            row.sync_error = error.code
+            if isinstance(error, ProviderConflict):
+                row.pending_change = None
+            row.save(update_fields=["pending_change", "sync_state", "sync_error", "updated_at"])
+            failure = error
+        except (DomainError, ConflictError) as error:
+            # The availability check refused before a provider write. Release the intent
+            # so staff can choose another slot instead of being stuck in this attempt.
+            row.pending_change, row.sync_state, row.sync_error = None, "SYNCED", None
+            row.save(update_fields=["pending_change", "sync_state", "sync_error", "updated_at"])
+            failure = error
+        else:
+            row.starts_at, row.ends_at = start, end
+            if action == "CANCELLED":
+                row.state, row.cancelled_at = "CANCELLED", timezone.now()
+            row.google_etag, row.sync_state, row.sync_error = remote.etag, "SYNCED", None
+            row.last_synced_at, row.pending_change = timezone.now(), None
+            row.version += 1
+            row.save()
+            _history(row, action, actor, reason)
+            record_audit(actor=actor, action=AuditEvent.Action.UPDATE, entity=row)
+            row.notification_jobs.filter(state="SCHEDULED").update(state="SUPERSEDED")
+    if failure:
+        if isinstance(failure, DomainError | ConflictError):
+            raise failure
+        if isinstance(failure, ProviderConflict):
+            raise ConflictError("O evento foi alterado no Google. Atualize a agenda.")
+        raise _provider_failure(failure)
+    return row
 
 
 def record_attendance(
