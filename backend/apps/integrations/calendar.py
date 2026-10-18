@@ -40,6 +40,10 @@ class EventPage:
 
 
 class CalendarProvider(Protocol):
+    def find_event(self, *, calendar_id: str, request_key: uuid.UUID) -> CalendarEvent | None:
+        """Recover a create attempt by its immutable idempotency identity."""
+        ...
+
     def list_events(
         self, *, calendar_id: str, start: datetime, end: datetime
     ) -> list[CalendarEvent]: ...
@@ -70,6 +74,10 @@ class FakeCalendar:
 
     def _calendar(self, calendar_id: str) -> dict[str, CalendarEvent]:
         return self.events.setdefault(calendar_id, {})
+
+    def find_event(self, *, calendar_id, request_key):
+        event_id = self.by_request_key.get((calendar_id, request_key))
+        return self._calendar(calendar_id).get(event_id) if event_id else None
 
     def _etag(self) -> str:
         self.revision += 1

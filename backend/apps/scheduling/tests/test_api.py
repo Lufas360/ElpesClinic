@@ -42,32 +42,6 @@ def test_booking_needs_a_request_key(staff_client, contact):
     assert "client_request_key" in response.json()["error"]["details"]
 
 
-@pytest.mark.parametrize(
-    ("method", "path", "body"),
-    [
-        (
-            "post",
-            "/api/v1/appointments",
-            {
-                "contact": "{contact}",
-                "calendar": "{calendar}",
-                "client_request_key": "{key}",
-                "starts_at": "2026-09-24T10:00:00+01:00",
-                "ends_at": "2026-09-24T10:30:00+01:00",
-            },
-        ),
-    ],
-)
-def test_unbuilt_agenda_operations_answer_501(staff_client, contact, method, path, body):
-    values = {"contact": str(contact.id), "calendar": str(uuid.uuid4()), "key": str(uuid.uuid4())}
-    body = {k: v.format(**values) for k, v in body.items()} if body else None
-
-    assert (
-        getattr(staff_client, method)(path, body, content_type="application/json").status_code
-        == 501
-    )
-
-
 @pytest.fixture
 def appointment(contact, staff):
     start = datetime(2026, 9, 24, 9, 0, tzinfo=UTC)
