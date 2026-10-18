@@ -68,3 +68,28 @@ class CancelSerializer(VersionedSerializer):
 
 class AttendanceSerializer(VersionedSerializer):
     attended = serializers.BooleanField()
+
+
+class BookingContactSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    display_name = serializers.CharField()
+
+
+class BookingServiceSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    label = serializers.CharField()
+
+
+class AgendaOptionsSerializer(serializers.Serializer):
+    calendars = CalendarSerializer(many=True)
+    contacts = BookingContactSerializer(many=True)
+    services = BookingServiceSerializer(many=True)
+    integrations = serializers.ChoiceField(choices=["fake", "live"])
+
+
+class ExternalEventSerializer(serializers.Serializer):
+    id = serializers.CharField()
+    calendar = serializers.UUIDField()
+    title = serializers.CharField()
+    starts_at = serializers.DateTimeField()
+    ends_at = serializers.DateTimeField()

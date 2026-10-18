@@ -6,12 +6,14 @@ from rest_framework.views import APIView
 from apps.scheduling import selectors, services
 
 from .serializers import (
+    AgendaOptionsSerializer,
     AgendaQuerySerializer,
     AppointmentSerializer,
     AttendanceSerializer,
     BookSerializer,
     CalendarSerializer,
     CancelSerializer,
+    ExternalEventSerializer,
     RescheduleSerializer,
 )
 
@@ -20,6 +22,24 @@ class CalendarListView(APIView):
     @extend_schema(responses=CalendarSerializer(many=True))
     def get(self, request):
         return Response(CalendarSerializer(selectors.active_calendars(), many=True).data)
+
+
+class AgendaOptionsView(APIView):
+    @extend_schema(responses=AgendaOptionsSerializer)
+    def get(self, request):
+        return Response(AgendaOptionsSerializer(selectors.agenda_options()).data)
+
+
+class ExternalEventListView(APIView):
+    @extend_schema(parameters=[AgendaQuerySerializer], responses=ExternalEventSerializer(many=True))
+    def get(self, request):
+        query = AgendaQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        return Response(
+            ExternalEventSerializer(
+                selectors.external_events(**query.validated_data), many=True
+            ).data
+        )
 
 
 class AppointmentListView(APIView):

@@ -3,6 +3,8 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path("agenda/options", views.AgendaOptionsView.as_view()),
+    path("calendar-events", views.ExternalEventListView.as_view()),
     path("calendars", views.CalendarListView.as_view()),
     path("appointments", views.AppointmentListView.as_view()),
     path("appointments/<uuid:appointment_id>/reschedule", views.RescheduleView.as_view()),

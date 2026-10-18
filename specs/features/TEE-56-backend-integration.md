@@ -1,0 +1,54 @@
+# TEE-56: Agenda backend integration
+
+Linear: https://linear.app/elpesclinic/issue/TEE-56 · Owners: David and Gonçalo · Status: approved
+
+The user authorized implementation and local commits on 18 October 2026, with final inspection before any push. Proceed autonomously through checkpoints; do not publish.
+
+## References
+
+- UI: `frontend-preview/#agenda`, `design.md`, `docs/design/overlays.md`, existing `tee-56/3-detail-actions` calendar and detail panel.
+- Behavior: TEE-11–TEE-16, RF-08–RF-11, ADR 0001, `docs/engineering/data-model.md`.
+
+## Acceptance criteria
+
+- Agenda reads persisted appointments and live external events, using Lisbon dates and stable IDs. Navigation and reload fetch the selected range; loading, empty and error states are honest.
+- Booking selects an existing contact, active calendar and service, persists through Django and confirms only when the provider confirms. Reused keys cannot duplicate or change a booking.
+- Staff can reschedule and cancel with optimistic version checks, provider etags, visible errors and append-only history. Pending operations cannot be submitted twice.
+- Staff records attendance explicitly. Only the first consultation in the scheduled journey stage moves to REALIZADA/FALTOU, in the same transaction.
+- Reconciliation imports external changes and cancellations for linked events; external-only events remain read-only and are never stored as CRM appointments. Google RSVP never changes attendance.
+- Live Google access is configurable server-side; missing/revoked credentials produce actionable states. Development uses an explicitly labeled fake provider and fictional database records.
+- Existing calendar/list layout, search, theme, focus and mobile containment are retained. No demo state mutation is used in the connected agenda.
+
+## Checkpoints
+
+1. `tee-56/4-agenda-reads`: agenda range and booking choices (logic).
+2. `tee-56/5-persist-bookings`: idempotent provider-confirmed booking (logic).
+3. `tee-56/6-appointment-changes`: reschedule and cancellation (logic).
+4. `tee-56/7-attendance-sync`: attendance mapping and reconciliation (logic).
+5. `tee-56/8-google-provider`: live Google adapter and connection state (logic).
+6. `tee-56/9-connected-agenda`: typed reads and booking UI (UI).
+7. `tee-56/10-connected-actions`: reschedule, cancellation, attendance and contact details (UI).
+
+## Test cases
+
+| # | Given | When | Then | Checkpoint |
+| --- | --- | --- | --- | --- |
+| 1 | Staff and seeded appointments | Read a Lisbon range | Only overlapping appointments and active choices are returned | 1 |
+| 2 | Anonymous or invalid range | Read agenda | Shared 401/400 errors, no records | 1 |
+| 3 | Active contact/calendar | Book and repeat the request | One Google event, one appointment, one history, confirmed sync | 2 |
+| 4 | Changed retry payload, inactive calendar, busy slot, provider failure | Book | No false success or duplicate event | 2 |
+| 5 | Synced appointment | Reschedule/cancel | Google and CRM agree, version/history advance, notification jobs invalidated | 3 |
+| 6 | Stale version or etag, provider timeout | Change | Explicit error and no silent overwrite; retries reconcile safely | 3 |
+| 7 | Ended first consultation in scheduled stage | Record attendance | Matching journey stage and append-only history, atomic update | 4 |
+| 8 | Follow-up, terminal or future appointment | Record attendance | No unrelated stage change; invalid transition refused | 4 |
+| 9 | Renamed/moved/deleted external event | Sync twice | Stable linkage and no duplicate history; external-only not persisted | 4 |
+| 10 | Live credentials missing/revoked, paged Google response, stale etag | Read/write | Safe configuration/error states; conditional idempotent requests | 5 |
+| 11 | Staff opens agenda/changes month | Query backend | Correct range, loading/error/empty states; no fixture fallback | 6 |
+| 12 | Booking with slow/failed API, invalid Lisbon DST time | Submit | Prevent duplicates, keep form and retry identity, announce only confirmed success | 6 |
+| 13 | Selected appointment | Reschedule/cancel/mark attendance | Persisted result after reload; stale conflict prompts refresh | 7 |
+| 14 | Mobile 390px or keyboard | Operate agenda and dialogs | Contained horizontal scrolling, visible focus, one modal and focus restored | 6–7 |
+
+## Out of scope and limitations
+
+- No push, PR, merge, reminders, clinical records, or unrelated screen integration.
+- Real Google activation requires clinic-owned OAuth credentials and calendar authorization. Never invent account ownership or use real patient data in verification.
