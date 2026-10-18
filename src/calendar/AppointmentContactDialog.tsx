@@ -3,8 +3,8 @@ import type { Appointment } from './AppointmentsList';
 
 const stages = [
   ['NOVO_CONTACTO', 'Novo contacto'], ['PENDENCIA', 'Pendência'],
-  ['ACOMPANHAMENTO', 'Acompanhamento'], ['PRIMEIRA_CONSULTA_MARCADA', '1.ª consulta marcada'],
-  ['FALTOU', 'Faltou'], ['REALIZADA', 'Realizada'], ['DESISTIU', 'Desistiu'],
+  ['PRIMEIRA_CONSULTA_MARCADA', '1ª consulta marcada'],
+  ['FALTOU', 'Faltou à 1ª consulta'], ['REALIZADA', '1ª consulta realizada'], ['DESISTIU', 'Desistiu'],
 ] as const;
 const sources: Record<string, string> = {
   WHATSAPP: 'WhatsApp', INSTAGRAM: 'Instagram', MESSENGER: 'Messenger',
@@ -44,12 +44,12 @@ export function AppointmentContactDialog({ appointment, onClose, onSaveStage }: 
       }}>
         <label>Etapa da jornada
           <select value={stage} onChange={(event) => setStage(event.target.value)} required>
-            {!stages.some(([value]) => value === stage) && <option value="" disabled>Etapa não indicada</option>}
+            {!stages.some(([value]) => value === stage) && <option value={stage} disabled>{stage === 'ACOMPANHAMENTO' ? 'Acompanhamento (etapa atual)' : 'Etapa não indicada'}</option>}
             {stages.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
         <p>Informação fictícia para avaliar o design.</p>
-        <div className="actions"><button type="submit" className="primary-button"><span>Guardar no exemplo</span></button></div>
+        <div className="actions"><button type="submit" className="primary-button" disabled={!stages.some(([value]) => value === stage)}><span>Guardar no exemplo</span></button></div>
       </form>
     </div>
   </dialog>;

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render as testingRender, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import CalendarView from './CalendarView';
+import { AppointmentContactDialog } from './AppointmentContactDialog';
 import { ApiProvider } from '../api/provider';
 import { agendaFixtures } from '../test/agenda-fixtures';
 vi.mock('../api/queries', () => ({ queryKeys: { appointments: ['appointments'] },
@@ -10,6 +11,17 @@ vi.mock('../api/booking', async (importOriginal) => ({ ...await importOriginal<t
 const render = (element: React.ReactNode) => testingRender(<ApiProvider>{element}</ApiProvider>);
 
 afterEach(cleanup);
+
+it('preserves an existing Acompanhamento stage until a supported example stage is explicitly chosen', () => {
+  const save = vi.fn();
+  render(<AppointmentContactDialog appointment={{ name: 'Contacto fictício', date: '2026-09-24', time: '09:00', service: 'Consulta', status: 'Confirmada', contactStage: 'ACOMPANHAMENTO' }} onClose={vi.fn()} onSaveStage={save} />);
+  expect(screen.getByRole('combobox', { name: 'Etapa da jornada' })).toHaveValue('ACOMPANHAMENTO');
+  expect(screen.getByRole('option', { name: 'Acompanhamento (etapa atual)' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Guardar no exemplo' })).toBeDisabled();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Etapa da jornada' }), { target: { value: 'PENDENCIA' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar no exemplo' }));
+  expect(save).toHaveBeenCalledWith('PENDENCIA');
+});
 
 it('opens appointment details and returns focus when closed with Escape', () => {
   render(<CalendarView />);
@@ -78,18 +90,20 @@ it('matches the contact example with source, stage selection and explicit local 
   expect(within(dialog).getByText('Consulta de avaliação · WhatsApp')).toBeInTheDocument();
   const stage = within(dialog).getByRole('combobox', { name: 'Etapa da jornada' });
   expect(stage).toHaveValue('NOVO_CONTACTO');
-  expect(within(stage).getAllByRole('option')).toHaveLength(7);
+  expect(within(stage).getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'Novo contacto', 'Pendência', '1ª consulta marcada', 'Faltou à 1ª consulta', '1ª consulta realizada', 'Desistiu',
+  ]);
   expect(within(dialog).getByText('Informação fictícia para avaliar o design.')).toBeInTheDocument();
-  fireEvent.change(stage, { target: { value: 'ACOMPANHAMENTO' } });
+  fireEvent.change(stage, { target: { value: 'PENDENCIA' } });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar no exemplo' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Abrir contacto' })).toHaveFocus();
   fireEvent.click(screen.getByRole('button', { name: 'Abrir contacto' }));
-  expect(screen.getByRole('combobox', { name: 'Etapa da jornada' })).toHaveValue('ACOMPANHAMENTO');
-  fireEvent.change(screen.getByRole('combobox', { name: 'Etapa da jornada' }), { target: { value: 'PENDENCIA' } });
+  expect(screen.getByRole('combobox', { name: 'Etapa da jornada' })).toHaveValue('PENDENCIA');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Etapa da jornada' }), { target: { value: 'DESISTIU' } });
   fireEvent.click(screen.getByRole('button', { name: 'Fechar contacto' }));
   fireEvent.click(screen.getByRole('button', { name: 'Abrir contacto' }));
-  expect(screen.getByRole('combobox', { name: 'Etapa da jornada' })).toHaveValue('ACOMPANHAMENTO');
+  expect(screen.getByRole('combobox', { name: 'Etapa da jornada' })).toHaveValue('PENDENCIA');
 });
 
 it('returns focus to the selected name after closing with the button', () => {
