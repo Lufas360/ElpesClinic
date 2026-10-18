@@ -292,3 +292,24 @@ def test_expired_booking_moved_to_future_becomes_actionable_again(booked, staff)
     row.refresh_from_db()
     assert row.state == "CONFIRMED" and row.sync_state == "SYNCED"
     services.cancel_appointment(appointment=row, expected_version=row.version, actor=staff)
+
+
+def test_full_reset_reconciles_deleted_event_missing_from_snapshot(booked, monkeypatch):
+    from apps.integrations.calendar import EventPage
+    from apps.integrations.errors import ProviderNotFound
+
+    row, provider = booked
+    monkeypatch.setattr(
+        provider, "sync_events", lambda **kwargs: EventPage([], "fresh", full_sync=True)
+    )
+
+    def missing(**kwargs):
+        raise ProviderNotFound()
+
+    monkeypatch.setattr(provider, "get_event", missing)
+    services.sync_calendar(calendar_id=row.calendar_id)
+    row.refresh_from_db()
+    assert row.state == "CANCELLED" and row.version == 2
+    services.sync_calendar(calendar_id=row.calendar_id)
+    row.refresh_from_db()
+    assert row.version == 2 and row.history.count() == 2

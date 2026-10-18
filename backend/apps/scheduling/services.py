@@ -20,8 +20,8 @@ from apps.core.errors import ConflictError, DomainError
 from apps.core.models import AuditEvent
 from apps.core.services import record_audit
 from apps.integrations import providers
-from apps.integrations.calendar import EventDraft
-from apps.integrations.errors import ProviderConflict, ProviderError
+from apps.integrations.calendar import CalendarEvent, EventDraft
+from apps.integrations.errors import ProviderConflict, ProviderError, ProviderNotFound
 from apps.journey.models import ClinicService, JourneyCard, JourneyStage, StageHistory
 
 from . import selectors
@@ -446,7 +446,25 @@ def sync_calendar(*, calendar_id: UUID) -> int:
         except ProviderError as error:
             raise _provider_failure(error) from error
         changed, deferred = 0, False
-        for event in page.events:
+        events = list(page.events)
+        if page.full_sync:
+            absent = Appointment.objects.filter(
+                calendar=calendar, google_event_id__isnull=False
+            ).exclude(google_event_id__in=[event.event_id for event in events])
+            for missing in absent:
+                if missing.pending_change:
+                    deferred = True
+                    continue
+                try:
+                    event = providers.calendar().get_event(
+                        calendar_id=calendar.google_calendar_id, event_id=missing.google_event_id
+                    )
+                except ProviderNotFound:
+                    event = CalendarEvent(missing.google_event_id, "missing", "", None, None, True)
+                except ProviderError as error:
+                    raise _provider_failure(error) from error
+                events.append(event)
+        for event in events:
             row = (
                 Appointment.objects.select_for_update()
                 .filter(calendar=calendar, google_event_id=event.event_id)

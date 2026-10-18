@@ -217,3 +217,24 @@ def test_contact_appointments_are_scoped_and_ordered(appointment):
     unrelated.save()
     assert list(contact_appointments(contact_id=appointment.contact_id)) == [earlier, appointment]
     assert list(contact_appointments(contact_id=uuid.uuid4())) == []
+
+
+@pytest.mark.parametrize(
+    "mode,configured,state",
+    [
+        ("fake", False, "DEMO"),
+        ("live", False, "DISCONNECTED"),
+        ("live", True, "CONFIGURED"),
+    ],
+)
+def test_calendar_connection_state_does_not_expose_credentials(
+    staff_client, settings, mode, configured, state
+):
+    settings.INTEGRATIONS = mode
+    settings.GOOGLE_CLIENT_ID = "fictional-id" if configured else ""
+    settings.GOOGLE_CLIENT_SECRET = "fictional-secret" if configured else ""
+    settings.GOOGLE_REFRESH_TOKEN = "fictional-refresh" if configured else ""
+    response = staff_client.get("/api/v1/agenda/options")
+    assert response.json()["connection_state"] == state
+    assert "fictional-secret" not in response.content.decode()
+    assert "fictional-refresh" not in response.content.decode()

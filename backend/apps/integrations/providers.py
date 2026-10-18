@@ -9,6 +9,7 @@ from functools import cache
 from django.conf import settings
 
 from .calendar import CalendarProvider, FakeCalendar
+from .google_calendar import GoogleCalendar
 from .meta import AdsProvider, FakeAds, FakeLeads, FakeMessaging, LeadsProvider, MessagingProvider
 
 
@@ -18,7 +19,13 @@ def _live(name: str):
 
 @cache
 def calendar() -> CalendarProvider:
-    return FakeCalendar() if settings.INTEGRATIONS == "fake" else _live("Google Calendar (TEE-56)")
+    if settings.INTEGRATIONS == "fake":
+        return FakeCalendar()
+    return GoogleCalendar(
+        client_id=settings.GOOGLE_CLIENT_ID,
+        client_secret=settings.GOOGLE_CLIENT_SECRET,
+        refresh_token=settings.GOOGLE_REFRESH_TOKEN,
+    )
 
 
 @cache

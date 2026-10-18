@@ -28,8 +28,8 @@ class CalendarEvent:
     event_id: str
     etag: str
     title: str
-    starts_at: datetime
-    ends_at: datetime
+    starts_at: datetime | None
+    ends_at: datetime | None
     cancelled: bool = False
 
 
@@ -37,6 +37,7 @@ class CalendarEvent:
 class EventPage:
     events: list[CalendarEvent]
     next_sync_token: str
+    full_sync: bool = False
 
 
 class CalendarProvider(Protocol):

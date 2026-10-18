@@ -52,6 +52,19 @@ def agenda_options() -> dict:
         ).order_by("display_name", "id"),
         "services": ClinicService.objects.filter(is_active=True).order_by("label", "id"),
         "integrations": settings.INTEGRATIONS,
+        "connection_state": "DEMO"
+        if settings.INTEGRATIONS == "fake"
+        else (
+            "CONFIGURED"
+            if all(
+                (
+                    settings.GOOGLE_CLIENT_ID,
+                    settings.GOOGLE_CLIENT_SECRET,
+                    settings.GOOGLE_REFRESH_TOKEN,
+                )
+            )
+            else "DISCONNECTED"
+        ),
     }
 
 

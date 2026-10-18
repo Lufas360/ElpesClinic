@@ -89,6 +89,7 @@ class AgendaOptionsSerializer(serializers.Serializer):
     contacts = BookingContactSerializer(many=True)
     services = BookingServiceSerializer(many=True)
     integrations = serializers.ChoiceField(choices=["fake", "live"])
+    connection_state = serializers.ChoiceField(choices=["DEMO", "CONFIGURED", "DISCONNECTED"])
 
 
 class ExternalEventSerializer(serializers.Serializer):
