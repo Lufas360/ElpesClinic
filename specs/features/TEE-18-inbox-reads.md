@@ -16,6 +16,7 @@ Linear: https://linear.app/sumcap/issue/TEE-18 · Owner: Yel (Java draft, PRs #2
 - [ ] History is paginated newest first. Text is returned as data, never interpreted. Unsupported content shows "Mensagem não suportada", and media shows its caption or "Multimédia" with only the media type, never the provider's media ID.
 - [ ] An unknown conversation is 404 in the shared error format, and every read requires sign-in.
 - [ ] Opening a conversation clears its shared unread count (idempotent), and the sidebar badge counts open conversations with something unread.
+- [ ] The web app has one typed data boundary for the provider-neutral inbox list, selected-conversation history and unread badge. It sends only explicitly selected filters and never requests history before a conversation is selected.
 
 ## Test cases
 
@@ -31,12 +32,24 @@ Linear: https://linear.app/sumcap/issue/TEE-18 · Owner: Yel (Java draft, PRs #2
 | 8 | Three messages and a page size of 2 | Staff page the history | Count 3, two rows, a next link; an out-of-range page is 404 | 1 |
 | 9 | Unread conversations, one archived | Staff check the badge, then open one twice | The badge counts 2, then 1; both opens are 200 with unread 0 and the preview | 1 |
 | 10 | Signed out | Badge, history or mark-read is requested | 401 | 1 |
+| 11 | Staff opens the messages route with a WhatsApp/unread/page filter | The data client loads the inbox | Only the selected filters are sent and its cache key cannot collide with another provider | 4 |
+| 12 | Staff selects a conversation and requests a later page | The data client loads history | It calls that conversation's history endpoint with the requested pagination | 4 |
+| 13 | No conversation is selected | The messages route mounts | No history request is sent | 4 |
+| 14 | The inbox page and badge are both visible | The data client loads the badge | It uses the separate server-authoritative unread endpoint | 4 |
 
 ## Checkpoints
 
 1. `tee-18/1-inbox-reads`: inbox list, history, previews, unread badge and mark-read (logic)
+2. `tee-18/4-inbox-data-client`: typed inbox list, history and unread queries (logic)
+3. `tee-18/5-conversation-list`: provider-neutral conversation list using the preview's layout (UI)
+4. `tee-18/6-message-history`: selected history and pagination using the preview's chat pane (UI)
+5. `tee-18/7-safe-replies`: reply and read interactions with honest states (UI)
+6. `tee-18/8-assignment-contract`: scoped assignment write contract (logic)
+7. `tee-18/9-contact-actions`: identity-review actions within the messages module (UI)
+8. `tee-18/10-integrated-proof`: persisted mock-provider proof through the inbox (UI)
 
 ## Out of scope and open questions
 
-- The Mensagens screen UI and its `src/api` hooks come with the inbox UI issue. These endpoints are its contract.
-- Assignment changes and archiving have no write endpoint yet. The fields are read-only here.
+- The visual design is taken from `frontend-preview/#mensagens`; this issue does not redesign the global application shell or other routes.
+- Provider connections remain mock-only. WhatsApp, Instagram and Messenger real credentials and callbacks are not part of these checkpoints.
+- Assignment changes and archiving have no write endpoint yet; the assignment endpoint is a later scoped checkpoint and must not expand into broader staff administration.
