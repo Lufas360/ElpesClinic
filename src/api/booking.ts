@@ -41,3 +41,12 @@ export function lisbonInstant(date: string, time: string): string {
 }
 
 export const syncCalendars = () => unwrap(api.POST('/api/v1/calendars/sync'));
+
+export const rescheduleAppointment = (id: string, body: Schemas['RescheduleRequest']) =>
+  unwrap(api.POST('/api/v1/appointments/{appointment_id}/reschedule', { params: { path: { appointment_id: id } }, body }));
+export const cancelAppointment = (id: string, body: Schemas['CancelRequest']) =>
+  unwrap(api.POST('/api/v1/appointments/{appointment_id}/cancel', { params: { path: { appointment_id: id } }, body }));
+export const recordAttendance = (id: string, body: Schemas['AttendanceRequest']) =>
+  unwrap(api.POST('/api/v1/appointments/{appointment_id}/attendance', { params: { path: { appointment_id: id } }, body }));
+export const retryAppointment = (id: string, version: number) =>
+  unwrap(api.POST('/api/v1/appointments/{appointment_id}/retry', { params: { path: { appointment_id: id } }, body: { version } }));

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { appointmentStates, isAppointmentStatus, type AppointmentStatus, type DemoAppointment } from './demoAppointments';
 import './appointment-details.css';
 
@@ -10,12 +10,13 @@ const icons = {
 };
 const indicated = (value?: string) => value?.trim() || 'Não indicado';
 
-export default function AppointmentDetails({ appointment, onClose, onStatusChange, onOpenContact, connected = false }: {
+export default function AppointmentDetails({ appointment, onClose, onStatusChange, onOpenContact, connected = false, actions, disabledStatuses = [] }: {
   appointment: DemoAppointment & { date: string; time: string };
   onClose: () => void;
-  onStatusChange?: (id: string, status: AppointmentStatus) => void;
+  onStatusChange?: (id: string, status: AppointmentStatus, trigger: HTMLSelectElement) => void;
+  disabledStatuses?: readonly AppointmentStatus[];
   onOpenContact?: (trigger: HTMLButtonElement) => void;
-  connected?: boolean;
+  connected?: boolean; actions?: ReactNode;
 }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -59,11 +60,12 @@ export default function AppointmentDetails({ appointment, onClose, onStatusChang
           <select value={appointment.status} disabled={!onStatusChange} onChange={(event) => {
             const status = event.target.value;
             if (!isAppointmentStatus(status) || status === appointment.status || !onStatusChange) return;
-            onStatusChange(appointment.id, status);
-            setFeedback(`Estado atualizado para ${status} nesta sessão de demonstração.`);
-          }}>{appointmentStates.map((status) => <option key={status}>{status}</option>)}</select>
+            onStatusChange(appointment.id, status, event.currentTarget);
+            if (!connected) setFeedback(`Estado atualizado para ${status} nesta sessão de demonstração.`);
+          }}>{appointmentStates.map((status) => <option key={status} disabled={disabledStatuses.includes(status)}>{status}</option>)}</select>
         </label>
         <p className="detail-note">{connected ? `${appointment.syncLabel ?? "Google Calendar"} · Europe/Lisbon` : "Exemplo local · Não altera calendários reais. · Europe/Lisbon"}</p>
+        {actions}
         <p className="detail-feedback" role="status">{feedback}</p>
       </div>
       {onOpenContact && <footer><button type="button" className="secondary-button" onClick={(event) => onOpenContact(event.currentTarget)}><span>Abrir contacto</span></button></footer>}

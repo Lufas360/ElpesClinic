@@ -15,6 +15,12 @@ class SyncResultSerializer(serializers.Serializer):
 
 
 class AppointmentSerializer(serializers.ModelSerializer):
+    version = serializers.IntegerField(read_only=True)
+    has_pending_change = serializers.SerializerMethodField()
+
+    def get_has_pending_change(self, obj) -> bool:
+        return bool(obj.pending_change)
+
     contact_name = serializers.CharField(source="contact.display_name", read_only=True)
     contact_source = serializers.CharField(source="contact.source", read_only=True)
     contact_stage = serializers.CharField(
@@ -37,6 +43,7 @@ class AppointmentSerializer(serializers.ModelSerializer):
             "calendar_name",
             "owner_name",
             "client_request_key",
+            "has_pending_change",
             "service",
             "state",
             "is_first_consultation",

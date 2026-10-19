@@ -538,3 +538,44 @@ def sync_active_calendars() -> int:
     for calendar in calendars:
         sync_calendar(calendar_id=calendar.id)
     return len(calendars)
+
+
+def retry_appointment(
+    *, appointment: Appointment, expected_version: int, actor: User
+) -> Appointment:
+    """Resume only the original stored operation; browser supplies no retry payload."""
+    with transaction.atomic():
+        Calendar.objects.select_for_update().get(id=appointment.calendar_id)
+        row = Appointment.objects.select_for_update().get(id=appointment.id)
+        if row.version != expected_version:
+            raise ConflictError()
+        intent = row.pending_change
+        if intent:
+            if intent["actor"] != str(actor.id):
+                raise ConflictError("Só o autor pode retomar esta alteração.")
+        elif row.sync_state == "SYNCED":
+            return row
+        elif row.google_event_id:
+            raise ConflictError("Atualize a agenda antes de voltar a alterar esta consulta.")
+        elif row.created_by_id != actor.id:
+            raise ConflictError("Só o autor pode retomar esta marcação.")
+    if intent:
+        return _change(
+            row,
+            intent["version"],
+            actor,
+            intent["action"],
+            starts_at=datetime.fromisoformat(intent["start"]),
+            ends_at=datetime.fromisoformat(intent["end"]),
+            reason=intent["reason"],
+        )
+    return book_appointment(
+        contact_id=None if row.booking_contact_name else row.contact_id,
+        contact_name=row.booking_contact_name or None,
+        calendar_id=row.calendar_id,
+        service_id=row.service_id,
+        starts_at=row.starts_at,
+        ends_at=row.ends_at,
+        client_request_key=row.client_request_key,
+        actor=actor,
+    )

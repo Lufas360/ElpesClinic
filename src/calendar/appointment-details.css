@@ -47,3 +47,11 @@
   .detail-field { margin-bottom: 16px; }
   .appointment-details > header button { min-width: 44px; height: 44px; }
 }
+.connected-detail-actions { display: grid; gap: 10px; margin-top: 16px; }
+.connected-detail-actions > button { min-height: 44px; }
+.connected-detail-actions > button:disabled { opacity: .45; cursor: not-allowed; }
+.connected-detail-actions > p { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+.detail-availability { padding: 10px; border-left: 2px solid var(--accent); background: var(--wash); color: var(--strong); line-height: 1.5; }
+@media (max-width: 767px) {
+  .appointment-details { height: calc(100dvh - 134px - env(safe-area-inset-bottom)); max-height: calc(100dvh - 134px - env(safe-area-inset-bottom)); }
+}

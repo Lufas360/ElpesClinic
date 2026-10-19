@@ -8,6 +8,7 @@ import type { DemoAppointment } from './demoAppointments';
 import { appointmentView } from './agendaView';
 import CalendarView from './CalendarView';
 import AppointmentDetails from './AppointmentDetails';
+import ConnectedAppointmentDetails from './ConnectedAppointmentDetails';
 import ConnectedBookingForm from './ConnectedBookingForm';
 
 export default function ConnectedAgenda({ query = '' }: { query?: string }) {
@@ -41,6 +42,6 @@ export default function ConnectedAgenda({ query = '' }: { query?: string }) {
       {sync.error && <p role="alert">Não foi possível sincronizar o calendário. {sync.error.message}</p>}
     </div>}
     renderBooking={(dismiss, created) => <ConnectedBookingForm draft={draft.current} onDismiss={dismiss} onCreated={async (date) => { created(date); await refresh(); }} />}
-    renderDetails={(appointment, close) => <AppointmentDetails appointment={appointment} onClose={close} connected />}
+    renderDetails={(appointment, close) => { const row = appointments.data?.find((item) => item.id === appointment.id); return row ? <ConnectedAppointmentDetails key={row.id} row={row} appointment={appointment} onClose={close} refresh={refresh} /> : <AppointmentDetails appointment={appointment} onClose={close} connected />; }}
   />;
 }

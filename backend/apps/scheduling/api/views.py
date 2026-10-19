@@ -3,6 +3,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.api.serializers import VersionedSerializer
 from apps.scheduling import selectors, services
 
 from .serializers import (
@@ -118,6 +119,19 @@ class AttendanceView(APIView):
         appointment = services.record_attendance(
             appointment=selectors.get_appointment(appointment_id=appointment_id),
             attended=data.validated_data["attended"],
+            expected_version=data.validated_data["version"],
+            actor=request.user,
+        )
+        return Response(AppointmentSerializer(appointment).data)
+
+
+class RetryView(APIView):
+    @extend_schema(request=VersionedSerializer, responses=AppointmentSerializer)
+    def post(self, request, appointment_id):
+        data = VersionedSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        appointment = services.retry_appointment(
+            appointment=selectors.get_appointment(appointment_id=appointment_id),
             expected_version=data.validated_data["version"],
             actor=request.user,
         )

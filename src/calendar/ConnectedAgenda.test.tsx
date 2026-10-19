@@ -15,6 +15,7 @@ let disconnected = false;
 let externalCode = 'server_error';
 let externalRecords: unknown[] = [];
 let postFailure = false;
+let postDomain = false;
 let finishPost: (() => void) | undefined;
 let pausePost = false;
 let bodies: Record<string, unknown>[] = [];
@@ -22,7 +23,7 @@ let ranges: string[] = [];
 function setup() { render(<ApiProvider><App /></ApiProvider>); }
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-09-24T09:00:00Z'));
-  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; externalCode = 'server_error'; externalRecords = []; postFailure = false; pausePost = false; finishPost = undefined; bodies = []; ranges = [];
+  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; externalCode = 'server_error'; externalRecords = []; postFailure = false; postDomain = false; pausePost = false; finishPost = undefined; bodies = []; ranges = [];
   window.history.replaceState(null, '', '/#agenda');
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
@@ -35,7 +36,7 @@ beforeEach(() => {
       ranges.push(url.search); body = records;
       if (fail) return new Response(JSON.stringify({ error: { code: 'server_error', message: 'Falha de teste' } }), { status: 500, headers: { 'Content-Type': 'application/json' } });
     }
-    if (url.pathname.endsWith('/appointments') && request.method === 'POST') { const sent = await request.json(); bodies.push(sent); if (postFailure) throw new TypeError('Falha de rede de teste'); if (pausePost) await new Promise<void>((resolve) => { finishPost = resolve; }); records = [{ ...row, contact_name: sent.contact_name }]; body = records[0]; }
+    if (url.pathname.endsWith('/appointments') && request.method === 'POST') { const sent = await request.json(); bodies.push(sent); if(postDomain) return new Response(JSON.stringify({error:{code:'domain_error',message:'Escolha um horário futuro.'}}),{status:400,headers:{'Content-Type':'application/json'}}); if (postFailure) throw new TypeError('Falha de rede de teste'); if (pausePost) await new Promise<void>((resolve) => { finishPost = resolve; }); records = [{ ...row, contact_name: sent.contact_name }]; body = records[0]; }
     if (url.pathname.endsWith('/calendars/sync')) body = { synced: 1 };
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }));
@@ -131,4 +132,16 @@ it('preserves unsubmitted booking fields when closing and reopening the form', a
   expect(within(reopened).getByLabelText('Nome')).toHaveValue('Novo Backend Teste');
   expect(within(reopened).getByLabelText('Data')).toHaveValue('2026-09-25');
   expect(within(reopened).getByLabelText('Hora')).toHaveValue('11:00');
+});
+
+it('keeps booking fields editable after a definite domain refusal', async () => {
+  setup(); await screen.findByRole('button', { name: /Nome Backend Teste/ });
+  const dialog = await fillBooking(); postDomain = true;
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('horário futuro');
+  expect(within(dialog).getByLabelText('Data')).toBeEnabled();
+  fireEvent.change(within(dialog).getByLabelText('Data'), { target: { value: '2026-09-26' } });
+  postDomain = false; fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(bodies[1].starts_at).toBe('2026-09-26T10:00:00.000Z');
 });

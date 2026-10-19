@@ -54,7 +54,7 @@ export default function ConnectedBookingForm({ onDismiss, onCreated, draft }: {
           if (result.sync_state !== 'SYNCED' || result.state !== 'CONFIRMED') throw new Error('A sincronização está por confirmar. Repita a mesma tentativa.');
           request.confirmed(); draft.fields = null; draft.locked = false; await onCreated(date); onDismiss();
         } catch (failure) {
-          const definite = failure instanceof ApiError && ['validation_error', 'conflict', 'not_found'].includes(failure.code);
+          const definite = failure instanceof ApiError && ['validation_error', 'conflict', 'not_found', 'domain_error'].includes(failure.code);
           draft.locked = !definite; setLocked(!definite);
           setError(failure instanceof Error ? failure.message : 'Não foi possível guardar a consulta.');
         } finally { submitting.current = false; setPending(false); }
