@@ -256,3 +256,23 @@ def test_a_request_key_is_scoped_to_its_calendar():
     second = calendar.create_event(calendar_id="b", request_key=key, draft=DRAFT)
 
     assert first.event_id != second.event_id
+
+
+def test_restored_etags_cannot_be_reused_after_restart():
+    from dataclasses import replace
+
+    from apps.integrations.errors import ProviderConflict
+
+    calendar = FakeCalendar()
+    event = calendar.create_event(calendar_id="restore-test", request_key=uuid.uuid4(), draft=DRAFT)
+    restored = FakeCalendar()
+    event = replace(event, etag="etag-2")
+    restored.restore_event(calendar_id="restore-test", request_key=uuid.uuid4(), event=event)
+    updated = restored.update_event(
+        calendar_id="restore-test", event_id=event.event_id, etag=event.etag, draft=DRAFT
+    )
+    assert updated.etag != event.etag
+    with pytest.raises(ProviderConflict):
+        restored.update_event(
+            calendar_id="restore-test", event_id=event.event_id, etag=event.etag, draft=DRAFT
+        )

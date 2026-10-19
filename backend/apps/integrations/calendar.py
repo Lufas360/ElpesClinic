@@ -74,6 +74,12 @@ class FakeCalendar:
         self.by_request_key: dict[tuple[str, uuid.UUID], str] = {}
         self.changed_at: dict[str, int] = {}  # event id -> revision of its last change
         self.revision = 0
+        self.generation = uuid.uuid4().hex
+
+    def restore_event(self, *, calendar_id, request_key, event):
+        self._etag()
+        self.by_request_key[(calendar_id, request_key)] = event.event_id
+        self._store(calendar_id, event)
 
     def _calendar(self, calendar_id: str) -> dict[str, CalendarEvent]:
         return self.events.setdefault(calendar_id, {})
@@ -90,7 +96,7 @@ class FakeCalendar:
 
     def _etag(self) -> str:
         self.revision += 1
-        return f"etag-{self.revision}"
+        return f"etag-{self.generation}-{self.revision}"
 
     def _store(self, calendar_id: str, event: CalendarEvent) -> CalendarEvent:
         self._calendar(calendar_id)[event.event_id] = event
@@ -116,13 +122,18 @@ class FakeCalendar:
         )
 
     def sync_events(self, *, calendar_id, sync_token):
-        since = int(sync_token.removeprefix("sync-")) if sync_token else 0
+        prefix = f"sync-{self.generation}-"
+        since = (
+            int(sync_token.removeprefix(prefix))
+            if sync_token and sync_token.startswith(prefix)
+            else 0
+        )
         changed = [
             event
             for event in self._calendar(calendar_id).values()
             if self.changed_at[event.event_id] > since
         ]
-        return EventPage(changed, f"sync-{self.revision}")
+        return EventPage(changed, f"{prefix}{self.revision}")
 
     def create_event(self, *, calendar_id, request_key, draft):
         if (calendar_id, request_key) in self.by_request_key:

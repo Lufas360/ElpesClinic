@@ -20,6 +20,10 @@ def _live(name: str):
 @cache
 def calendar() -> CalendarProvider:
     if settings.INTEGRATIONS == "fake":
+        if settings.APP_ENV == "development":
+            from apps.core.dev import development_calendar
+
+            return development_calendar()
         return FakeCalendar()
     return GoogleCalendar(
         client_id=settings.GOOGLE_CLIENT_ID,

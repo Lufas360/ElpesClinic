@@ -20,7 +20,7 @@ def agenda(
     """Appointments overlapping [start, end) for the Agenda screen (RF-08). Google-only events
     are read live from the provider by the view, not stored (DEC-01)."""
     records = Appointment.objects.select_related(
-        "contact", "calendar", "service", "created_by"
+        "contact", "contact__journey_card", "calendar", "service", "created_by"
     ).filter(starts_at__lt=end, ends_at__gt=start, calendar__is_active=True)
     if calendar_ids is not None:
         records = records.filter(calendar_id__in=calendar_ids)

@@ -69,7 +69,8 @@ class AppointmentListView(APIView):
         data.is_valid(raise_exception=True)
         values = data.validated_data
         appointment = services.book_appointment(
-            contact_id=values["contact"],
+            contact_id=values.get("contact"),
+            contact_name=values.get("contact_name"),
             calendar_id=values["calendar"],
             starts_at=values["starts_at"],
             ends_at=values["ends_at"],

@@ -26,8 +26,9 @@ The user authorized implementation and local commits on 18 October 2026, with fi
 3. `tee-56/6-appointment-changes`: reschedule and cancellation (logic).
 4. `tee-56/7-attendance-sync`: attendance mapping and reconciliation (logic).
 5. `tee-56/8-google-provider`: live Google adapter and connection state (logic).
-6. `tee-56/9-connected-agenda`: typed reads and booking UI (UI).
-7. `tee-56/10-connected-actions`: reschedule, cancellation, attendance and contact details (UI).
+6. `tee-56/9-colleague-contract`: integrate David’s ef25e55 API metadata, inline-contact booking and request recovery helpers; development provider restart recovery (logic).
+7. `tee-56/10-connected-agenda`: typed reads and booking UI (UI).
+8. `tee-56/11-connected-actions`: reschedule, cancellation, attendance and contact details (UI).
 
 ## Test cases
 
@@ -52,3 +53,7 @@ The user authorized implementation and local commits on 18 October 2026, with fi
 
 - No push, PR, merge, reminders, clinical records, or unrelated screen integration.
 - Real Google activation requires clinic-owned OAuth credentials and calendar authorization. Never invent account ownership or use real patient data in verification.
+
+## Collaboration update — 19 October 2026
+
+The user authorized pushing the validated stack first, inspecting and integrating David’s commits e8194c0, 5850eee and ef25e55, then continuing. The validated stack through tee-56/7-attendance-sync was pushed; David’s source branch remains unchanged. Port the compatible API contract, browser request identity and CSRF proxy tests; retain the complete monthly view and the reviewed domain writes. Inline names explicitly create new contacts without matching by name. Preserve David’s unique clinic-calendar default without a calendar selector. Further unfinished work remains local for final inspection.

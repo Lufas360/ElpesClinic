@@ -10,12 +10,13 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.contacts.models import Contact
+from apps.contacts.services import create_contact
 from apps.core.errors import ConflictError, DomainError
 from apps.core.models import AuditEvent
 from apps.core.services import record_audit
@@ -30,7 +31,8 @@ from .models import Appointment, AppointmentHistory, Calendar, NotificationJob
 
 def book_appointment(
     *,
-    contact_id: UUID,
+    contact_id: UUID | None = None,
+    contact_name: str | None = None,
     calendar_id: UUID,
     starts_at: datetime,
     ends_at: datetime,
@@ -41,8 +43,19 @@ def book_appointment(
     """Create, sync to Google, mark the first consultation (data-model.md Q1) and move the card
     to PRIMEIRA_CONSULTA_MARCADA when it is one. Schedules the confirmation (RF-13)."""
     failure = None
+    if bool(contact_id) == bool(contact_name):
+        raise DomainError("Escolha um contacto ou indique um novo nome.")
     with transaction.atomic():
+        # Ported from David's 5850eee: serialize new-name retries before creating a contact.
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", [str(client_request_key)])
         previous = Appointment.objects.filter(client_request_key=client_request_key).first()
+        if previous and bool(contact_name) != bool(previous.booking_contact_name):
+            raise ConflictError("Esta chave de marcação já foi usada com outros dados.")
+        if contact_name and previous:
+            if previous.booking_contact_name != contact_name:
+                raise ConflictError("Esta chave de marcação já foi usada com outros dados.")
+            contact_id = previous.contact_id
         identity = dict(
             contact_id=contact_id,
             calendar_id=calendar_id,
@@ -56,13 +69,18 @@ def book_appointment(
         calendar = get_object_or_404(
             Calendar.objects.select_for_update(), id=calendar_id, is_active=True
         )
-        contact = get_object_or_404(
-            Contact.objects.select_for_update(),
-            id=contact_id,
-            archived_at__isnull=True,
-            anonymized_at__isnull=True,
-            merged_into__isnull=True,
+        contact = (
+            get_object_or_404(
+                Contact.objects.select_for_update(),
+                id=contact_id,
+                archived_at__isnull=True,
+                anonymized_at__isnull=True,
+                merged_into__isnull=True,
+            )
+            if contact_id
+            else create_contact(display_name=contact_name, source="MANUAL", actor=actor)
         )
+        contact_id = contact.id
         service = (
             get_object_or_404(ClinicService, id=service_id, is_active=True) if service_id else None
         )
@@ -97,7 +115,10 @@ def book_appointment(
             try:
                 with transaction.atomic():
                     appointment = Appointment.objects.create(
-                        **values, is_first_consultation=first, client_request_key=client_request_key
+                        **values,
+                        is_first_consultation=first,
+                        client_request_key=client_request_key,
+                        booking_contact_name=contact_name,
                     )
             except IntegrityError:
                 appointment = (
