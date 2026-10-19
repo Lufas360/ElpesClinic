@@ -14,6 +14,7 @@ let externalFailure = false;
 let disconnected = false;
 let externalCode = 'server_error';
 let externalRecords: unknown[] = [];
+let existingContacts: { id: string; display_name: string }[] = [];
 let postFailure = false;
 let postDomain = false;
 let finishPost: (() => void) | undefined;
@@ -23,20 +24,20 @@ let ranges: string[] = [];
 function setup() { render(<ApiProvider><App /></ApiProvider>); }
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-09-24T09:00:00Z'));
-  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; externalCode = 'server_error'; externalRecords = []; postFailure = false; postDomain = false; pausePost = false; finishPost = undefined; bodies = []; ranges = [];
+  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; externalCode = 'server_error'; externalRecords = []; existingContacts = []; postFailure = false; postDomain = false; pausePost = false; finishPost = undefined; bodies = []; ranges = [];
   window.history.replaceState(null, '', '/#agenda');
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
   vi.stubGlobal('fetch', vi.fn(async (request: Request) => {
     const url = new URL(request.url); let body: unknown = {};
     if (url.pathname.endsWith('/me')) body = { id: 'staff-test', username: 'staff', display_name: 'Equipa Teste', role: 'STAFF' };
-    if (url.pathname.endsWith('/agenda/options')) body = { calendars: [{ id: row.calendar, label: 'Clínica', time_zone: 'Europe/Lisbon' }], services: [{ id: 'service-test', label: 'Consulta API' }], contacts: [], integrations: 'fake', connection_state: disconnected ? 'DISCONNECTED' : 'DEMO' };
+    if (url.pathname.endsWith('/agenda/options')) body = { calendars: [{ id: row.calendar, label: 'Clínica', time_zone: 'Europe/Lisbon' }], services: [{ id: 'service-test', label: 'Consulta API' }], contacts: existingContacts, integrations: 'fake', connection_state: disconnected ? 'DISCONNECTED' : 'DEMO' };
     if (url.pathname.endsWith('/calendar-events')) { body = externalRecords; if (externalFailure) return new Response(JSON.stringify({ error: { code: externalCode, message: 'Falha externa' } }), { status: 500, headers: { 'Content-Type': 'application/json' } }); }
     if (url.pathname.endsWith('/appointments') && request.method === 'GET') {
       ranges.push(url.search); body = records;
       if (fail) return new Response(JSON.stringify({ error: { code: 'server_error', message: 'Falha de teste' } }), { status: 500, headers: { 'Content-Type': 'application/json' } });
     }
-    if (url.pathname.endsWith('/appointments') && request.method === 'POST') { const sent = await request.json(); bodies.push(sent); if(postDomain) return new Response(JSON.stringify({error:{code:'domain_error',message:'Escolha um horário futuro.'}}),{status:400,headers:{'Content-Type':'application/json'}}); if (postFailure) throw new TypeError('Falha de rede de teste'); if (pausePost) await new Promise<void>((resolve) => { finishPost = resolve; }); records = [{ ...row, contact_name: sent.contact_name }]; body = records[0]; }
+    if (url.pathname.endsWith('/appointments') && request.method === 'POST') { const sent = await request.json(); bodies.push(sent); if(postDomain) return new Response(JSON.stringify({error:{code:'domain_error',message:'Escolha um horário futuro.'}}),{status:400,headers:{'Content-Type':'application/json'}}); if (postFailure) throw new TypeError('Falha de rede de teste'); if (pausePost) await new Promise<void>((resolve) => { finishPost = resolve; }); records = [{ ...row, contact: sent.contact ?? row.contact, contact_name: sent.contact ? existingContacts.find((item) => item.id === sent.contact)?.display_name : sent.contact_name }]; body = records[0]; }
     if (url.pathname.endsWith('/calendars/sync')) body = { synced: 1 };
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }));
@@ -144,4 +145,56 @@ it('keeps booking fields editable after a definite domain refusal', async () => 
   postDomain = false; fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(bodies[1].starts_at).toBe('2026-09-26T10:00:00.000Z');
+});
+
+it('books a selected existing contact without creating one from its name', async () => {
+  existingContacts = [{ id: row.contact, display_name: 'Contacto Existente Teste' }];
+  setup(); await screen.findByRole('button', { name: /Nome Backend Teste/ });
+  fireEvent.click(screen.getByRole('button', { name: 'Nova consulta' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Nova consulta' });
+  fireEvent.change(within(dialog).getByLabelText('Contacto existente'), { target: { value: row.contact } });
+  expect(within(dialog).queryByLabelText('Nome')).not.toBeInTheDocument();
+  fireEvent.change(within(dialog).getByLabelText('Data'), { target: { value: '2026-09-25' } });
+  fireEvent.change(within(dialog).getByLabelText('Hora'), { target: { value: '11:00' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect(bodies[0]).toMatchObject({ contact: row.contact, starts_at: '2026-09-25T10:00:00.000Z' });
+  expect(bodies[0]).not.toHaveProperty('contact_name');
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  cleanup(); setup(); expect(await screen.findByRole('button', { name: /Contacto Existente Teste/ })).toBeInTheDocument();
+});
+it('switches back to explicit new-contact mode without sending a stale contact ID', async () => {
+  existingContacts = [{ id: row.contact, display_name: 'Contacto Existente Teste' }];
+  setup(); await screen.findByRole('button', { name: /Nome Backend Teste/ });
+  fireEvent.click(screen.getByRole('button', { name: 'Nova consulta' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Nova consulta' });
+  fireEvent.change(within(dialog).getByLabelText('Contacto existente'), { target: { value: row.contact } });
+  fireEvent.change(within(dialog).getByLabelText('Contacto existente'), { target: { value: '' } });
+  fireEvent.change(within(dialog).getByLabelText('Nome'), { target: { value: 'Contacto Novo Teste' } });
+  fireEvent.change(within(dialog).getByLabelText('Data'), { target: { value: '2026-09-25' } });
+  fireEvent.change(within(dialog).getByLabelText('Hora'), { target: { value: '11:00' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect(bodies[0]).toMatchObject({ contact_name: 'Contacto Novo Teste' });
+  expect(bodies[0]).not.toHaveProperty('contact');
+});
+it('retains the existing-contact ID and request key across an ambiguous retry', async () => {
+  existingContacts = [{ id: row.contact, display_name: 'Contacto Existente Teste' }];
+  setup(); await screen.findByRole('button', { name: /Nome Backend Teste/ });
+  fireEvent.click(screen.getByRole('button', { name: 'Nova consulta' }));
+  let dialog = await screen.findByRole('dialog', { name: 'Nova consulta' });
+  fireEvent.change(within(dialog).getByLabelText('Contacto existente'), { target: { value: row.contact } });
+  fireEvent.change(within(dialog).getByLabelText('Data'), { target: { value: '2026-09-25' } });
+  fireEvent.change(within(dialog).getByLabelText('Hora'), { target: { value: '11:00' } });
+  postFailure = true; fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('Falha de rede');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Nova consulta' }));
+  dialog = screen.getByRole('dialog', { name: 'Nova consulta' });
+  expect(within(dialog).getByLabelText('Contacto existente')).toHaveValue(row.contact);
+  expect(within(dialog).getByLabelText('Contacto existente')).toBeDisabled();
+  postFailure = false; fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(bodies).toHaveLength(2); expect(bodies[1]).toEqual(bodies[0]);
+  expect(bodies[1].contact).toBe(row.contact);
 });

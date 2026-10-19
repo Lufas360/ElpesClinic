@@ -6,7 +6,7 @@ import './appointment-form.css';
 
 /** Adapted from David's ef25e55 modal, keeping its clinic calendar default and request recovery. */
 export default function ConnectedBookingForm({ onDismiss, onCreated, draft }: {
-  draft: { fields: FormData | null; locked: boolean };
+  draft: { fields: FormData | null; locked: boolean; name: string };
   onDismiss: () => void; onCreated: (date: string) => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -16,6 +16,8 @@ export default function ConnectedBookingForm({ onDismiss, onCreated, draft }: {
   const [pending, setPending] = useState(false);
   const [locked, setLocked] = useState(draft.locked);
   const [error, setError] = useState('');
+  const [selectedContact, setSelectedContact] = useState(String(draft.fields?.get('existing-contact') ?? ''));
+  const [newName, setNewName] = useState(draft.name || String(draft.fields?.get('name') ?? ''));
   const options = useAgendaOptions();
   const me = useMe();
   const calendars = options.data?.calendars ?? [];
@@ -42,17 +44,18 @@ export default function ConnectedBookingForm({ onDismiss, onCreated, draft }: {
         const date = String(data.get('date') ?? '');
         let startsAt: string;
         try { startsAt = lisbonInstant(date, String(data.get('time') ?? '')); } catch (failure) { setError((failure as Error).message); return; }
+        const existingContact = String(data.get('existing-contact') ?? '');
         const name = String(data.get('name') ?? '').trim();
-        if (!name) { setError('Introduza um nome.'); return; }
+        if (!existingContact && !name) { setError('Introduza um nome.'); return; }
         const service = String(data.get('service') ?? '');
         submitting.current = true; setPending(true); setError('');
         try {
-          const body = { contact_name: name, calendar: calendar!.id, service, starts_at: startsAt,
+          const body = { ...(existingContact ? { contact: existingContact } : { contact_name: name }), calendar: calendar!.id, service, starts_at: startsAt,
             ends_at: new Date(Date.parse(startsAt) + 30 * 60000).toISOString() };
           const request = await bookingRequest(JSON.stringify(body), me.data.id);
           const result = await bookAppointment({ ...body, client_request_key: request.requestKey });
           if (result.sync_state !== 'SYNCED' || result.state !== 'CONFIRMED') throw new Error('A sincronização está por confirmar. Repita a mesma tentativa.');
-          request.confirmed(); draft.fields = null; draft.locked = false; await onCreated(date); onDismiss();
+          request.confirmed(); draft.fields = null; draft.locked = false; draft.name = ''; await onCreated(date); onDismiss();
         } catch (failure) {
           const definite = failure instanceof ApiError && ['validation_error', 'conflict', 'not_found', 'domain_error'].includes(failure.code);
           draft.locked = !definite; setLocked(!definite);
@@ -60,7 +63,13 @@ export default function ConnectedBookingForm({ onDismiss, onCreated, draft }: {
         } finally { submitting.current = false; setPending(false); }
       }}>
         <fieldset className="connected-booking-fields" disabled={pending || locked}>
-          <label>Nome<input ref={input} name="name" defaultValue={initial("name")} autoComplete="off" maxLength={80} required /></label>
+          {!!options.data?.contacts.length && <label>Contacto existente
+            <select name="existing-contact" value={selectedContact} onChange={(event) => setSelectedContact(event.target.value)}>
+              <option value="">Criar novo contacto</option>
+              {options.data.contacts.map((contact) => <option key={contact.id} value={contact.id}>{contact.display_name}</option>)}
+            </select>
+          </label>}
+          {!selectedContact && <label>Nome<input ref={input} name="name" value={newName} onChange={(event) => { setNewName(event.target.value); draft.name = event.target.value; }} autoComplete="off" maxLength={80} required /></label>}
           <div className="booking-row"><label>Data<input name="date" defaultValue={initial("date")} type="date" required /></label><label>Hora<input name="time" defaultValue={initial("time")} type="time" required /></label></div>
           <label>Consulta<select name="service" defaultValue={initial("service") || undefined} required>{options.data?.services.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
         </fieldset>

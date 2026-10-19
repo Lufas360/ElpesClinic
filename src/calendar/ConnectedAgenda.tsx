@@ -22,7 +22,7 @@ export default function ConnectedAgenda({ query = '' }: { query?: string }) {
   const refresh = () => client.invalidateQueries({ queryKey: queryKeys.agenda });
   const sync = useMutation({ mutationFn: syncCalendars, onSuccess: refresh, retry: false });
   const initialized = useRef(false);
-  const draft = useRef<{ fields: FormData | null; locked: boolean }>({ fields: null, locked: false });
+  const draft = useRef<{ fields: FormData | null; locked: boolean; name: string }>({ fields: null, locked: false, name: '' });
   const syncNow = sync.mutate;
   useEffect(() => { if (options.data && options.data.connection_state !== 'DISCONNECTED' && me.data && !initialized.current) { initialized.current = true; syncNow(); } }, [options.data, me.data, syncNow]);
   const error = appointments.error || external.error || options.error;
