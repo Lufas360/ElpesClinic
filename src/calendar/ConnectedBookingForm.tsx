@@ -1,0 +1,75 @@
+import { useEffect, useRef, useState } from 'react';
+import { ApiError } from '../api/client';
+import { bookAppointment, bookingRequest, lisbonInstant } from '../api/booking';
+import { useAgendaOptions, useMe } from '../api/queries';
+import './appointment-form.css';
+
+/** Adapted from David's ef25e55 modal, keeping its clinic calendar default and request recovery. */
+export default function ConnectedBookingForm({ onDismiss, onCreated, draft }: {
+  draft: { fields: FormData | null; locked: boolean };
+  onDismiss: () => void; onCreated: (date: string) => Promise<void>;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const submitting = useRef(false);
+  const savedFields = useRef<FormData | null>(draft.fields);
+  const [pending, setPending] = useState(false);
+  const [locked, setLocked] = useState(draft.locked);
+  const [error, setError] = useState('');
+  const options = useAgendaOptions();
+  const me = useMe();
+  const calendars = options.data?.calendars ?? [];
+  const clinic = calendars.filter((item) => item.label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase() === 'clinica');
+  const calendar = clinic.length === 1 ? clinic[0] : calendars.length === 1 ? calendars[0] : undefined;
+  useEffect(() => { const element = dialog.current; element?.showModal(); input.current?.focus(); return () => element?.close(); }, []);
+  const initial = (name: string) => String(draft.fields?.get(name) ?? '');
+  function dismiss() { if (!submitting.current) onDismiss(); }
+  const unavailable = !calendar || !options.data?.services.length || !me.data || options.data.connection_state === 'DISCONNECTED';
+  return <dialog ref={dialog} className="appointment-dialog frame" aria-labelledby="connected-booking-title"
+    onCancel={(event) => { event.preventDefault(); dismiss(); }}>
+    <div className="booking-inner">
+      <div className="sheet-handle" aria-hidden="true" />
+      <button className="booking-close" aria-label="Fechar janela" type="button" disabled={pending} onClick={dismiss}>×</button>
+      <p className="eyebrow">ELPES CLINIC / AGENDA</p><h2 id="connected-booking-title">Nova consulta</h2>
+      <p>Um novo nome cria um novo contacto; não associa pessoas pelo nome.</p>
+      {options.isPending && <p role="status">A carregar calendários e serviços…</p>}
+      {(options.isError || me.isError) && <p role="alert">Não foi possível carregar os dados. Feche e tente novamente.</p>}
+      {options.data && unavailable && <p role="alert">Não existe um calendário da clínica e serviço disponíveis. Contacte a administração.</p>}
+      <form className="booking-form" onChange={(event) => { draft.fields = new FormData(event.currentTarget); }} onSubmit={async (event) => {
+        event.preventDefault(); if (submitting.current || unavailable || !me.data || !options.data) return;
+        const data = locked && savedFields.current ? savedFields.current : new FormData(event.currentTarget);
+        savedFields.current = data;
+        const date = String(data.get('date') ?? '');
+        let startsAt: string;
+        try { startsAt = lisbonInstant(date, String(data.get('time') ?? '')); } catch (failure) { setError((failure as Error).message); return; }
+        const name = String(data.get('name') ?? '').trim();
+        if (!name) { setError('Introduza um nome.'); return; }
+        const service = String(data.get('service') ?? '');
+        submitting.current = true; setPending(true); setError('');
+        try {
+          const body = { contact_name: name, calendar: calendar!.id, service, starts_at: startsAt,
+            ends_at: new Date(Date.parse(startsAt) + 30 * 60000).toISOString() };
+          const request = await bookingRequest(JSON.stringify(body), me.data.id);
+          const result = await bookAppointment({ ...body, client_request_key: request.requestKey });
+          if (result.sync_state !== 'SYNCED' || result.state !== 'CONFIRMED') throw new Error('A sincronização está por confirmar. Repita a mesma tentativa.');
+          request.confirmed(); draft.fields = null; draft.locked = false; await onCreated(date); onDismiss();
+        } catch (failure) {
+          const definite = failure instanceof ApiError && ['validation_error', 'conflict', 'not_found'].includes(failure.code);
+          draft.locked = !definite; setLocked(!definite);
+          setError(failure instanceof Error ? failure.message : 'Não foi possível guardar a consulta.');
+        } finally { submitting.current = false; setPending(false); }
+      }}>
+        <fieldset className="connected-booking-fields" disabled={pending || locked}>
+          <label>Nome<input ref={input} name="name" defaultValue={initial("name")} autoComplete="off" maxLength={80} required /></label>
+          <div className="booking-row"><label>Data<input name="date" defaultValue={initial("date")} type="date" required /></label><label>Hora<input name="time" defaultValue={initial("time")} type="time" required /></label></div>
+          <label>Consulta<select name="service" defaultValue={initial("service") || undefined} required>{options.data?.services.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+        </fieldset>
+        {error && <p className="booking-error" role="alert">{error}</p>}
+        {locked && <p className="booking-note">A tentativa anterior está por confirmar. Tente novamente com os mesmos dados.</p>}
+        <p className="booking-note">Europe/Lisbon · {options.data?.integrations === 'fake' ? 'Demonstração com dados guardados.' : 'Confirmação pelo Google Calendar.'}</p>
+        <div className="booking-actions"><button className="secondary-button" type="button" disabled={pending} onClick={dismiss}><span>Cancelar</span></button>
+          <button className="primary-button" type="submit" disabled={pending || unavailable}><span>{pending ? 'A guardar…' : 'Guardar consulta'}</span></button></div>
+      </form>
+    </div>
+  </dialog>;
+}

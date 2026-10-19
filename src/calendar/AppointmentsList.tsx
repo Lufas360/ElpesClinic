@@ -24,7 +24,7 @@ export function AppointmentsList({ appointments, month, selectedId, onSelect }: 
                 aria-expanded={selectedId === appointment.id} aria-controls={selectedId === appointment.id ? 'appointment-details' : undefined}
                 onClick={(event) => onSelect(appointment.id, event.currentTarget)}>{appointment.contact}</button></td>
               <td>{appointment.service}</td>
-              <td><span className="appointment-state">{appointment.status}</span></td>
+              <td><span className="appointment-state">{appointment.syncLabel ?? appointment.status}</span></td>
             </tr>
           ))}
         </tbody>

@@ -4,6 +4,7 @@ import { api, unwrap } from './client';
 
 export const queryKeys = {
   me: ['me'] as const,
+  agenda: ['agenda'] as const,
 };
 
 /** The signed-in staff member (GET /api/v1/me). */
@@ -14,4 +15,16 @@ export function useMe() {
     staleTime: 5 * 60 * 1000,
     retry: false,
   });
+}
+
+export function useAgendaOptions() {
+  return useQuery({ queryKey: [...queryKeys.agenda, 'options'], queryFn: () => unwrap(api.GET('/api/v1/agenda/options')), retry: false });
+}
+export function useAppointments(start: string, end: string) {
+  return useQuery({ queryKey: [...queryKeys.agenda, 'appointments', start, end],
+    queryFn: () => unwrap(api.GET('/api/v1/appointments', { params: { query: { start, end } } })), retry: false });
+}
+export function useExternalEvents(start: string, end: string) {
+  return useQuery({ queryKey: [...queryKeys.agenda, 'external', start, end],
+    queryFn: () => unwrap(api.GET('/api/v1/calendar-events', { params: { query: { start, end } } })), retry: false });
 }

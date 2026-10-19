@@ -43,3 +43,7 @@
   .booking-close { min-width: 44px; min-height: 44px; }
   .booking-actions button > span, .agenda-page .primary-button > span { min-height: 44px; }
 }
+
+.connected-booking-fields { display: grid; gap: 15px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.connected-agenda-status { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 12px; margin-bottom: 14px; }
+.connected-agenda-status p { margin: 0; }

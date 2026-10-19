@@ -11,6 +11,7 @@ export interface DemoAppointment {
   service: string;
   startsAt: string;
   status: AppointmentStatus;
+  syncLabel?: string;
   durationMinutes?: number;
   owner?: string;
   calendar?: string;

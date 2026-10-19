@@ -10,11 +10,12 @@ const icons = {
 };
 const indicated = (value?: string) => value?.trim() || 'Não indicado';
 
-export default function AppointmentDetails({ appointment, onClose, onStatusChange, onOpenContact }: {
+export default function AppointmentDetails({ appointment, onClose, onStatusChange, onOpenContact, connected = false }: {
   appointment: DemoAppointment & { date: string; time: string };
   onClose: () => void;
   onStatusChange?: (id: string, status: AppointmentStatus) => void;
-  onOpenContact: (trigger: HTMLButtonElement) => void;
+  onOpenContact?: (trigger: HTMLButtonElement) => void;
+  connected?: boolean;
 }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -62,10 +63,10 @@ export default function AppointmentDetails({ appointment, onClose, onStatusChang
             setFeedback(`Estado atualizado para ${status} nesta sessão de demonstração.`);
           }}>{appointmentStates.map((status) => <option key={status}>{status}</option>)}</select>
         </label>
-        <p className="detail-note">Exemplo local · Não altera calendários reais. · Europe/Lisbon</p>
+        <p className="detail-note">{connected ? `${appointment.syncLabel ?? "Google Calendar"} · Europe/Lisbon` : "Exemplo local · Não altera calendários reais. · Europe/Lisbon"}</p>
         <p className="detail-feedback" role="status">{feedback}</p>
       </div>
-      <footer><button type="button" className="secondary-button" onClick={(event) => onOpenContact(event.currentTarget)}><span>Abrir contacto</span></button></footer>
+      {onOpenContact && <footer><button type="button" className="secondary-button" onClick={(event) => onOpenContact(event.currentTarget)}><span>Abrir contacto</span></button></footer>}
     </aside>
   );
 }

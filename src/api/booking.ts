@@ -39,3 +39,5 @@ export function lisbonInstant(date: string, time: string): string {
   if (candidates.length !== 1) throw new Error('Hora inválida ou ambígua em Europe/Lisbon. Escolha outra hora.');
   return new Date(candidates[0]).toISOString();
 }
+
+export const syncCalendars = () => unwrap(api.POST('/api/v1/calendars/sync'));

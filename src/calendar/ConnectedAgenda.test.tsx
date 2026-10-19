@@ -1,0 +1,134 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ApiProvider } from '../api/provider';
+import App from '../App';
+
+const row = { id: '00000000-0000-4000-8000-000000000001', contact: '00000000-0000-4000-8000-000000000002',
+  contact_name: 'Nome Backend Teste', service_name: 'Consulta API', contact_source: 'MANUAL', contact_stage: 'NOVO_CONTACTO',
+  calendar_name: 'Clínica', owner_name: 'Equipa Teste', calendar: '00000000-0000-4000-8000-000000000003', service: null,
+  starts_at: '2026-09-24T09:00:00Z', ends_at: '2026-09-24T09:30:00Z', state: 'CONFIRMED', sync_state: 'SYNCED',
+  version: 1, is_first_consultation: true, time_zone: 'Europe/Lisbon', client_request_key: '00000000-0000-4000-8000-000000000004' };
+let records = [row];
+let fail = false;
+let externalFailure = false;
+let disconnected = false;
+let externalCode = 'server_error';
+let externalRecords: unknown[] = [];
+let postFailure = false;
+let finishPost: (() => void) | undefined;
+let pausePost = false;
+let bodies: Record<string, unknown>[] = [];
+let ranges: string[] = [];
+function setup() { render(<ApiProvider><App /></ApiProvider>); }
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-09-24T09:00:00Z'));
+  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; externalCode = 'server_error'; externalRecords = []; postFailure = false; pausePost = false; finishPost = undefined; bodies = []; ranges = [];
+  window.history.replaceState(null, '', '/#agenda');
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+  vi.stubGlobal('fetch', vi.fn(async (request: Request) => {
+    const url = new URL(request.url); let body: unknown = {};
+    if (url.pathname.endsWith('/me')) body = { id: 'staff-test', username: 'staff', display_name: 'Equipa Teste', role: 'STAFF' };
+    if (url.pathname.endsWith('/agenda/options')) body = { calendars: [{ id: row.calendar, label: 'Clínica', time_zone: 'Europe/Lisbon' }], services: [{ id: 'service-test', label: 'Consulta API' }], contacts: [], integrations: 'fake', connection_state: disconnected ? 'DISCONNECTED' : 'DEMO' };
+    if (url.pathname.endsWith('/calendar-events')) { body = externalRecords; if (externalFailure) return new Response(JSON.stringify({ error: { code: externalCode, message: 'Falha externa' } }), { status: 500, headers: { 'Content-Type': 'application/json' } }); }
+    if (url.pathname.endsWith('/appointments') && request.method === 'GET') {
+      ranges.push(url.search); body = records;
+      if (fail) return new Response(JSON.stringify({ error: { code: 'server_error', message: 'Falha de teste' } }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.pathname.endsWith('/appointments') && request.method === 'POST') { const sent = await request.json(); bodies.push(sent); if (postFailure) throw new TypeError('Falha de rede de teste'); if (pausePost) await new Promise<void>((resolve) => { finishPost = resolve; }); records = [{ ...row, contact_name: sent.contact_name }]; body = records[0]; }
+    if (url.pathname.endsWith('/calendars/sync')) body = { synced: 1 };
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }));
+});
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+it('reads real API appointments, uses Lisbon month bounds and retains month/list views', async () => {
+  setup(); expect(await screen.findByRole('button', { name: /Nome Backend Teste/ })).toBeInTheDocument();
+  expect(ranges.some((range) => new URLSearchParams(range).get('start') === '2026-08-31T23:00:00.000Z')).toBe(true);
+  expect(screen.queryByText('Mariana Costa')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Lista de compromissos' }));
+  expect(screen.getByRole('table', { name: /Lista de compromissos/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Mês seguinte' }));
+  await waitFor(() => expect(ranges.some((range) => new URLSearchParams(range).get('start') === '2026-09-30T23:00:00.000Z')).toBe(true));
+});
+it('shows a failed API read without demo fallback or false empty state', async () => {
+  fail = true; setup(); expect(await screen.findByRole('alert')).toHaveTextContent(/carregar|Falha/);
+  expect(screen.queryByText('Nenhuma consulta neste mês.')).not.toBeInTheDocument();
+  expect(screen.queryByText('Mariana Costa')).not.toBeInTheDocument();
+});
+it('creates through the API and reloads the persisted result', async () => {
+  setup(); await screen.findByRole('button', { name: /Nome Backend Teste/ });
+  fireEvent.click(screen.getByRole('button', { name: 'Nova consulta' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Nova consulta' });
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Guardar consulta' })).toBeEnabled());
+  fireEvent.change(within(dialog).getByLabelText('Nome'), { target: { value: 'Novo Backend Teste' } });
+  fireEvent.change(within(dialog).getByLabelText('Data'), { target: { value: '2026-09-25' } });
+  fireEvent.change(within(dialog).getByLabelText('Hora'), { target: { value: '11:00' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect(bodies[0]).toMatchObject({ contact_name: 'Novo Backend Teste', starts_at: '2026-09-25T10:00:00.000Z' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  cleanup(); setup(); expect(await screen.findByRole('button', { name: /Novo Backend Teste/ })).toBeInTheDocument();
+});
+
+async function fillBooking() {
+  fireEvent.click(screen.getByRole('button', { name: 'Nova consulta' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Nova consulta' });
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Guardar consulta' })).toBeEnabled());
+  fireEvent.change(within(dialog).getByLabelText('Nome'), { target: { value: 'Novo Backend Teste' } });
+  fireEvent.change(within(dialog).getByLabelText('Data'), { target: { value: '2026-09-25' } });
+  fireEvent.change(within(dialog).getByLabelText('Hora'), { target: { value: '11:00' } });
+  return dialog;
+}
+it('retains the same request identity and values after an ambiguous network failure', async () => {
+  setup(); await screen.findByRole('button', { name: /Nome Backend Teste/ });
+  const dialog = await fillBooking(); postFailure = true;
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('Falha de rede');
+  expect(within(dialog).getByLabelText('Nome')).toBeDisabled();
+  postFailure = false;
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(bodies).toHaveLength(2);
+  expect(bodies[1]).toEqual(bodies[0]);
+});
+it('prevents duplicate submission while the server is confirming the booking', async () => {
+  setup(); await screen.findByRole('button', { name: /Nome Backend Teste/ });
+  const dialog = await fillBooking(); pausePost = true;
+  fireEvent.submit(dialog.querySelector('form')!); fireEvent.submit(dialog.querySelector('form')!);
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect(within(dialog).getByRole('button', { name: 'A guardar…' })).toBeDisabled();
+  finishPost?.();
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+});
+
+it('shows Google-only events in Lisbon time and read-only details', async () => {
+  externalRecords = [{ id: 'google-only-test', calendar: row.calendar, title: 'Evento externo Teste', starts_at: '2026-09-24T13:00:00Z', ends_at: '2026-09-24T14:00:00Z' }];
+  setup(); const event = await screen.findByRole('button', { name: /Evento externo Teste/ });
+  expect(event).toHaveTextContent('14:00'); fireEvent.click(event);
+  const details = screen.getByRole('complementary', { name: 'Detalhes da consulta' });
+  expect(details).toHaveTextContent('Só leitura · Google');
+  expect(within(details).getByLabelText('Estado')).toBeDisabled();
+  expect(within(details).queryByRole('button', { name: 'Abrir contacto' })).not.toBeInTheDocument();
+  expect(bodies).toHaveLength(0);
+});
+it('announces an external feed error without claiming the month is empty', async () => {
+  records = []; externalFailure = true; setup();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível carregar');
+  expect(screen.queryByText('Nenhuma consulta neste mês.')).not.toBeInTheDocument();
+});
+
+it.each(['calendar_not_configured', 'calendar_authorization_required'])('shows actionable connection guidance for %s alongside failed external reads', async (code) => {
+  disconnected = code === 'calendar_not_configured'; externalFailure = true; externalCode = code; setup();
+  expect(await screen.findByText(/Contacte a administração/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Nova consulta' })).toBeDisabled();
+});
+
+it('preserves unsubmitted booking fields when closing and reopening the form', async () => {
+  setup(); await screen.findByRole('button', { name: /Nome Backend Teste/ });
+  const dialog = await fillBooking(); fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Nova consulta' }));
+  const reopened = screen.getByRole('dialog', { name: 'Nova consulta' });
+  expect(within(reopened).getByLabelText('Nome')).toHaveValue('Novo Backend Teste');
+  expect(within(reopened).getByLabelText('Data')).toHaveValue('2026-09-25');
+  expect(within(reopened).getByLabelText('Hora')).toHaveValue('11:00');
+});
