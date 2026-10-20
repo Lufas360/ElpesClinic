@@ -54,6 +54,24 @@ describe('application shell', () => {
     ).toBeInTheDocument();
   });
 
+  it('uses the server unread count in the messaging navigation badge', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request | string) => {
+        const url = typeof request === 'string' ? request : request.url;
+        const isUnreadRequest = url.includes('/api/v1/conversations/unread');
+        return new Response(JSON.stringify(isUnreadRequest ? { conversations: 4 } : signedOut), {
+          status: isUnreadRequest ? 200 : 401,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+    renderApp();
+
+    const navigation = screen.getByRole('navigation', { name: 'Navegação principal' });
+    expect(await within(navigation).findByText('04')).toBeInTheDocument();
+  });
+
   describe.each(['Navegação principal', 'Navegação móvel'])('%s', (navigationName) => {
     it.each(destinations)('opens #%s with the correct active link', async (route, label, heading) => {
       window.history.replaceState(null, '', route === 'dashboard' ? '/#agenda' : '/#dashboard');

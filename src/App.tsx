@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Schemas } from './api/client';
-import { useMe } from './api/queries';
+import { useMe, useUnreadConversations } from './api/queries';
+import { ConversationList } from './messaging/ConversationList';
 
 const pages = [
   ['dashboard', 'Dashboard'],
@@ -122,6 +123,21 @@ function Dashboard() {
   );
 }
 
+function Messages() {
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <p className="eyebrow">CAIXA DE ENTRADA PARTILHADA</p>
+          <h1>Mensagens</h1>
+          <p className="description">WhatsApp, Instagram e Messenger · Todas as conversas num só lugar.</p>
+        </div>
+      </div>
+      <ConversationList />
+    </>
+  );
+}
+
 const roleLabels: Record<Schemas['RoleEnum'], string> = {
   STAFF: 'Equipa',
   ADMIN: 'Administração',
@@ -147,6 +163,8 @@ function useStaffIdentity() {
 export default function App() {
   const [page, setPage] = useState<Page>(getPage);
   const staff = useStaffIdentity();
+  const { data: unread } = useUnreadConversations();
+  const unreadCount = unread?.conversations;
 
   useEffect(() => {
     const onHashChange = () => setPage(getPage());
@@ -175,7 +193,9 @@ export default function App() {
             >
               <Icon page={key} />
               <span>{label}</span>
-              {key === 'mensagens' && <span className="nav-count">07</span>}
+              {key === 'mensagens' && unreadCount !== undefined && unreadCount > 0 && (
+                <span className="nav-count">{String(unreadCount).padStart(2, '0')}</span>
+              )}
             </a>
           ))}
         </nav>
@@ -208,9 +228,7 @@ export default function App() {
           <span>QUINTA-FEIRA, 24 SET 2026 <b>·</b> LISBOA</span>
         </div>
         <main id="main">
-          {page === 'dashboard' ? (
-            <Dashboard />
-          ) : (
+          {page === 'dashboard' ? <Dashboard /> : page === 'mensagens' ? <Messages /> : (
             <section className="placeholder frame">
               <p className="eyebrow">ELPES CLINIC / ESPAÇO DA EQUIPA</p>
               <h1>{currentPage[1]}</h1>
