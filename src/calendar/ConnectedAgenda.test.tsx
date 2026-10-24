@@ -12,6 +12,7 @@ let records = [row];
 let fail = false;
 let externalFailure = false;
 let disconnected = false;
+let integrationMode: 'fake' | 'live' = 'fake';
 let externalCode = 'server_error';
 let externalRecords: unknown[] = [];
 let existingContacts: { id: string; display_name: string }[] = [];
@@ -24,14 +25,14 @@ let ranges: string[] = [];
 function setup() { render(<ApiProvider><App /></ApiProvider>); }
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-09-24T09:00:00Z'));
-  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; externalCode = 'server_error'; externalRecords = []; existingContacts = []; postFailure = false; postDomain = false; pausePost = false; finishPost = undefined; bodies = []; ranges = [];
+  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; integrationMode = 'fake'; externalCode = 'server_error'; externalRecords = []; existingContacts = []; postFailure = false; postDomain = false; pausePost = false; finishPost = undefined; bodies = []; ranges = [];
   window.history.replaceState(null, '', '/#agenda');
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
   vi.stubGlobal('fetch', vi.fn(async (request: Request) => {
     const url = new URL(request.url); let body: unknown = {};
     if (url.pathname.endsWith('/me')) body = { id: 'staff-test', username: 'staff', display_name: 'Equipa Teste', role: 'STAFF' };
-    if (url.pathname.endsWith('/agenda/options')) body = { calendars: [{ id: row.calendar, label: 'Clínica', time_zone: 'Europe/Lisbon' }], services: [{ id: 'service-test', label: 'Consulta API' }], contacts: existingContacts, integrations: 'fake', connection_state: disconnected ? 'DISCONNECTED' : 'DEMO' };
+    if (url.pathname.endsWith('/agenda/options')) body = { calendars: [{ id: row.calendar, label: 'Clínica', time_zone: 'Europe/Lisbon' }], services: [{ id: 'service-test', label: 'Consulta API' }], contacts: existingContacts, integrations: integrationMode, connection_state: disconnected ? 'DISCONNECTED' : integrationMode === 'fake' ? 'DEMO' : 'CONFIGURED' };
     if (url.pathname.endsWith('/calendar-events')) { body = externalRecords; if (externalFailure) return new Response(JSON.stringify({ error: { code: externalCode, message: 'Falha externa' } }), { status: 500, headers: { 'Content-Type': 'application/json' } }); }
     if (url.pathname.endsWith('/appointments') && request.method === 'GET') {
       ranges.push(url.search); body = records;
@@ -123,6 +124,35 @@ it.each(['calendar_not_configured', 'calendar_authorization_required'])('shows a
   disconnected = code === 'calendar_not_configured'; externalFailure = true; externalCode = code; setup();
   expect(await screen.findByText(/Contacte a administração/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Nova consulta' })).toBeDisabled();
+});
+
+it('offers personal Google connection without claiming the clinic grant belongs to the staff member', async () => {
+  integrationMode = 'live'; setup();
+  const connect = await screen.findByRole('button', { name: 'Ligar Google Calendar' });
+  expect(screen.getByText(/Conta Google pessoal por ligar/)).toBeInTheDocument();
+  fireEvent.click(connect);
+  const dialog = screen.getByRole('dialog', { name: 'Ligar Google Calendar' });
+  expect(within(dialog).getByText(/acesso aos eventos/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/ler e alterar eventos/)).toBeInTheDocument();
+  expect(within(dialog).getByText('Estado: conta Google pessoal por ligar')).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Continuar com Google' })).toBeDisabled();
+  fireEvent(dialog, new Event('cancel', { cancelable: true }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(connect).toHaveFocus();
+});
+
+it('keeps the connection action available after a revoked or missing clinic grant', async () => {
+  integrationMode = 'live'; disconnected = true; setup();
+  expect(await screen.findByRole('button', { name: 'Ligar Google Calendar' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Nova consulta' })).toBeDisabled();
+});
+
+it('labels demonstration mode and offers connection information without a live authorization', async () => {
+  setup(); await screen.findByText(/Demonstração · dados guardados/);
+  fireEvent.click(screen.getByRole('button', { name: 'Como ligar Google Calendar' }));
+  const dialog = screen.getByRole('dialog', { name: 'Como ligar Google Calendar' });
+  expect(within(dialog).getByText(/não está disponível na demonstração/)).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Continuar com Google' })).toBeDisabled();
 });
 
 it('preserves unsubmitted booking fields when closing and reopening the form', async () => {

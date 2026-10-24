@@ -10,11 +10,14 @@ import CalendarView from './CalendarView';
 import AppointmentDetails from './AppointmentDetails';
 import ConnectedAppointmentDetails from './ConnectedAppointmentDetails';
 import ConnectedBookingForm from './ConnectedBookingForm';
+import CalendarConnectionDialog from './CalendarConnectionDialog';
 
 export default function ConnectedAgenda({ query = '' }: { query?: string }) {
   const client = useQueryClient();
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Lisbon' }).format(new Date());
   const [month, setMonth] = useState(today.slice(0, 7));
+  const [showConnection, setShowConnection] = useState(false);
+  const connectionTrigger = useRef<HTMLButtonElement>(null);
   const start = lisbonInstant(`${month}-01`, '00:00');
   const next = new Date(`${month}-01T12:00:00Z`); next.setUTCMonth(next.getUTCMonth() + 1);
   const end = lisbonInstant(next.toISOString().slice(0, 10), '00:00');
@@ -34,14 +37,18 @@ export default function ConnectedAgenda({ query = '' }: { query?: string }) {
     startsAt: item.starts_at, status: 'Confirmado' as const, syncLabel: 'Só leitura · Google',
     calendar: options.data?.calendars.find((calendar) => calendar.id === item.calendar)?.label,
   }))];
-  return <CalendarView query={query} today={today} records={records} onMonthChange={setMonth}
+  return <><CalendarView query={query} today={today} records={records} onMonthChange={setMonth}
     unavailable={loading || !!error || !!disconnected}
     banner={<div className="connected-agenda-status">
-      <p role={error || disconnected ? 'alert' : 'status'}>{disconnected ? 'Ligação Google por configurar ou renovar. Contacte a administração.' : loading ? 'A carregar consultas…' : error ? 'Não foi possível carregar as consultas. Tente atualizar.' : options.data?.integrations === 'fake' ? 'Demonstração · dados guardados no backend.' : 'Google Calendar · dados guardados.'}</p>
+      <p role={error || disconnected ? 'alert' : 'status'}>{disconnected ? 'Calendário da clínica por configurar ou renovar. Contacte a administração.' : loading ? 'A carregar consultas…' : error ? 'Não foi possível carregar as consultas. Tente atualizar.' : options.data?.integrations === 'fake' ? 'Demonstração · dados guardados no backend.' : 'Calendário da clínica · dados guardados.'}</p>
+      {options.data && <div className="agenda-connection">
+        <span>{options.data.integrations === 'fake' ? 'Ligação pessoal indisponível na demonstração' : 'Conta Google pessoal por ligar'}</span>
+        <button ref={connectionTrigger} type="button" className="calendar-control" onClick={() => setShowConnection(true)}>{options.data.integrations === 'fake' ? 'Como ligar Google Calendar' : 'Ligar Google Calendar'}</button>
+      </div>}
       <button className="calendar-control" disabled={sync.isPending} onClick={() => sync.mutate()}>{sync.isPending ? 'A atualizar…' : 'Atualizar agenda'}</button>
       {sync.error && <p role="alert">Não foi possível sincronizar o calendário. {sync.error.message}</p>}
     </div>}
     renderBooking={(dismiss, created) => <ConnectedBookingForm draft={draft.current} onDismiss={dismiss} onCreated={async (date) => { created(date); await refresh(); }} />}
     renderDetails={(appointment, close) => { const row = appointments.data?.find((item) => item.id === appointment.id); return row ? <ConnectedAppointmentDetails key={row.id} row={row} appointment={appointment} onClose={close} refresh={refresh} /> : <AppointmentDetails appointment={appointment} onClose={close} connected />; }}
-  />;
+  />{showConnection && <CalendarConnectionDialog demonstration={options.data?.integrations === 'fake'} onDismiss={() => { setShowConnection(false); connectionTrigger.current?.focus(); }} />}</>;
 }
