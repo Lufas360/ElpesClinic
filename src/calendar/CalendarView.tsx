@@ -29,8 +29,8 @@ const displayAppointment = (appointment: DemoAppointment) => {
 
 const normalizeSearch = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-PT').trim();
 
-export default function CalendarView({ query = '', records, contacts = [], onCreate, onStatusChange, onStageChange, today = demoToday, onMonthChange, renderBooking, renderDetails, unavailable = false, banner }: {
-  today?: string; onMonthChange?: (month: string) => void; unavailable?: boolean; banner?: ReactNode;
+export default function CalendarView({ query = '', records, contacts = [], onCreate, onStatusChange, onStageChange, today = demoToday, onMonthChange, renderBooking, renderDetails, unavailable = false, bookingUnavailable, banner }: {
+  today?: string; onMonthChange?: (month: string) => void; unavailable?: boolean; bookingUnavailable?: boolean; banner?: ReactNode;
   renderBooking?: (dismiss: () => void, created: (date: string) => void) => ReactNode;
   renderDetails?: (appointment: DemoAppointment & { date: string; time: string }, close: () => void) => ReactNode;
   query?: string; records: readonly DemoAppointment[]; onCreate?: (appointment: DemoAppointment) => void;
@@ -102,7 +102,7 @@ export default function CalendarView({ query = '', records, contacts = [], onCre
           <h1 id="agenda-heading">Calendários</h1>
           <p className="description">Consultas, disponibilidade e acompanhamento da equipa.</p>
         </div>
-        <button ref={bookingTrigger} className="primary-button" disabled={unavailable} onClick={() => setDialog('booking')}>
+        <button ref={bookingTrigger} className="primary-button" disabled={bookingUnavailable ?? unavailable} onClick={() => setDialog('booking')}>
           <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M12 3v18M3 12h18" /></svg>Nova consulta</span>
         </button>
       </div>

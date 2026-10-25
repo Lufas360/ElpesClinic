@@ -1,6 +1,7 @@
 """Writes for staff-owned external account connections."""
 
 import secrets
+import uuid
 
 from django.conf import settings
 from django.db import transaction
@@ -11,8 +12,15 @@ from apps.core.models import AuditEvent
 from apps.core.services import record_audit
 from apps.integrations import google_oauth, providers
 from apps.integrations.errors import ProviderError, ProviderUnavailable
+from apps.integrations.google_calendar import CalendarAuthorizationRequired
 
 from .models import GoogleCalendarConnection, GoogleCalendarSelection, User
+
+
+class GoogleConnectionAuthorizationRequired(CalendarAuthorizationRequired):
+    def __init__(self, grant_version):
+        self.grant_version = grant_version
+        super().__init__()
 
 
 @transaction.atomic
@@ -26,6 +34,7 @@ def save_google_connection(
         "google_subject": google_subject,
         "account_email": account_email,
         "refresh_token": refresh_token,
+        "grant_version": uuid.uuid4(),
         "scopes": scopes,
         "state": GoogleCalendarConnection.State.CONNECTED,
         "connected_at": timezone.now(),
@@ -136,6 +145,8 @@ def available_google_calendars(
         )
     try:
         remote = providers.calendar_for_connection(connection).list_calendars()
+    except CalendarAuthorizationRequired as error:
+        raise GoogleConnectionAuthorizationRequired(connection.grant_version) from error
     except ProviderError as error:
         raise DomainError(
             {"code": error.code, "message": "Não foi possível ler os calendários Google."}
@@ -168,6 +179,12 @@ def available_google_calendars(
         if row.google_calendar_id not in accessible_ids
     )
     return available
+
+
+def mark_google_reconnect_required(*, user: User, grant_version) -> None:
+    GoogleCalendarConnection.objects.filter(
+        user=user, grant_version=grant_version, state=GoogleCalendarConnection.State.CONNECTED
+    ).update(state=GoogleCalendarConnection.State.RECONNECT_REQUIRED)
 
 
 @transaction.atomic

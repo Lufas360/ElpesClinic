@@ -111,8 +111,14 @@ class BookingServiceSerializer(serializers.Serializer):
     label = serializers.CharField()
 
 
+class PersonalCalendarSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    label = serializers.CharField()
+
+
 class AgendaOptionsSerializer(serializers.Serializer):
     calendars = CalendarSerializer(many=True)
+    personal_calendars = PersonalCalendarSerializer(many=True)
     contacts = BookingContactSerializer(many=True)
     services = BookingServiceSerializer(many=True)
     integrations = serializers.ChoiceField(choices=["fake", "live"])

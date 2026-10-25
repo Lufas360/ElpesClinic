@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { googleCalendarChoices, saveGoogleCalendarSelection, startGoogleOAuth } from '../api/googleCalendar';
 import { queryKeys } from '../api/queries';
+import { ApiError } from '../api/client';
 import './appointment-form.css';
 
-export default function CalendarConnectionDialog({ onDismiss, demonstration, connected }: { onDismiss: () => void; demonstration: boolean; connected: boolean }) {
+export default function CalendarConnectionDialog({ onDismiss, demonstration, connected, reconnectRequired = false }: { onDismiss: () => void; demonstration: boolean; connected: boolean; reconnectRequired?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const client = useQueryClient();
@@ -22,6 +23,12 @@ export default function CalendarConnectionDialog({ onDismiss, demonstration, con
       client.invalidateQueries({ queryKey: queryKeys.agenda });
       client.invalidateQueries({ queryKey: [...queryKeys.googleConnection, 'calendars'] });
     }, retry: false });
+  useEffect(() => {
+    if ((choices.error instanceof ApiError && choices.error.code === 'calendar_authorization_required') ||
+        (save.error instanceof ApiError && save.error.code === 'calendar_authorization_required')) {
+      client.invalidateQueries({ queryKey: queryKeys.googleConnection });
+    }
+  }, [choices.error, save.error, client]);
   const authorization = useMutation({
     mutationFn: startGoogleOAuth,
     onSuccess: ({ authorization_url }) => window.location.assign(authorization_url),
@@ -47,7 +54,7 @@ export default function CalendarConnectionDialog({ onDismiss, demonstration, con
       <button ref={close} type="button" className="booking-close" aria-label="Fechar janela" onClick={dismiss}>×</button>
       <p className="eyebrow">ELPES CLINIC / GOOGLE CALENDAR</p>
       <h2 id="calendar-connection-title">{demonstration ? 'Como ligar Google Calendar' : connected ? 'Gerir Google Calendar' : 'Ligar Google Calendar'}</h2>
-      <p>Estado: {connected ? 'conta Google pessoal ligada' : 'conta Google pessoal por ligar'}</p>
+      <p>Estado: {connected ? 'conta Google pessoal ligada' : reconnectRequired ? 'autorização Google expirada' : 'conta Google pessoal por ligar'}</p>
       <p>{connected ? 'A conta Google autorizou o acesso aos eventos dos seus calendários.' : 'A Google pedirá acesso aos eventos dos seus calendários.'} Esta autorização permite ler e alterar eventos. {connected ? 'Escolha abaixo quais aparecem na Agenda.' : 'Depois poderá escolher quais aparecem na Agenda.'} A sua palavra-passe Google nunca é pedida aqui.</p>
       <p className="booking-note">{demonstration ? 'A ligação real não está disponível na demonstração.' : connected ? 'Pode voltar a ligar a conta se perder o acesso.' : 'Será encaminhado para a Google para autorizar esta ligação.'}</p>
       {authorization.error && <p role="alert">Não foi possível iniciar a ligação Google. Confirme a configuração e tente novamente.</p>}
@@ -69,7 +76,7 @@ export default function CalendarConnectionDialog({ onDismiss, demonstration, con
       <div className="booking-actions">
         <button type="button" className="secondary-button" onClick={dismiss}><span>Fechar</span></button>
         {connected && <button type="button" className="primary-button" disabled={!choices.data || choices.isFetching || save.isPending} onClick={() => save.mutate(selected)}><span>{save.isPending ? 'A guardar…' : 'Guardar calendários'}</span></button>}
-        <button type="button" className={connected ? 'secondary-button' : 'primary-button'} disabled={demonstration || authorization.isPending} onClick={() => authorization.mutate()}><span>{authorization.isPending ? 'A ligar…' : connected ? 'Voltar a ligar Google' : 'Continuar com Google'}</span></button>
+        <button type="button" className={connected ? 'secondary-button' : 'primary-button'} disabled={demonstration || authorization.isPending} onClick={() => authorization.mutate()}><span>{authorization.isPending ? 'A ligar…' : connected || reconnectRequired ? 'Voltar a ligar Google' : 'Continuar com Google'}</span></button>
       </div>
     </div>
   </dialog>;

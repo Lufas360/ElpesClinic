@@ -32,5 +32,14 @@ export function useAppointments(start: string, end: string) {
 }
 export function useExternalEvents(start: string, end: string) {
   return useQuery({ queryKey: [...queryKeys.agenda, 'external', start, end],
-    queryFn: () => unwrap(api.GET('/api/v1/calendar-events', { params: { query: { start, end } } })), retry: false });
+    queryFn: async () => {
+      const call = await api.GET('/api/v1/calendar-events', { params: { query: { start, end } } });
+      return {
+        events: await unwrap(Promise.resolve(call)),
+        clinicAuthorizationRequired: call.response.headers.get('X-Clinic-Calendar-Status') === 'authorization_required',
+        clinicUnavailable: call.response.headers.get('X-Clinic-Calendar-Status') === 'unavailable',
+        personalReconnectRequired: call.response.headers.get('X-Personal-Calendar-Status') === 'reconnect_required',
+        personalUnavailable: call.response.headers.get('X-Personal-Calendar-Status') === 'unavailable',
+      };
+    }, retry: false });
 }

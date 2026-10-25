@@ -5,10 +5,12 @@ from django.conf import settings
 from django.db.models import QuerySet
 from django.shortcuts import get_object_or_404
 
+from apps.accounts.models import GoogleCalendarSelection
 from apps.contacts.models import Contact
 from apps.core.errors import DomainError
 from apps.integrations import providers
 from apps.integrations.errors import ProviderError
+from apps.integrations.google_calendar import CalendarAuthorizationRequired
 from apps.journey.models import ClinicService
 
 from .models import Appointment, Calendar, NotificationJob
@@ -44,9 +46,15 @@ def get_appointment(*, appointment_id: UUID) -> Appointment:
     return get_object_or_404(Appointment, id=appointment_id)
 
 
-def agenda_options() -> dict:
+def agenda_options(*, user) -> dict:
     return {
         "calendars": active_calendars(),
+        "personal_calendars": [
+            {"id": row.id, "label": row.label}
+            for row in GoogleCalendarSelection.objects.filter(
+                connection__user=user, connection__state="CONNECTED"
+            ).order_by("label")
+        ],
         "contacts": Contact.objects.filter(
             archived_at__isnull=True, anonymized_at__isnull=True, merged_into__isnull=True
         ).order_by("display_name", "id"),
@@ -68,9 +76,23 @@ def agenda_options() -> dict:
     }
 
 
-def external_events(*, start: datetime, end: datetime) -> list[dict]:
+def external_events(
+    *, start: datetime, end: datetime, user
+) -> tuple[list[dict], str | None, str | None, object]:
     result = []
-    for calendar in active_calendars():
+    clinic_status = None
+    personal_status = None
+    personal_reconnect_version = None
+    selections = list(
+        GoogleCalendarSelection.objects.select_related("connection")
+        .filter(connection__user=user, connection__state="CONNECTED")
+        .order_by("id")
+    )
+    clinic_grant_missing = settings.INTEGRATIONS == "live" and not all(
+        (settings.GOOGLE_CLIENT_ID, settings.GOOGLE_CLIENT_SECRET, settings.GOOGLE_REFRESH_TOKEN)
+    )
+    clinic_calendars = [] if selections and clinic_grant_missing else active_calendars()
+    for calendar in clinic_calendars:
         linked = set(
             Appointment.objects.filter(calendar=calendar).values_list("google_event_id", flat=True)
         )
@@ -79,6 +101,13 @@ def external_events(*, start: datetime, end: datetime) -> list[dict]:
                 calendar_id=calendar.google_calendar_id, start=start, end=end
             )
         except ProviderError as error:
+            if selections:
+                clinic_status = (
+                    "authorization_required"
+                    if isinstance(error, CalendarAuthorizationRequired)
+                    else "unavailable"
+                )
+                continue
             raise DomainError(
                 {
                     "code": error.code,
@@ -96,4 +125,44 @@ def external_events(*, start: datetime, end: datetime) -> list[dict]:
             for event in events
             if event.event_id not in linked and not event.cancelled
         )
-    return result
+    clinic_calendar_ids = {
+        calendar.id: calendar.google_calendar_id for calendar in clinic_calendars
+    }
+    seen_events = {(clinic_calendar_ids[event["calendar"]], event["id"]) for event in result}
+    for selection in selections:
+        linked = set(
+            Appointment.objects.filter(
+                calendar__google_calendar_id=selection.google_calendar_id
+            ).values_list("google_event_id", flat=True)
+        )
+        try:
+            events = providers.calendar_for_connection(selection.connection).list_events(
+                calendar_id=selection.google_calendar_id, start=start, end=end
+            )
+        except CalendarAuthorizationRequired:
+            personal_reconnect_version = selection.connection.grant_version
+            break
+        except ProviderError:
+            personal_status = "unavailable"
+            continue
+        visible_events = [
+            event
+            for event in events
+            if not event.cancelled
+            and event.event_id not in linked
+            and (selection.google_calendar_id, event.event_id) not in seen_events
+        ]
+        result.extend(
+            {
+                "id": event.event_id,
+                "calendar": selection.id,
+                "title": event.title,
+                "starts_at": event.starts_at,
+                "ends_at": event.ends_at,
+            }
+            for event in visible_events
+        )
+        seen_events.update(
+            (selection.google_calendar_id, event.event_id) for event in visible_events
+        )
+    return result, clinic_status, personal_status, personal_reconnect_version

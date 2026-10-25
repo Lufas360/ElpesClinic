@@ -38,6 +38,7 @@ class GoogleCalendarConnection(BaseModel):
     google_subject = EncryptedTextField()
     account_email = EncryptedTextField()
     refresh_token = EncryptedTextField()
+    grant_version = models.UUIDField(default=uuid.uuid4)
     scopes = models.TextField()
     state = models.CharField(max_length=20, choices=State.choices, default=State.CONNECTED)
     connected_at = models.DateTimeField(default=timezone.now)

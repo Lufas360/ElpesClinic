@@ -32,6 +32,7 @@ It revises the TEE-39 model (`docs/engineering/data-model/onda-model.json`) afte
 | `google_subject` 🔒 | encrypted text | stable Google account ID; never sent to other staff |
 | `account_email` 🔒 | encrypted text | account label for the owner, when needed |
 | `refresh_token` 🔒 | encrypted text | offline grant; server-only, never serialized or logged |
+| `grant_version` | UUID | rotates on authorization; prevents a late failure from invalidating a newer grant |
 | `scopes` | Text | granted Google scopes |
 | `state` | CONNECTED, RECONNECT_REQUIRED | provider access state |
 | `connected_at` | DateTime | last successful authorization |

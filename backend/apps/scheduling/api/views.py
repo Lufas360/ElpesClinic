@@ -3,6 +3,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.services import mark_google_reconnect_required
 from apps.core.api.serializers import VersionedSerializer
 from apps.scheduling import selectors, services
 
@@ -35,7 +36,7 @@ class CalendarSyncView(APIView):
 class AgendaOptionsView(APIView):
     @extend_schema(responses=AgendaOptionsSerializer)
     def get(self, request):
-        return Response(AgendaOptionsSerializer(selectors.agenda_options()).data)
+        return Response(AgendaOptionsSerializer(selectors.agenda_options(user=request.user)).data)
 
 
 class ExternalEventListView(APIView):
@@ -43,11 +44,19 @@ class ExternalEventListView(APIView):
     def get(self, request):
         query = AgendaQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
-        return Response(
-            ExternalEventSerializer(
-                selectors.external_events(**query.validated_data), many=True
-            ).data
+        events, clinic_status, personal_status, personal_reconnect = selectors.external_events(
+            **query.validated_data, user=request.user
         )
+        if personal_reconnect:
+            mark_google_reconnect_required(user=request.user, grant_version=personal_reconnect)
+        response = Response(ExternalEventSerializer(events, many=True).data)
+        if clinic_status:
+            response["X-Clinic-Calendar-Status"] = clinic_status
+        if personal_status:
+            response["X-Personal-Calendar-Status"] = personal_status
+        if personal_reconnect:
+            response["X-Personal-Calendar-Status"] = "reconnect_required"
+        return response
 
 
 class AppointmentListView(APIView):

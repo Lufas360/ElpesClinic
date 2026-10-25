@@ -39,11 +39,10 @@ Linear: https://linear.app/elpesclinic/issue/TEE-11 · Owner: David Gregório an
 2. `tee-11/2-stored-grants` — encrypted per-staff grant (logic).
 3. `tee-11/3-google-oauth` — secure authorization and reconnect (logic).
 4. `tee-11/4-calendar-choice` — choose calendars and validate access (UI).
-5. `tee-11/5-provider-routing` — use the correct grant for reads and sync (logic).
-6. `tee-11/6-connection-states` — revocation, failures, mobile review (UI).
+5. `tee-11/5-provider-routing` — personal read routing and reconnection states (logic and UI; combines the former checkpoint 6 at the user's request to simplify the remaining work).
 
 ## Out of scope and open questions
 
 - Google account passwords, patient records, and unrelated Google APIs are out of scope.
-- The current clinic-wide server grant remains in use until the per-staff provider routing checkpoint is complete. The connection UI must not present that grant as a personal connection.
+- The clinic-wide server grant remains in use for clinic calendars and booking; selected personal calendars are read-only and use the owning staff member's grant.
 - Production activation still needs the clinic's OAuth client, authorized redirect URI, account ownership decision, and Google consent-screen publication. Refresh grants can be revoked or expire; permanent access cannot be promised.

@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts import selectors, services
+from apps.core.errors import DomainError
 
 from .serializers import (
     GoogleCalendarChoicesSerializer,
@@ -69,7 +70,16 @@ class GoogleOAuthCallbackView(APIView):
 class GoogleCalendarChoicesView(APIView):
     @extend_schema(responses=GoogleCalendarChoicesSerializer)
     def get(self, request):
-        return Response({"calendars": services.available_google_calendars(user=request.user)})
+        try:
+            calendars = services.available_google_calendars(user=request.user)
+        except services.GoogleConnectionAuthorizationRequired as error:
+            services.mark_google_reconnect_required(
+                user=request.user, grant_version=error.grant_version
+            )
+            raise DomainError(
+                {"code": error.code, "message": "Volte a ligar a conta Google."}
+            ) from error
+        return Response({"calendars": calendars})
 
 
 class GoogleCalendarSelectionView(APIView):
@@ -79,10 +89,15 @@ class GoogleCalendarSelectionView(APIView):
     def put(self, request):
         serializer = GoogleCalendarSelectionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        return Response(
-            {
-                "calendars": services.select_google_calendars(
-                    user=request.user, calendar_ids=serializer.validated_data["calendar_ids"]
-                )
-            }
-        )
+        try:
+            calendars = services.select_google_calendars(
+                user=request.user, calendar_ids=serializer.validated_data["calendar_ids"]
+            )
+        except services.GoogleConnectionAuthorizationRequired as error:
+            services.mark_google_reconnect_required(
+                user=request.user, grant_version=error.grant_version
+            )
+            raise DomainError(
+                {"code": error.code, "message": "Volte a ligar a conta Google."}
+            ) from error
+        return Response({"calendars": calendars})

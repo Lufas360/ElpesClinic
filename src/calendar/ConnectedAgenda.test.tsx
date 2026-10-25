@@ -27,26 +27,33 @@ let personalConnected = false;
 let selectionSaves: string[][] = [];
 let choiceFailure = false;
 let accessLost = false;
+let personalRevoked = false;
+let revocationViaEvents = false;
+let connectionStatusReads = 0;
+let clinicUnavailable = false;
+let personalUnavailable = false;
+let choiceRevoked = false;
 function setup() { render(<ApiProvider><App /></ApiProvider>); }
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-09-24T09:00:00Z'));
-  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; integrationMode = 'fake'; externalCode = 'server_error'; externalRecords = []; existingContacts = []; postFailure = false; postDomain = false; pausePost = false; finishPost = undefined; bodies = []; ranges = []; oauthStarts = 0; personalConnected = false; selectionSaves = []; choiceFailure = false; accessLost = false;
+  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; integrationMode = 'fake'; externalCode = 'server_error'; externalRecords = []; existingContacts = []; postFailure = false; postDomain = false; pausePost = false; finishPost = undefined; bodies = []; ranges = []; oauthStarts = 0; personalConnected = false; selectionSaves = []; choiceFailure = false; accessLost = false; personalRevoked = false; revocationViaEvents = false; connectionStatusReads = 0; clinicUnavailable = false; personalUnavailable = false; choiceRevoked = false;
   window.history.replaceState(null, '', '/#agenda');
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
   vi.stubGlobal('fetch', vi.fn(async (request: Request) => {
     const url = new URL(request.url); let body: unknown = {};
     if (url.pathname.endsWith('/me')) body = { id: 'staff-test', username: 'staff', display_name: 'Equipa Teste', role: 'STAFF' };
-    if (url.pathname.endsWith('/agenda/options')) body = { calendars: [{ id: row.calendar, label: 'Clínica', time_zone: 'Europe/Lisbon' }], services: [{ id: 'service-test', label: 'Consulta API' }], contacts: existingContacts, integrations: integrationMode, connection_state: disconnected ? 'DISCONNECTED' : integrationMode === 'fake' ? 'DEMO' : 'CONFIGURED' };
-    if (url.pathname.endsWith('/calendar-events')) { body = externalRecords; if (externalFailure) return new Response(JSON.stringify({ error: { code: externalCode, message: 'Falha externa' } }), { status: 500, headers: { 'Content-Type': 'application/json' } }); }
+    if (url.pathname.endsWith('/agenda/options')) body = { calendars: [{ id: row.calendar, label: 'Clínica', time_zone: 'Europe/Lisbon' }], personal_calendars: personalConnected ? [{ id: 'personal-row', label: 'Pessoal' }] : [], services: [{ id: 'service-test', label: 'Consulta API' }], contacts: existingContacts, integrations: integrationMode, connection_state: disconnected ? 'DISCONNECTED' : integrationMode === 'fake' ? 'DEMO' : 'CONFIGURED' };
+    if (url.pathname.endsWith('/calendar-events')) { body = externalRecords; if (externalFailure) return new Response(JSON.stringify({ error: { code: externalCode, message: 'Falha externa' } }), { status: 500, headers: { 'Content-Type': 'application/json' } }); if (personalRevoked || clinicUnavailable || personalUnavailable) return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json', ...(personalRevoked ? { 'X-Personal-Calendar-Status': 'reconnect_required' } : {}), ...(personalUnavailable ? { 'X-Personal-Calendar-Status': 'unavailable' } : {}), ...(clinicUnavailable ? { 'X-Clinic-Calendar-Status': 'unavailable' } : {}) } }); }
     if (url.pathname.endsWith('/appointments') && request.method === 'GET') {
       ranges.push(url.search); body = records;
       if (fail) return new Response(JSON.stringify({ error: { code: 'server_error', message: 'Falha de teste' } }), { status: 500, headers: { 'Content-Type': 'application/json' } });
     }
     if (url.pathname.endsWith('/appointments') && request.method === 'POST') { const sent = await request.json(); bodies.push(sent); if(postDomain) return new Response(JSON.stringify({error:{code:'domain_error',message:'Escolha um horário futuro.'}}),{status:400,headers:{'Content-Type':'application/json'}}); if (postFailure) throw new TypeError('Falha de rede de teste'); if (pausePost) await new Promise<void>((resolve) => { finishPost = resolve; }); records = [{ ...row, contact: sent.contact ?? row.contact, contact_name: sent.contact ? existingContacts.find((item) => item.id === sent.contact)?.display_name : sent.contact_name }]; body = records[0]; }
     if (url.pathname.endsWith('/calendars/sync')) body = { synced: 1 };
-    if (url.pathname.endsWith('/google-calendar/connection')) body = { state: personalConnected ? 'CONNECTED' : 'DISCONNECTED', connected_at: personalConnected ? '2026-09-24T09:00:00Z' : null };
+    if (url.pathname.endsWith('/google-calendar/connection')) { connectionStatusReads += 1; body = { state: personalRevoked && (!revocationViaEvents || connectionStatusReads > 1) ? 'RECONNECT_REQUIRED' : personalConnected ? 'CONNECTED' : 'DISCONNECTED', connected_at: personalConnected || personalRevoked ? '2026-09-24T09:00:00Z' : null }; }
     if (url.pathname.endsWith('/google-calendar/calendars')) {
+      if (choiceRevoked) { personalRevoked = true; return new Response(JSON.stringify({ error: { code: 'calendar_authorization_required', message: 'Volte a ligar' } }), { status: 400, headers: { 'Content-Type': 'application/json' } }); }
       if (choiceFailure) return new Response(JSON.stringify({ error: { code: 'provider_unavailable', message: 'Falha de teste' } }), { status: 503, headers: { 'Content-Type': 'application/json' } });
       body = { calendars: [{ id: 'personal@example.invalid', label: 'Pessoal', time_zone: 'Europe/Lisbon', selected: false, accessible: true }, ...(accessLost ? [{ id: 'lost@example.invalid', label: 'Perdido', time_zone: 'Europe/Lisbon', selected: true, accessible: false }] : [])] };
     }
@@ -193,6 +200,41 @@ it('shows lost access and lets staff remove the inaccessible calendar', async ()
   expect(within(dialog).getByRole('checkbox', { name: /Perdido/ })).toBeDisabled();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar calendários' }));
   await waitFor(() => expect(selectionSaves).toEqual([[]]));
+});
+
+it('shows selected personal events with their calendar label', async () => {
+  integrationMode = 'live'; personalConnected = true;
+  externalRecords = [{ id: 'personal-event', calendar: 'personal-row', title: 'Evento pessoal Teste', starts_at: '2026-09-24T13:00:00Z', ends_at: '2026-09-24T14:00:00Z' }];
+  setup();
+  expect(await screen.findByRole('button', { name: /Evento pessoal Teste/ })).toBeInTheDocument();
+  expect(screen.getByText('Conta Google pessoal ligada')).toBeInTheDocument();
+});
+
+it.each(['clinic', 'personal'])('keeps available events visible when the %s feed times out', async (failingGrant) => {
+  integrationMode = 'live'; personalConnected = true;
+  clinicUnavailable = failingGrant === 'clinic'; personalUnavailable = failingGrant === 'personal';
+  externalRecords = [{ id: 'available-event', calendar: failingGrant === 'clinic' ? 'personal-row' : row.calendar, title: 'Evento disponível Teste', starts_at: '2026-09-24T13:00:00Z', ends_at: '2026-09-24T14:00:00Z' }];
+  setup();
+  expect(await screen.findByRole('button', { name: /Evento disponível Teste/ })).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent(/Não foi possível ler todos os eventos/);
+});
+
+it('offers reconnection when the personal grant was revoked', async () => {
+  integrationMode = 'live'; personalConnected = true; personalRevoked = true; revocationViaEvents = true; setup();
+  expect(await screen.findByText(/ligação Google pessoal perdeu a autorização/)).toBeInTheDocument();
+  expect(connectionStatusReads).toBeGreaterThan(1);
+  expect(screen.getByRole('button', { name: 'Nova consulta' })).toBeEnabled();
+  expect(screen.queryByText(/Calendário da clínica por configurar/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Voltar a ligar Google Calendar' }));
+  expect(screen.getByRole('dialog', { name: 'Ligar Google Calendar' })).toHaveTextContent('autorização Google expirada');
+});
+
+it('updates the connection state when listing calendar choices loses authorization', async () => {
+  integrationMode = 'live'; personalConnected = true; choiceRevoked = true; setup();
+  fireEvent.click(await screen.findByRole('button', { name: 'Gerir Google Calendar' }));
+  const dialog = screen.getByRole('dialog');
+  expect(await within(dialog).findByText(/autorização Google expirada/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Voltar a ligar Google Calendar' })).toBeEnabled();
 });
 
 it.each([
