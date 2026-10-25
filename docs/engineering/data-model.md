@@ -37,6 +37,15 @@ It revises the TEE-39 model (`docs/engineering/data-model/onda-model.json`) afte
 | `connected_at` | DateTime | last successful authorization |
 | `last_verified_at` | DateTime, null | most recent successful Google read |
 
+**GoogleCalendarSelection** (private calendar choices for one connection)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `connection` | FK GoogleCalendarConnection | owner of this selection |
+| `google_calendar_id` | Char(255) | unique within one connection |
+| `label` | Char(120) | latest Google Calendar List label |
+| `time_zone` | Char(64) | Google Calendar List time zone |
+
 ## contacts
 
 **Contact**

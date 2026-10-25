@@ -45,3 +45,22 @@ class GoogleCalendarConnection(BaseModel):
 
     def __str__(self) -> str:
         return f"Google Calendar connection {self.id}"
+
+
+class GoogleCalendarSelection(BaseModel):
+    """A calendar explicitly chosen by the connection owner for their private Agenda."""
+
+    connection = models.ForeignKey(
+        GoogleCalendarConnection, on_delete=models.PROTECT, related_name="selected_calendars"
+    )
+    google_calendar_id = models.CharField(max_length=255)
+    label = models.CharField(max_length=120)
+    time_zone = models.CharField(max_length=64, default="Europe/Lisbon")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "google_calendar_id"],
+                name="google_selection_connection_calendar_unique",
+            )
+        ]

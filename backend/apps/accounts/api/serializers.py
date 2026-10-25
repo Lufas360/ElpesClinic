@@ -25,3 +25,21 @@ class GoogleOAuthCallbackQuerySerializer(serializers.Serializer):
 
 class GoogleOAuthStartSerializer(serializers.Serializer):
     authorization_url = serializers.URLField()
+
+
+class GoogleCalendarChoiceSerializer(serializers.Serializer):
+    id = serializers.CharField()
+    label = serializers.CharField()
+    time_zone = serializers.CharField()
+    selected = serializers.BooleanField()
+    accessible = serializers.BooleanField()
+
+
+class GoogleCalendarChoicesSerializer(serializers.Serializer):
+    calendars = GoogleCalendarChoiceSerializer(many=True)
+
+
+class GoogleCalendarSelectionSerializer(serializers.Serializer):
+    calendar_ids = serializers.ListField(
+        child=serializers.CharField(max_length=255), allow_empty=True
+    )

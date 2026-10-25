@@ -7,7 +7,13 @@ from rest_framework.views import APIView
 
 from apps.accounts import selectors, services
 
-from .serializers import GoogleConnectionStatusSerializer, GoogleOAuthStartSerializer, MeSerializer
+from .serializers import (
+    GoogleCalendarChoicesSerializer,
+    GoogleCalendarSelectionSerializer,
+    GoogleConnectionStatusSerializer,
+    GoogleOAuthStartSerializer,
+    MeSerializer,
+)
 
 
 @method_decorator(ensure_csrf_cookie, name="dispatch")
@@ -58,3 +64,25 @@ class GoogleOAuthCallbackView(APIView):
             result = "invalid_state"
         location = "/#agenda" if result == "connected" else f"/?google_calendar={result}#agenda"
         return HttpResponseRedirect(location)
+
+
+class GoogleCalendarChoicesView(APIView):
+    @extend_schema(responses=GoogleCalendarChoicesSerializer)
+    def get(self, request):
+        return Response({"calendars": services.available_google_calendars(user=request.user)})
+
+
+class GoogleCalendarSelectionView(APIView):
+    @extend_schema(
+        request=GoogleCalendarSelectionSerializer, responses=GoogleCalendarChoicesSerializer
+    )
+    def put(self, request):
+        serializer = GoogleCalendarSelectionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(
+            {
+                "calendars": services.select_google_calendars(
+                    user=request.user, calendar_ids=serializer.validated_data["calendar_ids"]
+                )
+            }
+        )

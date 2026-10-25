@@ -1,11 +1,27 @@
-import { useEffect, useRef } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import { startGoogleOAuth } from '../api/googleCalendar';
+import { useEffect, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { googleCalendarChoices, saveGoogleCalendarSelection, startGoogleOAuth } from '../api/googleCalendar';
+import { queryKeys } from '../api/queries';
 import './appointment-form.css';
 
-export default function CalendarConnectionDialog({ onDismiss, demonstration }: { onDismiss: () => void; demonstration: boolean }) {
+export default function CalendarConnectionDialog({ onDismiss, demonstration, connected }: { onDismiss: () => void; demonstration: boolean; connected: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const client = useQueryClient();
+  const [selected, setSelected] = useState<string[]>([]);
+  const [selectionChanged, setSelectionChanged] = useState(false);
+  const choices = useQuery({ queryKey: [...queryKeys.googleConnection, 'calendars'],
+    queryFn: googleCalendarChoices, enabled: connected, retry: false });
+  useEffect(() => {
+    if (choices.data && !selectionChanged) setSelected(choices.data.calendars.filter((item) => item.selected && item.accessible).map((item) => item.id));
+  }, [choices.data, selectionChanged]);
+  const save = useMutation({ mutationFn: saveGoogleCalendarSelection,
+    onSuccess: ({ calendars }) => {
+      setSelected(calendars.filter((item) => item.selected && item.accessible).map((item) => item.id));
+      setSelectionChanged(false);
+      client.invalidateQueries({ queryKey: queryKeys.agenda });
+      client.invalidateQueries({ queryKey: [...queryKeys.googleConnection, 'calendars'] });
+    }, retry: false });
   const authorization = useMutation({
     mutationFn: startGoogleOAuth,
     onSuccess: ({ authorization_url }) => window.location.assign(authorization_url),
@@ -30,14 +46,30 @@ export default function CalendarConnectionDialog({ onDismiss, demonstration }: {
       <div className="sheet-handle" aria-hidden="true" />
       <button ref={close} type="button" className="booking-close" aria-label="Fechar janela" onClick={dismiss}>×</button>
       <p className="eyebrow">ELPES CLINIC / GOOGLE CALENDAR</p>
-      <h2 id="calendar-connection-title">{demonstration ? 'Como ligar Google Calendar' : 'Ligar Google Calendar'}</h2>
-      <p>Estado: conta Google pessoal por ligar</p>
-      <p>A Google pedirá acesso aos eventos dos seus calendários. Esta autorização permite ler e alterar eventos. Depois poderá escolher quais aparecem na Agenda. A sua palavra-passe Google nunca é pedida aqui.</p>
-      <p className="booking-note">{demonstration ? 'A ligação real não está disponível na demonstração.' : 'Será encaminhado para a Google para autorizar esta ligação.'}</p>
+      <h2 id="calendar-connection-title">{demonstration ? 'Como ligar Google Calendar' : connected ? 'Gerir Google Calendar' : 'Ligar Google Calendar'}</h2>
+      <p>Estado: {connected ? 'conta Google pessoal ligada' : 'conta Google pessoal por ligar'}</p>
+      <p>{connected ? 'A conta Google autorizou o acesso aos eventos dos seus calendários.' : 'A Google pedirá acesso aos eventos dos seus calendários.'} Esta autorização permite ler e alterar eventos. {connected ? 'Escolha abaixo quais aparecem na Agenda.' : 'Depois poderá escolher quais aparecem na Agenda.'} A sua palavra-passe Google nunca é pedida aqui.</p>
+      <p className="booking-note">{demonstration ? 'A ligação real não está disponível na demonstração.' : connected ? 'Pode voltar a ligar a conta se perder o acesso.' : 'Será encaminhado para a Google para autorizar esta ligação.'}</p>
       {authorization.error && <p role="alert">Não foi possível iniciar a ligação Google. Confirme a configuração e tente novamente.</p>}
+      {connected && <section aria-label="Calendários Google disponíveis">
+        <p>Escolha os calendários que pretende mostrar na sua Agenda.</p>
+        {choices.isPending && <p role="status">A carregar calendários…</p>}
+        {choices.error && <p role="alert">Não foi possível obter os calendários Google. Tente voltar a ligar a conta.</p>}
+        {choices.data?.calendars.some((item) => !item.accessible) && <p role="alert">Perdeu o acesso a um calendário selecionado. Guarde a seleção para o remover ou volte a ligar a conta.</p>}
+        {choices.data?.calendars.map((item) => <label key={item.id} className="calendar-choice">
+          <input type="checkbox" checked={selected.includes(item.id)} disabled={save.isPending || !item.accessible} onChange={(event) => {
+            setSelectionChanged(true);
+            save.reset();
+            setSelected((current) => event.target.checked ? [...current, item.id] : current.filter((id) => id !== item.id));
+          }} /> {item.label}{!item.accessible && ' · Sem acesso'}
+        </label>)}
+        {save.error && <p role="alert">Não foi possível guardar os calendários. Tente novamente.</p>}
+        {save.isSuccess && <p role="status">Calendários guardados.</p>}
+      </section>}
       <div className="booking-actions">
         <button type="button" className="secondary-button" onClick={dismiss}><span>Fechar</span></button>
-        <button type="button" className="primary-button" disabled={demonstration || authorization.isPending} onClick={() => authorization.mutate()}><span>{authorization.isPending ? 'A ligar…' : 'Continuar com Google'}</span></button>
+        {connected && <button type="button" className="primary-button" disabled={!choices.data || choices.isFetching || save.isPending} onClick={() => save.mutate(selected)}><span>{save.isPending ? 'A guardar…' : 'Guardar calendários'}</span></button>}
+        <button type="button" className={connected ? 'secondary-button' : 'primary-button'} disabled={demonstration || authorization.isPending} onClick={() => authorization.mutate()}><span>{authorization.isPending ? 'A ligar…' : connected ? 'Voltar a ligar Google' : 'Continuar com Google'}</span></button>
       </div>
     </div>
   </dialog>;

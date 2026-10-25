@@ -23,10 +23,14 @@ let pausePost = false;
 let bodies: Record<string, unknown>[] = [];
 let ranges: string[] = [];
 let oauthStarts = 0;
+let personalConnected = false;
+let selectionSaves: string[][] = [];
+let choiceFailure = false;
+let accessLost = false;
 function setup() { render(<ApiProvider><App /></ApiProvider>); }
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-09-24T09:00:00Z'));
-  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; integrationMode = 'fake'; externalCode = 'server_error'; externalRecords = []; existingContacts = []; postFailure = false; postDomain = false; pausePost = false; finishPost = undefined; bodies = []; ranges = []; oauthStarts = 0;
+  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; integrationMode = 'fake'; externalCode = 'server_error'; externalRecords = []; existingContacts = []; postFailure = false; postDomain = false; pausePost = false; finishPost = undefined; bodies = []; ranges = []; oauthStarts = 0; personalConnected = false; selectionSaves = []; choiceFailure = false; accessLost = false;
   window.history.replaceState(null, '', '/#agenda');
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
@@ -41,6 +45,12 @@ beforeEach(() => {
     }
     if (url.pathname.endsWith('/appointments') && request.method === 'POST') { const sent = await request.json(); bodies.push(sent); if(postDomain) return new Response(JSON.stringify({error:{code:'domain_error',message:'Escolha um horário futuro.'}}),{status:400,headers:{'Content-Type':'application/json'}}); if (postFailure) throw new TypeError('Falha de rede de teste'); if (pausePost) await new Promise<void>((resolve) => { finishPost = resolve; }); records = [{ ...row, contact: sent.contact ?? row.contact, contact_name: sent.contact ? existingContacts.find((item) => item.id === sent.contact)?.display_name : sent.contact_name }]; body = records[0]; }
     if (url.pathname.endsWith('/calendars/sync')) body = { synced: 1 };
+    if (url.pathname.endsWith('/google-calendar/connection')) body = { state: personalConnected ? 'CONNECTED' : 'DISCONNECTED', connected_at: personalConnected ? '2026-09-24T09:00:00Z' : null };
+    if (url.pathname.endsWith('/google-calendar/calendars')) {
+      if (choiceFailure) return new Response(JSON.stringify({ error: { code: 'provider_unavailable', message: 'Falha de teste' } }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+      body = { calendars: [{ id: 'personal@example.invalid', label: 'Pessoal', time_zone: 'Europe/Lisbon', selected: false, accessible: true }, ...(accessLost ? [{ id: 'lost@example.invalid', label: 'Perdido', time_zone: 'Europe/Lisbon', selected: true, accessible: false }] : [])] };
+    }
+    if (url.pathname.endsWith('/google-calendar/calendars/selection')) { selectionSaves.push((await request.json()).calendar_ids); body = { calendars: [{ id: 'personal@example.invalid', label: 'Pessoal', time_zone: 'Europe/Lisbon', selected: true, accessible: true }] }; }
     if (url.pathname.endsWith('/google-calendar/oauth/start')) { oauthStarts += 1; body = { authorization_url: `${window.location.origin}/#oauth-started` }; }
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }));
@@ -150,6 +160,39 @@ it('uses the authorization URL returned by the start endpoint', async () => {
   fireEvent.click(within(dialog).getByRole('button', { name: 'Continuar com Google' }));
   await waitFor(() => expect(oauthStarts).toBe(1));
   await waitFor(() => expect(window.location.hash).toBe('#oauth-started'));
+});
+
+it('lets the connected staff member select an accessible Google calendar', async () => {
+  integrationMode = 'live'; personalConnected = true; setup();
+  const connect = await screen.findByRole('button', { name: 'Gerir Google Calendar' });
+  fireEvent.click(connect);
+  const dialog = screen.getByRole('dialog', { name: 'Gerir Google Calendar' });
+  const choice = await within(dialog).findByRole('checkbox', { name: 'Pessoal' });
+  fireEvent.click(choice);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar calendários' }));
+  await waitFor(() => expect(selectionSaves).toEqual([['personal@example.invalid']]));
+  expect(await within(dialog).findByText('Calendários guardados.')).toBeInTheDocument();
+  fireEvent.click(choice);
+  expect(within(dialog).queryByText('Calendários guardados.')).not.toBeInTheDocument();
+});
+
+it('cannot erase choices when the available Google calendars fail to load', async () => {
+  integrationMode = 'live'; personalConnected = true; choiceFailure = true; setup();
+  fireEvent.click(await screen.findByRole('button', { name: 'Gerir Google Calendar' }));
+  const dialog = screen.getByRole('dialog', { name: 'Gerir Google Calendar' });
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('Não foi possível obter');
+  expect(within(dialog).getByRole('button', { name: 'Guardar calendários' })).toBeDisabled();
+  expect(selectionSaves).toEqual([]);
+});
+
+it('shows lost access and lets staff remove the inaccessible calendar', async () => {
+  integrationMode = 'live'; personalConnected = true; accessLost = true; setup();
+  fireEvent.click(await screen.findByRole('button', { name: 'Gerir Google Calendar' }));
+  const dialog = screen.getByRole('dialog', { name: 'Gerir Google Calendar' });
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('Perdeu o acesso');
+  expect(within(dialog).getByRole('checkbox', { name: /Perdido/ })).toBeDisabled();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar calendários' }));
+  await waitFor(() => expect(selectionSaves).toEqual([[]]));
 });
 
 it.each([

@@ -9,10 +9,10 @@ from django.utils import timezone
 from apps.core.errors import DomainError
 from apps.core.models import AuditEvent
 from apps.core.services import record_audit
-from apps.integrations import google_oauth
+from apps.integrations import google_oauth, providers
 from apps.integrations.errors import ProviderError, ProviderUnavailable
 
-from .models import GoogleCalendarConnection, User
+from .models import GoogleCalendarConnection, GoogleCalendarSelection, User
 
 
 @transaction.atomic
@@ -22,18 +22,26 @@ def save_google_connection(
     """Persist a server-obtained grant. Never expose this service as a token-taking API."""
     if not all((google_subject, account_email, refresh_token, scopes)):
         raise ValueError("A complete Google grant is required.")
-    row, created = GoogleCalendarConnection.objects.update_or_create(
+    values = {
+        "google_subject": google_subject,
+        "account_email": account_email,
+        "refresh_token": refresh_token,
+        "scopes": scopes,
+        "state": GoogleCalendarConnection.State.CONNECTED,
+        "connected_at": timezone.now(),
+        "last_verified_at": None,
+    }
+    row, created = GoogleCalendarConnection.objects.select_for_update().get_or_create(
         user=actor,
-        defaults={
-            "google_subject": google_subject,
-            "account_email": account_email,
-            "refresh_token": refresh_token,
-            "scopes": scopes,
-            "state": GoogleCalendarConnection.State.CONNECTED,
-            "connected_at": timezone.now(),
-            "last_verified_at": None,
-        },
+        defaults=values,
     )
+    if not created:
+        changed_account = row.google_subject != google_subject
+        for field, value in values.items():
+            setattr(row, field, value)
+        row.save()
+        if changed_account:
+            row.selected_calendars.all().delete()
     record_audit(
         actor=actor,
         action=AuditEvent.Action.LINK if created else AuditEvent.Action.UPDATE,
@@ -111,3 +119,82 @@ def complete_google_oauth(*, user: User, session, state: str, code: str, error: 
         scopes=token["scope"],
     )
     return "connected"
+
+
+def available_google_calendars(
+    *, user: User, connection: GoogleCalendarConnection | None = None
+) -> list[dict]:
+    connection = (
+        connection
+        or GoogleCalendarConnection.objects.filter(
+            user=user, state=GoogleCalendarConnection.State.CONNECTED
+        ).first()
+    )
+    if connection is None:
+        raise DomainError(
+            {"code": "calendar_authorization_required", "message": "Ligue a conta Google."}
+        )
+    try:
+        remote = providers.calendar_for_connection(connection).list_calendars()
+    except ProviderError as error:
+        raise DomainError(
+            {"code": error.code, "message": "Não foi possível ler os calendários Google."}
+        ) from error
+    selected_rows = list(connection.selected_calendars.all())
+    selected = {row.google_calendar_id for row in selected_rows}
+    available = [
+        {
+            "id": item["id"],
+            "label": item.get("summary", item["id"])[:120],
+            "time_zone": item.get("timeZone", "Europe/Lisbon"),
+            "selected": item["id"] in selected,
+            "accessible": True,
+        }
+        for item in remote
+        if isinstance(item, dict)
+        and item.get("id")
+        and item.get("accessRole") in {"reader", "writer", "owner"}
+    ]
+    accessible_ids = {item["id"] for item in available}
+    available.extend(
+        {
+            "id": row.google_calendar_id,
+            "label": row.label,
+            "time_zone": row.time_zone,
+            "selected": True,
+            "accessible": False,
+        }
+        for row in selected_rows
+        if row.google_calendar_id not in accessible_ids
+    )
+    return available
+
+
+@transaction.atomic
+def select_google_calendars(*, user: User, calendar_ids: list[str]) -> list[dict]:
+    connection = (
+        GoogleCalendarConnection.objects.select_for_update()
+        .filter(user=user, state=GoogleCalendarConnection.State.CONNECTED)
+        .first()
+    )
+    if connection is None:
+        raise DomainError(
+            {"code": "calendar_authorization_required", "message": "Ligue a conta Google."}
+        )
+    available = available_google_calendars(user=user, connection=connection)
+    by_id = {item["id"]: item for item in available if item["accessible"]}
+    if len(calendar_ids) != len(set(calendar_ids)) or not set(calendar_ids).issubset(by_id):
+        raise DomainError(
+            {"code": "calendar_access_denied", "message": "Escolha calendários a que tem acesso."}
+        )
+    connection.selected_calendars.exclude(google_calendar_id__in=calendar_ids).delete()
+    for identifier in calendar_ids:
+        item = by_id[identifier]
+        GoogleCalendarSelection.objects.update_or_create(
+            connection=connection,
+            google_calendar_id=identifier,
+            defaults={"label": item["label"], "time_zone": item["time_zone"]},
+        )
+    return [
+        {**item, "selected": item["id"] in calendar_ids} for item in available if item["accessible"]
+    ]

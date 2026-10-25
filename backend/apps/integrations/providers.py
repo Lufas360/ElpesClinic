@@ -32,6 +32,15 @@ def calendar() -> CalendarProvider:
     )
 
 
+def calendar_for_connection(connection):
+    """Use the owning staff member's encrypted grant; never cache it across users."""
+    return GoogleCalendar(
+        client_id=settings.GOOGLE_CLIENT_ID,
+        client_secret=settings.GOOGLE_CLIENT_SECRET,
+        refresh_token=connection.refresh_token,
+    )
+
+
 @cache
 def messaging() -> MessagingProvider:
     return FakeMessaging() if settings.INTEGRATIONS == "fake" else _live("Meta messaging (TEE-57)")

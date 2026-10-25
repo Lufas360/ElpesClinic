@@ -5,7 +5,13 @@ import { api, unwrap } from './client';
 export const queryKeys = {
   me: ['me'] as const,
   agenda: ['agenda'] as const,
+  googleConnection: ['google-connection'] as const,
 };
+
+export function useGoogleConnection() {
+  return useQuery({ queryKey: queryKeys.googleConnection,
+    queryFn: () => unwrap(api.GET('/api/v1/google-calendar/connection')), retry: false });
+}
 
 /** The signed-in staff member (GET /api/v1/me). */
 export function useMe() {

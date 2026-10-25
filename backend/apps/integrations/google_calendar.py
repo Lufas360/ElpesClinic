@@ -117,6 +117,20 @@ class GoogleCalendar:
             raise ProviderUnavailable()
         return body
 
+    def list_calendars(self):
+        """Calendar List includes the caller's access role; read only accessible entries."""
+        result = []
+        page_token = None
+        while True:
+            query = {"maxResults": 250}
+            if page_token:
+                query["pageToken"] = page_token
+            data = self._request("GET", "/calendar/v3/users/me/calendarList?" + urlencode(query))
+            result.extend(data.get("items", []))
+            page_token = data.get("nextPageToken")
+            if not page_token:
+                return result
+
     @staticmethod
     def _path(calendar_id, event_id=None):
         path = f"/calendar/v3/calendars/{quote(calendar_id, safe='')}/events"

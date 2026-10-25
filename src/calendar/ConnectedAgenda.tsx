@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { syncCalendars } from '../api/booking';
-import { queryKeys, useAgendaOptions, useAppointments, useExternalEvents, useMe } from '../api/queries';
+import { queryKeys, useAgendaOptions, useAppointments, useExternalEvents, useGoogleConnection, useMe } from '../api/queries';
 import { lisbonInstant } from '../api/booking';
 import { ApiError } from '../api/client';
 import type { DemoAppointment } from './demoAppointments';
@@ -31,6 +31,8 @@ export default function ConnectedAgenda({ query = '' }: { query?: string }) {
   const next = new Date(`${month}-01T12:00:00Z`); next.setUTCMonth(next.getUTCMonth() + 1);
   const end = lisbonInstant(next.toISOString().slice(0, 10), '00:00');
   const appointments = useAppointments(start, end), external = useExternalEvents(start, end), options = useAgendaOptions(), me = useMe();
+  const googleConnection = useGoogleConnection();
+  const personalConnected = googleConnection.data?.state === 'CONNECTED';
   const refresh = () => client.invalidateQueries({ queryKey: queryKeys.agenda });
   const sync = useMutation({ mutationFn: syncCalendars, onSuccess: refresh, retry: false });
   const initialized = useRef(false);
@@ -52,13 +54,13 @@ export default function ConnectedAgenda({ query = '' }: { query?: string }) {
       {oauthResult && <p role={oauthResult === 'connected' ? 'status' : 'alert'}>{oauthResult === 'connected' ? 'Conta Google ligada. Escolha os calendários que pretende ver.' : oauthMessage[oauthResult] ?? 'Não foi possível concluir a ligação Google. Tente novamente.'}</p>}
       <p role={error || disconnected ? 'alert' : 'status'}>{disconnected ? 'Calendário da clínica por configurar ou renovar. Contacte a administração.' : loading ? 'A carregar consultas…' : error ? 'Não foi possível carregar as consultas. Tente atualizar.' : options.data?.integrations === 'fake' ? 'Demonstração · dados guardados no backend.' : 'Calendário da clínica · dados guardados.'}</p>
       {options.data && <div className="agenda-connection">
-        <span>{options.data.integrations === 'fake' ? 'Ligação pessoal indisponível na demonstração' : 'Conta Google pessoal por ligar'}</span>
-        <button ref={connectionTrigger} type="button" className="calendar-control" onClick={() => setShowConnection(true)}>{options.data.integrations === 'fake' ? 'Como ligar Google Calendar' : 'Ligar Google Calendar'}</button>
+        <span>{options.data.integrations === 'fake' ? 'Ligação pessoal indisponível na demonstração' : personalConnected ? 'Conta Google pessoal ligada' : 'Conta Google pessoal por ligar'}</span>
+        <button ref={connectionTrigger} type="button" className="calendar-control" onClick={() => setShowConnection(true)}>{options.data.integrations === 'fake' ? 'Como ligar Google Calendar' : personalConnected ? 'Gerir Google Calendar' : 'Ligar Google Calendar'}</button>
       </div>}
       <button className="calendar-control" disabled={sync.isPending} onClick={() => sync.mutate()}>{sync.isPending ? 'A atualizar…' : 'Atualizar agenda'}</button>
       {sync.error && <p role="alert">Não foi possível sincronizar o calendário. {sync.error.message}</p>}
     </div>}
     renderBooking={(dismiss, created) => <ConnectedBookingForm draft={draft.current} onDismiss={dismiss} onCreated={async (date) => { created(date); await refresh(); }} />}
     renderDetails={(appointment, close) => { const row = appointments.data?.find((item) => item.id === appointment.id); return row ? <ConnectedAppointmentDetails key={row.id} row={row} appointment={appointment} onClose={close} refresh={refresh} /> : <AppointmentDetails appointment={appointment} onClose={close} connected />; }}
-  />{showConnection && <CalendarConnectionDialog demonstration={options.data?.integrations === 'fake'} onDismiss={() => { setShowConnection(false); connectionTrigger.current?.focus(); }} />}</>;
+  />{showConnection && <CalendarConnectionDialog demonstration={options.data?.integrations === 'fake'} connected={personalConnected} onDismiss={() => { setShowConnection(false); connectionTrigger.current?.focus(); }} />}</>;
 }
