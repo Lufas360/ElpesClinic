@@ -24,6 +24,19 @@ It revises the TEE-39 model (`docs/engineering/data-model/onda-model.json`) afte
 | `role` | `Role`: STAFF, ADMIN | default STAFF ([rgpd-tecnico.md](rgpd-tecnico.md) §2) |
 | `is_active` | Bool | inherited; users are deactivated, never deleted |
 
+**GoogleCalendarConnection** (one per staff user; server-side OAuth grant)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `user` | OneToOne User | staff owner; protected from deletion |
+| `google_subject` 🔒 | encrypted text | stable Google account ID; never sent to other staff |
+| `account_email` 🔒 | encrypted text | account label for the owner, when needed |
+| `refresh_token` 🔒 | encrypted text | offline grant; server-only, never serialized or logged |
+| `scopes` | Text | granted Google scopes |
+| `state` | CONNECTED, RECONNECT_REQUIRED | provider access state |
+| `connected_at` | DateTime | last successful authorization |
+| `last_verified_at` | DateTime, null | most recent successful Google read |
+
 ## contacts
 
 **Contact**
