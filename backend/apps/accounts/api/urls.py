@@ -1,10 +1,16 @@
 from django.urls import path
 
-from .views import GoogleConnectionStatusView, MeView
+from .views import GoogleConnectionStatusView, GoogleOAuthCallbackView, GoogleOAuthStartView, MeView
 
 urlpatterns = [
     path("me", MeView.as_view(), name="me"),
     path(
         "google-calendar/connection", GoogleConnectionStatusView.as_view(), name="google-connection"
+    ),
+    path("google-calendar/oauth/start", GoogleOAuthStartView.as_view(), name="google-oauth-start"),
+    path(
+        "google-calendar/oauth/callback",
+        GoogleOAuthCallbackView.as_view(),
+        name="google-oauth-callback",
     ),
 ]

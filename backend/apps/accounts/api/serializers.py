@@ -15,3 +15,13 @@ class GoogleConnectionStatusSerializer(serializers.Serializer):
         choices=["DEMO", "DISCONNECTED", "CONNECTED", "RECONNECT_REQUIRED"]
     )
     connected_at = serializers.DateTimeField(allow_null=True)
+
+
+class GoogleOAuthCallbackQuerySerializer(serializers.Serializer):
+    state = serializers.CharField(required=False, allow_blank=True, default="", max_length=512)
+    code = serializers.CharField(required=False, allow_blank=True, default="", max_length=4096)
+    error = serializers.CharField(required=False, allow_blank=True, default="", max_length=128)
+
+
+class GoogleOAuthStartSerializer(serializers.Serializer):
+    authorization_url = serializers.URLField()

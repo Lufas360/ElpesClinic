@@ -17,6 +17,15 @@ export default function ConnectedAgenda({ query = '' }: { query?: string }) {
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Lisbon' }).format(new Date());
   const [month, setMonth] = useState(today.slice(0, 7));
   const [showConnection, setShowConnection] = useState(false);
+  const [oauthResult] = useState(() => new URLSearchParams(window.location.search).get('google_calendar'));
+  const oauthMessage: Record<string, string> = {
+    denied: 'A autorização Google foi recusada. Pode tentar ligar novamente.',
+    invalid_state: 'A ligação expirou ou não corresponde a esta sessão. Tente ligar novamente.',
+    authorization_required: 'A Google não concedeu o acesso necessário. Tente ligar novamente.',
+    permissions_missing: 'Faltam permissões necessárias para ler os calendários Google. Volte a ligar e aceite todas as permissões pedidas.',
+    offline_access_missing: 'A Google não concedeu acesso contínuo. Volte a ligar a conta para manter os calendários disponíveis.',
+    temporarily_unavailable: 'A Google está temporariamente indisponível. Tente novamente mais tarde.',
+  };
   const connectionTrigger = useRef<HTMLButtonElement>(null);
   const start = lisbonInstant(`${month}-01`, '00:00');
   const next = new Date(`${month}-01T12:00:00Z`); next.setUTCMonth(next.getUTCMonth() + 1);
@@ -40,6 +49,7 @@ export default function ConnectedAgenda({ query = '' }: { query?: string }) {
   return <><CalendarView query={query} today={today} records={records} onMonthChange={setMonth}
     unavailable={loading || !!error || !!disconnected}
     banner={<div className="connected-agenda-status">
+      {oauthResult && <p role={oauthResult === 'connected' ? 'status' : 'alert'}>{oauthResult === 'connected' ? 'Conta Google ligada. Escolha os calendários que pretende ver.' : oauthMessage[oauthResult] ?? 'Não foi possível concluir a ligação Google. Tente novamente.'}</p>}
       <p role={error || disconnected ? 'alert' : 'status'}>{disconnected ? 'Calendário da clínica por configurar ou renovar. Contacte a administração.' : loading ? 'A carregar consultas…' : error ? 'Não foi possível carregar as consultas. Tente atualizar.' : options.data?.integrations === 'fake' ? 'Demonstração · dados guardados no backend.' : 'Calendário da clínica · dados guardados.'}</p>
       {options.data && <div className="agenda-connection">
         <span>{options.data.integrations === 'fake' ? 'Ligação pessoal indisponível na demonstração' : 'Conta Google pessoal por ligar'}</span>

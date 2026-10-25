@@ -22,10 +22,11 @@ let finishPost: (() => void) | undefined;
 let pausePost = false;
 let bodies: Record<string, unknown>[] = [];
 let ranges: string[] = [];
+let oauthStarts = 0;
 function setup() { render(<ApiProvider><App /></ApiProvider>); }
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-09-24T09:00:00Z'));
-  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; integrationMode = 'fake'; externalCode = 'server_error'; externalRecords = []; existingContacts = []; postFailure = false; postDomain = false; pausePost = false; finishPost = undefined; bodies = []; ranges = [];
+  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; integrationMode = 'fake'; externalCode = 'server_error'; externalRecords = []; existingContacts = []; postFailure = false; postDomain = false; pausePost = false; finishPost = undefined; bodies = []; ranges = []; oauthStarts = 0;
   window.history.replaceState(null, '', '/#agenda');
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
@@ -40,6 +41,7 @@ beforeEach(() => {
     }
     if (url.pathname.endsWith('/appointments') && request.method === 'POST') { const sent = await request.json(); bodies.push(sent); if(postDomain) return new Response(JSON.stringify({error:{code:'domain_error',message:'Escolha um horário futuro.'}}),{status:400,headers:{'Content-Type':'application/json'}}); if (postFailure) throw new TypeError('Falha de rede de teste'); if (pausePost) await new Promise<void>((resolve) => { finishPost = resolve; }); records = [{ ...row, contact: sent.contact ?? row.contact, contact_name: sent.contact ? existingContacts.find((item) => item.id === sent.contact)?.display_name : sent.contact_name }]; body = records[0]; }
     if (url.pathname.endsWith('/calendars/sync')) body = { synced: 1 };
+    if (url.pathname.endsWith('/google-calendar/oauth/start')) { oauthStarts += 1; body = { authorization_url: `${window.location.origin}/#oauth-started` }; }
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }));
 });
@@ -135,10 +137,34 @@ it('offers personal Google connection without claiming the clinic grant belongs 
   expect(within(dialog).getByText(/acesso aos eventos/)).toBeInTheDocument();
   expect(within(dialog).getByText(/ler e alterar eventos/)).toBeInTheDocument();
   expect(within(dialog).getByText('Estado: conta Google pessoal por ligar')).toBeInTheDocument();
-  expect(within(dialog).getByRole('button', { name: 'Continuar com Google' })).toBeDisabled();
+  expect(within(dialog).getByRole('button', { name: 'Continuar com Google' })).toBeEnabled();
   fireEvent(dialog, new Event('cancel', { cancelable: true }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(connect).toHaveFocus();
+});
+
+it('uses the authorization URL returned by the start endpoint', async () => {
+  integrationMode = 'live'; setup();
+  fireEvent.click(await screen.findByRole('button', { name: 'Ligar Google Calendar' }));
+  const dialog = screen.getByRole('dialog', { name: 'Ligar Google Calendar' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Continuar com Google' }));
+  await waitFor(() => expect(oauthStarts).toBe(1));
+  await waitFor(() => expect(window.location.hash).toBe('#oauth-started'));
+});
+
+it.each([
+  ['denied', 'recusada'],
+  ['invalid_state', 'expirou'],
+  ['authorization_required', 'acesso necessário'],
+  ['permissions_missing', 'permissões necessárias'],
+  ['offline_access_missing', 'acesso contínuo'],
+  ['temporarily_unavailable', 'temporariamente indisponível'],
+])('explains OAuth callback %s and keeps retry available', async (result, wording) => {
+  integrationMode = 'live';
+  window.history.replaceState(null, '', `/?google_calendar=${result}#agenda`);
+  setup();
+  expect(await screen.findByRole('alert')).toHaveTextContent(wording);
+  expect(await screen.findByRole('button', { name: 'Ligar Google Calendar' })).toBeEnabled();
 });
 
 it('keeps the connection action available after a revoked or missing clinic grant', async () => {
