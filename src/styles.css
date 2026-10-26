@@ -705,6 +705,100 @@ h1 {
   color: var(--muted);
 }
 
+.conversation-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.conversation-header > div {
+  min-width: 0;
+}
+
+.conversation-header h2 {
+  overflow-wrap: anywhere;
+}
+
+.conversation-header .eyebrow {
+  margin-bottom: 5px;
+}
+
+.conversation-provider {
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  padding: 4px 7px;
+  color: var(--muted);
+  font: 10px var(--heading);
+  text-transform: uppercase;
+}
+
+.history-status {
+  color: var(--muted);
+}
+
+.message-history {
+  display: grid;
+  min-height: 0;
+  max-height: 360px;
+  gap: 12px;
+  margin: 0;
+  padding: 0 4px 0 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.message-bubble {
+  width: fit-content;
+  max-width: min(85%, 540px);
+  border: 1px solid var(--line);
+  padding: 12px 14px;
+  background: var(--wash);
+  color: var(--strong);
+  overflow-wrap: anywhere;
+}
+
+.message-bubble.outbound {
+  justify-self: end;
+  background: var(--panel);
+  border-color: var(--accent);
+}
+
+.message-bubble > p {
+  margin: 0;
+}
+
+.message-bubble footer,
+.history-pagination {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.message-bubble footer {
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.message-bubble footer span + span::before {
+  margin-right: 7px;
+  color: var(--line);
+  content: '·';
+}
+
+.history-pagination {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.history-pagination .secondary-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
 .footer {
   display: flex;
   justify-content: space-between;
@@ -920,6 +1014,14 @@ h1 {
 
   .conversation-stage {
     min-height: 260px;
+  }
+
+  .conversation-stage {
+    padding: 20px;
+  }
+
+  .message-history {
+    max-height: 340px;
   }
 }
 

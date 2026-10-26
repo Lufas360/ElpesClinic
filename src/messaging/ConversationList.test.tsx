@@ -12,7 +12,11 @@ function wrapper({ children }: { children: ReactNode }) {
 function respondWith(body: unknown) {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })),
+    vi.fn(async (request: Request) => new Response(JSON.stringify(
+      new URL(request.url).pathname.endsWith('/messages')
+        ? { count: 0, next: null, previous: null, results: [] }
+        : body,
+    ), { status: 200, headers: { 'Content-Type': 'application/json' } })),
   );
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Schemas } from '../api/client';
 import { useConversations } from '../api/queries';
+import { MessageHistory } from './MessageHistory';
 
 type Conversation = Schemas['Conversation'];
 
@@ -136,11 +137,7 @@ export function ConversationList() {
           />
         ))}
       </div>
-      <div className="conversation-stage" aria-live="polite">
-        <p className="eyebrow">CONVERSA SELECIONADA</p>
-        <h2>{selected.display_name}</h2>
-        <p>O histórico e as respostas serão apresentados no próximo checkpoint.</p>
-      </div>
+      <MessageHistory conversation={selected} />
     </section>
   );
 }
