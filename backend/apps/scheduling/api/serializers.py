@@ -135,3 +135,34 @@ class ExternalEventSerializer(serializers.Serializer):
     title = serializers.CharField()
     starts_at = serializers.DateTimeField()
     ends_at = serializers.DateTimeField()
+
+
+class ReconciliationItemSerializer(serializers.Serializer):
+    appointment_id = serializers.UUIDField(allow_null=True)
+    calendar = serializers.UUIDField()
+    calendar_name = serializers.CharField()
+    calendar_active = serializers.BooleanField()
+    google_event_id = serializers.CharField(allow_null=True)
+    appointment_state = serializers.CharField(allow_null=True)
+    sync_state = serializers.CharField(allow_null=True)
+    contact_name = serializers.CharField(allow_null=True)
+    title = serializers.CharField()
+    starts_at = serializers.DateTimeField()
+    ends_at = serializers.DateTimeField()
+    status = serializers.ChoiceField(
+        choices=[
+            "MATCHED",
+            "BACKEND_ONLY",
+            "GOOGLE_ONLY",
+            "UNVERIFIED",
+            "MOVED_IN_GOOGLE",
+            "CANCELLED_IN_GOOGLE",
+            "CANCELLED_IN_BACKEND",
+            "CANCELLED",
+        ]
+    )
+
+
+class ReconciliationInventorySerializer(serializers.Serializer):
+    items = ReconciliationItemSerializer(many=True)
+    unavailable_calendars = serializers.ListField(child=serializers.UUIDField())

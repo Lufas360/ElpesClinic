@@ -16,6 +16,7 @@ from .serializers import (
     CalendarSerializer,
     CancelSerializer,
     ExternalEventSerializer,
+    ReconciliationInventorySerializer,
     RescheduleSerializer,
     SyncResultSerializer,
 )
@@ -89,6 +90,15 @@ class AppointmentListView(APIView):
             actor=request.user,
         )
         return Response(AppointmentSerializer(appointment).data, status=status.HTTP_201_CREATED)
+
+
+class ReconciliationInventoryView(APIView):
+    @extend_schema(parameters=[AgendaQuerySerializer], responses=ReconciliationInventorySerializer)
+    def get(self, request):
+        query = AgendaQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        inventory = selectors.reconciliation_inventory(**query.validated_data)
+        return Response(ReconciliationInventorySerializer(inventory).data)
 
 
 class RescheduleView(APIView):
