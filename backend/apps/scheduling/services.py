@@ -14,7 +14,7 @@ from django.db import IntegrityError, connection, transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
-from apps.accounts.models import User
+from apps.accounts.models import GoogleCalendarConnection, User
 from apps.contacts.models import Contact
 from apps.contacts.services import create_contact
 from apps.core.errors import ConflictError, DomainError
@@ -151,7 +151,7 @@ def book_appointment(
                 event = provider.create_event(
                     calendar_id=calendar.google_calendar_id,
                     request_key=client_request_key,
-                    draft=_draft(appointment),
+                    draft=_draft(appointment, include_booker=True),
                 )
             if event.cancelled or event.starts_at != starts_at or event.ends_at != ends_at:
                 raise ProviderConflict()
@@ -192,12 +192,21 @@ def book_appointment(
     return appointment
 
 
-def _draft(appointment):
+def _draft(appointment, *, include_booker=False):
+    description = ""
+    if include_booker:
+        connection = GoogleCalendarConnection.objects.filter(
+            user_id=appointment.created_by_id,
+            state=GoogleCalendarConnection.State.CONNECTED,
+        ).first()
+        if connection:
+            description = f"Marcada por: {connection.account_email}"
     return EventDraft(
         title=appointment.service.label if appointment.service_id else "Consulta",
         starts_at=appointment.starts_at,
         ends_at=appointment.ends_at,
         time_zone=appointment.time_zone,
+        description=description,
     )
 
 

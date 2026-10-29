@@ -107,6 +107,29 @@ def test_create_retries_recover_same_deterministic_event(monkeypatch):
     assert len(writes) == 1 and json.loads(writes[0][4])["id"] == event["id"]
 
 
+def test_google_create_writes_booker_description_and_reschedule_preserves_it(monkeypatch):
+    key = uuid.uuid4()
+    event = {**EVENT, "id": "elpes" + key.hex}
+    provider, calls = client(monkeypatch, [(404, {}), (200, event), (200, event)])
+    attributed = EventDraft(
+        DRAFT.title,
+        DRAFT.starts_at,
+        DRAFT.ends_at,
+        description="Marcada por: booker@example.invalid",
+    )
+
+    provider.create_event(calendar_id="test", request_key=key, draft=attributed)
+    provider.update_event(calendar_id="test", event_id=event["id"], etag=EVENT["etag"], draft=DRAFT)
+
+    create_call = next(
+        call for call in calls if call[1] == "POST" and call[0] == "www.googleapis.com"
+    )
+    create_body = json.loads(create_call[4])
+    patch_body = json.loads(next(call for call in calls if call[1] == "PATCH")[4])
+    assert create_body["description"] == "Marcada por: booker@example.invalid"
+    assert "description" not in patch_body
+
+
 @pytest.mark.parametrize("action", ["update", "cancel"])
 def test_provider_writes_send_if_match_and_report_conflict(monkeypatch, action):
     responses = [(412, {})] if action == "update" else [(200, EVENT), (412, {})]

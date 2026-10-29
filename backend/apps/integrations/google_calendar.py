@@ -208,7 +208,7 @@ class GoogleCalendar:
 
     @staticmethod
     def _body(draft):
-        return {
+        body = {
             "summary": draft.title,
             "start": {
                 "dateTime": draft.starts_at.astimezone(UTC).isoformat(),
@@ -219,6 +219,9 @@ class GoogleCalendar:
                 "timeZone": draft.time_zone,
             },
         }
+        if draft.description:
+            body["description"] = draft.description
+        return body
 
     def create_event(self, *, calendar_id, request_key, draft):
         existing = self.find_event(calendar_id=calendar_id, request_key=request_key)

@@ -31,6 +31,7 @@ class CalendarEvent:
     starts_at: datetime | None
     ends_at: datetime | None
     cancelled: bool = False
+    description: str = ""
 
 
 @dataclass(frozen=True)
@@ -144,17 +145,20 @@ class FakeCalendar:
             title=draft.title,
             starts_at=draft.starts_at,
             ends_at=draft.ends_at,
+            description=draft.description,
         )
         self.by_request_key[(calendar_id, request_key)] = event.event_id
         return self._store(calendar_id, event)
 
     def update_event(self, *, calendar_id, event_id, etag, draft):
+        previous = self._get(calendar_id, event_id, etag)
         event = replace(
-            self._get(calendar_id, event_id, etag),
+            previous,
             etag=self._etag(),
             title=draft.title,
             starts_at=draft.starts_at,
             ends_at=draft.ends_at,
+            description=draft.description or previous.description,
         )
         return self._store(calendar_id, event)
 

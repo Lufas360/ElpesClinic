@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 import pytest
 from django.contrib.auth import get_user_model
 
+from apps.accounts.models import GoogleCalendarConnection
 from apps.integrations import providers
 from apps.integrations.calendar import FakeCalendar
 from apps.integrations.errors import ProviderUnavailable
@@ -61,6 +62,41 @@ def test_booking_confirms_once(staff_client, staff, booking, provider):
     assert first.json()["sync_state"] == "SYNCED"
     assert row.history.get().event_type == "CREATED"
     assert AppointmentHistory.objects.count() == len(provider.events["booking-test"]) == 1
+
+
+def test_booking_labels_the_connected_booker_in_the_google_event(
+    staff_client, staff, booking, provider
+):
+    GoogleCalendarConnection.objects.create(
+        user=staff,
+        google_subject="fictional-staff-subject",
+        account_email="booker@example.invalid",
+        refresh_token="fictional-refresh",
+        scopes="calendar.events",
+    )
+
+    response = post(staff_client, booking)
+
+    assert response.status_code == 201
+    event = next(iter(provider.events["booking-test"].values()))
+    assert event.description == "Marcada por: booker@example.invalid"
+
+
+def test_booking_does_not_use_another_staff_members_google_email(staff_client, booking, provider):
+    other = get_user_model().objects.create_user(username="outra-equipa")
+    GoogleCalendarConnection.objects.create(
+        user=other,
+        google_subject="fictional-other-subject",
+        account_email="other@example.invalid",
+        refresh_token="fictional-refresh",
+        scopes="calendar.events",
+    )
+
+    response = post(staff_client, booking)
+
+    assert response.status_code == 201
+    event = next(iter(provider.events["booking-test"].values()))
+    assert event.description == ""
 
 
 @pytest.mark.parametrize("field", ["starts_at", "contact", "calendar", "service"])
