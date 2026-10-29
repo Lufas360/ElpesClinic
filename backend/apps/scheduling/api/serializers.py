@@ -27,7 +27,11 @@ class AppointmentSerializer(serializers.ModelSerializer):
         source="contact.journey_card.stage", default=None, read_only=True
     )
     service_name = serializers.CharField(source="service.label", default="Consulta", read_only=True)
-    calendar_name = serializers.CharField(source="calendar.label", read_only=True)
+    calendar_name = serializers.SerializerMethodField()
+
+    def get_calendar_name(self, obj) -> str:
+        return obj.calendar.label if obj.calendar_id else "Google pessoal"
+
     owner_name = serializers.CharField(source="created_by.display_name", read_only=True)
 
     class Meta:

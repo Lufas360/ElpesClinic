@@ -2,7 +2,7 @@ from datetime import datetime
 from uuid import UUID
 
 from django.conf import settings
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from django.shortcuts import get_object_or_404
 
 from apps.accounts.models import GoogleCalendarSelection
@@ -17,15 +17,26 @@ from .models import Appointment, Calendar, NotificationJob
 
 
 def agenda(
-    *, start: datetime, end: datetime, calendar_ids: list[UUID] | None = None
+    *, start: datetime, end: datetime, user, calendar_ids: list[UUID] | None = None
 ) -> QuerySet[Appointment]:
     """Appointments overlapping [start, end) for the Agenda screen (RF-08). Google-only events
     are read live from the provider by the view, not stored (DEC-01)."""
-    records = Appointment.objects.select_related(
-        "contact", "contact__journey_card", "calendar", "service", "created_by"
-    ).filter(starts_at__lt=end, ends_at__gt=start, calendar__is_active=True)
+    records = (
+        Appointment.objects.select_related(
+            "contact",
+            "contact__journey_card",
+            "calendar",
+            "personal_connection",
+            "service",
+            "created_by",
+        )
+        .filter(starts_at__lt=end, ends_at__gt=start)
+        .filter(Q(calendar__is_active=True) | Q(personal_connection__user=user))
+    )
     if calendar_ids is not None:
-        records = records.filter(calendar_id__in=calendar_ids)
+        records = records.filter(
+            Q(calendar_id__in=calendar_ids) | Q(personal_connection__user=user)
+        )
     return records.order_by("starts_at", "id")
 
 
@@ -42,8 +53,11 @@ def active_calendars() -> QuerySet[Calendar]:
     return Calendar.objects.filter(is_active=True).order_by("label")
 
 
-def get_appointment(*, appointment_id: UUID) -> Appointment:
-    return get_object_or_404(Appointment, id=appointment_id)
+def get_appointment(*, appointment_id: UUID, user) -> Appointment:
+    return get_object_or_404(
+        Appointment.objects.filter(Q(calendar__isnull=False) | Q(personal_connection__user=user)),
+        id=appointment_id,
+    )
 
 
 def agenda_options(*, user) -> dict:
@@ -114,6 +128,7 @@ def external_events(
                     "message": "Não foi possível ler o calendário. Tente atualizar.",
                 }
             ) from error
+        linked.update(_linked_personal_event_ids(calendar.google_calendar_id, events))
         result.extend(
             {
                 "id": event.event_id,
@@ -145,6 +160,7 @@ def external_events(
         except ProviderError:
             personal_status = "unavailable"
             continue
+        linked.update(_linked_personal_event_ids(selection.google_calendar_id, events))
         visible_events = [
             event
             for event in events
@@ -166,3 +182,16 @@ def external_events(
             (selection.google_calendar_id, event.event_id) for event in visible_events
         )
     return result, clinic_status, personal_status, personal_reconnect_version
+
+
+def _linked_personal_event_ids(calendar_id: str, events) -> set[str]:
+    """Hide dashboard consultations from every external feed, including shared Google grants."""
+    candidates = Appointment.objects.filter(
+        personal_connection__isnull=False,
+        google_event_id__in=[event.event_id for event in events],
+    ).only("google_event_id", "personal_google_calendar_id")
+    return {
+        appointment.google_event_id
+        for appointment in candidates
+        if appointment.personal_google_calendar_id == calendar_id
+    }

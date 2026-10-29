@@ -70,7 +70,7 @@ class AppointmentListView(APIView):
     def get(self, request):
         query = AgendaQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
-        appointments = selectors.agenda(**query.validated_data)
+        appointments = selectors.agenda(**query.validated_data, user=request.user)
         return Response(AppointmentSerializer(appointments, many=True).data)
 
     @extend_schema(request=BookSerializer, responses={201: AppointmentSerializer})
@@ -97,7 +97,7 @@ class RescheduleView(APIView):
         data = RescheduleSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         appointment = services.reschedule_appointment(
-            appointment=selectors.get_appointment(appointment_id=appointment_id),
+            appointment=selectors.get_appointment(appointment_id=appointment_id, user=request.user),
             starts_at=data.validated_data["starts_at"],
             ends_at=data.validated_data["ends_at"],
             expected_version=data.validated_data["version"],
@@ -112,7 +112,7 @@ class CancelView(APIView):
         data = CancelSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         appointment = services.cancel_appointment(
-            appointment=selectors.get_appointment(appointment_id=appointment_id),
+            appointment=selectors.get_appointment(appointment_id=appointment_id, user=request.user),
             expected_version=data.validated_data["version"],
             reason=data.validated_data["reason"],
             actor=request.user,
@@ -126,7 +126,7 @@ class AttendanceView(APIView):
         data = AttendanceSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         appointment = services.record_attendance(
-            appointment=selectors.get_appointment(appointment_id=appointment_id),
+            appointment=selectors.get_appointment(appointment_id=appointment_id, user=request.user),
             attended=data.validated_data["attended"],
             expected_version=data.validated_data["version"],
             actor=request.user,
@@ -140,7 +140,7 @@ class RetryView(APIView):
         data = VersionedSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         appointment = services.retry_appointment(
-            appointment=selectors.get_appointment(appointment_id=appointment_id),
+            appointment=selectors.get_appointment(appointment_id=appointment_id, user=request.user),
             expected_version=data.validated_data["version"],
             actor=request.user,
         )

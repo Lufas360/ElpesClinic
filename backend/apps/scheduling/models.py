@@ -43,7 +43,18 @@ class SyncState(models.TextChoices):
 class Appointment(BaseModel):
     """An appointment made through the dashboard and mirrored to Google (RF-09–RF-11)."""
 
-    calendar = models.ForeignKey(Calendar, on_delete=models.PROTECT, related_name="appointments")
+    calendar = models.ForeignKey(
+        Calendar, null=True, blank=True, on_delete=models.PROTECT, related_name="appointments"
+    )
+    personal_connection = models.ForeignKey(
+        "accounts.GoogleCalendarConnection",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="appointments",
+    )
+    google_subject_at_booking = EncryptedTextField(null=True, blank=True)
+    personal_google_calendar_id = EncryptedTextField(null=True, blank=True)
     contact = models.ForeignKey(
         "contacts.Contact", on_delete=models.PROTECT, related_name="appointments"
     )
@@ -84,6 +95,28 @@ class Appointment(BaseModel):
                 name="appointment_google_event_once",
             ),
             models.UniqueConstraint(
+                fields=["personal_connection", "google_event_id"],
+                condition=Q(personal_connection__isnull=False, google_event_id__isnull=False),
+                name="appointment_personal_google_event_once",
+            ),
+            models.CheckConstraint(
+                name="appointment_exactly_one_calendar_owner",
+                condition=(
+                    Q(
+                        calendar__isnull=False,
+                        personal_connection__isnull=True,
+                        google_subject_at_booking__isnull=True,
+                        personal_google_calendar_id__isnull=True,
+                    )
+                    | Q(
+                        calendar__isnull=True,
+                        personal_connection__isnull=False,
+                        google_subject_at_booking__isnull=False,
+                        personal_google_calendar_id__isnull=False,
+                    )
+                ),
+            ),
+            models.UniqueConstraint(
                 fields=["contact"],
                 condition=Q(is_first_consultation=True) & ~Q(state="CANCELLED"),
                 name="appointment_one_first_consultation",
@@ -96,6 +129,11 @@ class Appointment(BaseModel):
         indexes = [
             models.Index(
                 fields=["calendar", "starts_at"], include=["ends_at"], name="appointment_agenda"
+            ),
+            models.Index(
+                fields=["personal_connection", "starts_at"],
+                include=["ends_at"],
+                name="appointment_personal_agenda",
             ),
             models.Index(fields=["contact", "starts_at"], name="appointment_contact"),
             models.Index(

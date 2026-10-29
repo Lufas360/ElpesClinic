@@ -174,7 +174,10 @@ Indexes: `due_at` where OPEN, `(owner, state, due_at)`, `(contact, state)`.
 
 | Column | Type | Notes |
 | --- | --- | --- |
-| `calendar` | FK Calendar | |
+| `calendar` | FK Calendar, null | Clinic-calendar appointment; exactly one of this or `personal_connection` is set |
+| `personal_connection` | FK GoogleCalendarConnection, null | Owner of a private primary-calendar appointment; never shared across staff |
+| `google_subject_at_booking` 🔒 | encrypted text, null | Account identity snapshot for personal appointments; rejects writes after a different account reconnects |
+| `personal_google_calendar_id` 🔒 | encrypted text, null | Stable primary calendar ID for personal appointments; compare with event ID to avoid cross-calendar collisions |
 | `contact` | FK Contact | |
 | `service` | FK ClinicService, null | |
 | `created_by` | FK User | |
@@ -183,7 +186,7 @@ Indexes: `due_at` where OPEN, `(owner, state, due_at)`, `(contact, state)`.
 | `starts_at`, `ends_at` | DateTime | `ends_at > starts_at` |
 | `time_zone` | Char(64) | default `Europe/Lisbon` |
 | `client_request_key` | UUID | unique; makes create retries idempotent (R-PROVIDER-WRITES) |
-| `google_event_id` | Char(255), null | unique per calendar |
+| `google_event_id` | Char(255), null | unique per clinic calendar or personal connection |
 | `google_etag` | Char(100), null | |
 | `sync_state` | PENDING, SYNCED, FAILED, CONFLICT | SYNCED requires `google_event_id` |
 | `sync_error` | Char(100), null | an error code, never provider text with personal data |
@@ -192,7 +195,7 @@ Indexes: `due_at` where OPEN, `(owner, state, due_at)`, `(contact, state)`.
 | `booking_contact_name` 🔒 | encrypted text, null | Immutable original inline-contact input; null when booked against an existing contact UUID. Distinguishes retry input modes and preserves identity after the contact is renamed. Never returned by the API. |
 | `version` | PosInt | |
 
-Indexes: `(calendar, starts_at)` including `ends_at` for the agenda range, `(contact, starts_at)`, `updated_at` where not SYNCED.
+Indexes: `(calendar, starts_at)` and `(personal_connection, starts_at)` including `ends_at` for the agenda range, `(contact, starts_at)`, `updated_at` where not SYNCED.
 
 **AppointmentHistory** (append-only, RF-10, enforced by a database trigger)
 
