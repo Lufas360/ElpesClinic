@@ -45,6 +45,16 @@ beforeEach(() => {
     if (url.pathname.endsWith('/me')) return json({ id: 'staff-test', username: 'staff', display_name: 'Equipa Teste', role: 'STAFF' });
     if (url.pathname.endsWith('/agenda/options')) return json({ calendars: [{ id: initial.calendar, label: 'Clínica', time_zone: 'Europe/Lisbon' }], services: [], contacts: [], integrations: 'fake', connection_state: 'DEMO' });
     if (url.pathname.endsWith('/calendar-events')) return json(external ? [{ id: 'google-only', calendar: initial.calendar, title: 'Evento externo Teste', starts_at: initial.starts_at, ends_at: initial.ends_at }] : []);
+    if (url.pathname.endsWith('/appointments/reconciliation')) return json({ items: external ? [{
+      appointment_id: null, calendar: initial.calendar, calendar_name: 'Clínica', calendar_active: true,
+      google_event_id: 'google-only', appointment_state: null, sync_state: null, contact_name: null,
+      title: 'Evento externo Teste', starts_at: initial.starts_at, ends_at: initial.ends_at, status: 'GOOGLE_ONLY',
+    }] : [{
+      appointment_id: record.id, calendar: record.calendar, calendar_name: record.calendar_name, calendar_active: true,
+      google_event_id: 'linked', appointment_state: record.state, sync_state: record.sync_state,
+      contact_name: record.contact_name, title: record.service_name,
+      starts_at: record.starts_at, ends_at: record.ends_at, status: 'MATCHED',
+    }], unavailable_calendars: [] });
     if (url.pathname.endsWith('/appointments') && request.method === 'GET') return json(external ? [] : [record]);
     if (url.pathname.endsWith('/calendars/sync')) return json({ synced: 1 });
     const match = url.pathname.match(/\/appointments\/([^/]+)\/(reschedule|cancel|attendance|retry)$/);

@@ -55,3 +55,9 @@
 .calendar-connection-dialog .calendar-choice { display: flex; align-items: center; gap: 10px; padding: 10px; margin: 6px 0; border: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
 .calendar-connection-dialog .calendar-choice input { accent-color: var(--accent); width: 18px; height: 18px; flex: none; }
 .calendar-connection-dialog .booking-actions { flex-wrap: wrap; }
+.reconciliation-dialog.frame { overflow-y: auto; }
+.reconciliation-list { list-style: none; padding: 0; margin: 18px 0; }
+.reconciliation-list li { display: grid; gap: 4px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.reconciliation-list strong { color: var(--strong); overflow-wrap: anywhere; }
+.reconciliation-list span { color: var(--muted); }
+.reconciliation-list small { color: var(--strong); font-size: 11px; }

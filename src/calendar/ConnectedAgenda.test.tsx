@@ -14,7 +14,9 @@ let externalFailure = false;
 let disconnected = false;
 let integrationMode: 'fake' | 'live' = 'fake';
 let externalCode = 'server_error';
-let externalRecords: unknown[] = [];
+let externalRecords: { id: string; calendar: string; title: string; starts_at: string; ends_at: string }[] = [];
+let inventoryOverride: unknown[] | null = null;
+let inventoryUnavailable = false;
 let existingContacts: { id: string; display_name: string }[] = [];
 let postFailure = false;
 let postDomain = false;
@@ -36,7 +38,7 @@ let choiceRevoked = false;
 function setup() { render(<ApiProvider><App /></ApiProvider>); }
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-09-24T09:00:00Z'));
-  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; integrationMode = 'fake'; externalCode = 'server_error'; externalRecords = []; existingContacts = []; postFailure = false; postDomain = false; pausePost = false; finishPost = undefined; bodies = []; ranges = []; oauthStarts = 0; personalConnected = false; selectionSaves = []; choiceFailure = false; accessLost = false; personalRevoked = false; revocationViaEvents = false; connectionStatusReads = 0; clinicUnavailable = false; personalUnavailable = false; choiceRevoked = false;
+  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; integrationMode = 'fake'; externalCode = 'server_error'; externalRecords = []; inventoryOverride = null; inventoryUnavailable = false; existingContacts = []; postFailure = false; postDomain = false; pausePost = false; finishPost = undefined; bodies = []; ranges = []; oauthStarts = 0; personalConnected = false; selectionSaves = []; choiceFailure = false; accessLost = false; personalRevoked = false; revocationViaEvents = false; connectionStatusReads = 0; clinicUnavailable = false; personalUnavailable = false; choiceRevoked = false;
   window.history.replaceState(null, '', '/#agenda');
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
@@ -45,6 +47,10 @@ beforeEach(() => {
     if (url.pathname.endsWith('/me')) body = { id: 'staff-test', username: 'staff', display_name: 'Equipa Teste', role: 'STAFF' };
     if (url.pathname.endsWith('/agenda/options')) body = { calendars: [{ id: row.calendar, label: 'Clínica', time_zone: 'Europe/Lisbon' }], personal_calendars: personalConnected ? [{ id: 'personal-row', label: 'Pessoal' }] : [], services: [{ id: 'service-test', label: 'Consulta API' }], contacts: existingContacts, integrations: integrationMode, connection_state: disconnected ? 'DISCONNECTED' : integrationMode === 'fake' ? 'DEMO' : 'CONFIGURED' };
     if (url.pathname.endsWith('/calendar-events')) { body = externalRecords; if (externalFailure) return new Response(JSON.stringify({ error: { code: externalCode, message: 'Falha externa' } }), { status: 500, headers: { 'Content-Type': 'application/json' } }); if (personalRevoked || clinicUnavailable || personalUnavailable) return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json', ...(personalRevoked ? { 'X-Personal-Calendar-Status': 'reconnect_required' } : {}), ...(personalUnavailable ? { 'X-Personal-Calendar-Status': 'unavailable' } : {}), ...(clinicUnavailable ? { 'X-Clinic-Calendar-Status': 'unavailable' } : {}) } }); }
+    if (url.pathname.endsWith('/appointments/reconciliation')) body = { items: inventoryOverride ?? [
+      ...records.filter((item) => item.calendar).map((item) => ({ appointment_id: item.id, calendar: item.calendar, calendar_name: item.calendar_name, calendar_active: true, google_event_id: `event-${item.id}`, appointment_state: item.state, sync_state: item.sync_state, contact_name: item.contact_name, title: item.service_name, starts_at: item.starts_at, ends_at: item.ends_at, status: 'MATCHED' })),
+      ...externalRecords.filter((item) => item.calendar === row.calendar).map((item) => ({ appointment_id: null, calendar: item.calendar, calendar_name: 'Clínica', calendar_active: true, google_event_id: item.id, appointment_state: null, sync_state: null, contact_name: null, title: item.title, starts_at: item.starts_at, ends_at: item.ends_at, status: 'GOOGLE_ONLY' })),
+    ], unavailable_calendars: inventoryUnavailable ? [row.calendar] : [] };
     if (url.pathname.endsWith('/appointments') && request.method === 'GET') {
       ranges.push(url.search); body = records;
       if (fail) return new Response(JSON.stringify({ error: { code: 'server_error', message: 'Falha de teste' } }), { status: 500, headers: { 'Content-Type': 'application/json' } });
@@ -71,6 +77,50 @@ it('reads real API appointments, uses Lisbon month bounds and retains month/list
   expect(screen.getByRole('table', { name: /Lista de compromissos/ })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Mês seguinte' }));
   await waitFor(() => expect(ranges.some((range) => new URLSearchParams(range).get('start') === '2026-09-30T23:00:00.000Z')).toBe(true));
+});
+
+it('shows the clinic union once and opens a review when a consultation exists on one side', async () => {
+  inventoryOverride = [
+    { appointment_id: row.id, calendar: row.calendar, calendar_name: 'Clínica', calendar_active: true, google_event_id: 'linked', appointment_state: 'CONFIRMED', sync_state: 'SYNCED', contact_name: row.contact_name, title: row.service_name, starts_at: row.starts_at, ends_at: row.ends_at, status: 'MATCHED' },
+    { appointment_id: '00000000-0000-4000-8000-000000000005', calendar: row.calendar, calendar_name: 'Antigo', calendar_active: false, google_event_id: 'dev-fake', appointment_state: 'CONFIRMED', sync_state: 'SYNCED', contact_name: 'Contacto Antigo Teste', title: 'Consulta antiga', starts_at: '2026-09-24T10:00:00Z', ends_at: '2026-09-24T10:30:00Z', status: 'BACKEND_ONLY' },
+    { appointment_id: null, calendar: row.calendar, calendar_name: 'Clínica', calendar_active: true, google_event_id: 'google-only', appointment_state: null, sync_state: null, contact_name: null, title: 'Consulta Google Teste', starts_at: '2026-09-24T11:00:00Z', ends_at: '2026-09-24T11:30:00Z', status: 'GOOGLE_ONLY' },
+  ];
+  externalRecords = [{ id: 'google-only', calendar: row.calendar, title: 'Consulta Google Teste', starts_at: '2026-09-24T11:00:00Z', ends_at: '2026-09-24T11:30:00Z' }];
+  setup();
+  expect(await screen.findByRole('button', { name: /Contacto Antigo Teste/ })).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: /Consulta Google Teste/ })).toHaveLength(1);
+  const trigger = screen.getByRole('button', { name: 'Sincronizar consultas' });
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('dialog', { name: 'Sincronizar consultas' });
+  expect(within(dialog).getByText(/Contacto Antigo Teste/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/Consulta Google Teste/)).toBeInTheDocument();
+  fireEvent(dialog, new Event('cancel', { cancelable: true }));
+  expect(screen.queryByRole('dialog', { name: 'Sincronizar consultas' })).not.toBeInTheDocument();
+  expect(trigger).toHaveFocus();
+});
+
+it('offers no reconciliation action when all appointments match or Google cannot be checked', async () => {
+  setup(); await screen.findByRole('button', { name: /Nome Backend Teste/ });
+  expect(screen.queryByRole('button', { name: 'Sincronizar consultas' })).not.toBeInTheDocument();
+  cleanup(); inventoryUnavailable = true;
+  inventoryOverride = [{ appointment_id: row.id, calendar: row.calendar, calendar_name: 'Clínica', calendar_active: true, google_event_id: 'linked', appointment_state: 'CONFIRMED', sync_state: 'SYNCED', contact_name: row.contact_name, title: row.service_name, starts_at: row.starts_at, ends_at: row.ends_at, status: 'UNVERIFIED' }];
+  setup();
+  expect(await screen.findByText(/Não foi possível confirmar/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Sincronizar consultas' })).not.toBeInTheDocument();
+});
+it('keeps the existing retry action for a failed backend-only appointment', async () => {
+  records = [{ ...row, sync_state: 'FAILED' }];
+  inventoryOverride = [{ appointment_id: row.id, calendar: row.calendar, calendar_name: 'Clínica', calendar_active: true, google_event_id: null, appointment_state: 'CONFIRMED', sync_state: 'FAILED', contact_name: row.contact_name, title: row.service_name, starts_at: row.starts_at, ends_at: row.ends_at, status: 'BACKEND_ONLY' }];
+  setup();
+  fireEvent.click(await screen.findByRole('button', { name: /Nome Backend Teste/ }));
+  expect(screen.getByRole('button', { name: 'Retomar sincronização' })).toBeInTheDocument();
+});
+it('hides the reconciliation offer when any clinic calendar cannot be verified', async () => {
+  inventoryUnavailable = true;
+  inventoryOverride = [{ appointment_id: null, calendar: row.calendar, calendar_name: 'Clínica', calendar_active: true, google_event_id: 'google-only', appointment_state: null, sync_state: null, contact_name: null, title: 'Evento Google Teste', starts_at: row.starts_at, ends_at: row.ends_at, status: 'GOOGLE_ONLY' }];
+  setup();
+  expect(await screen.findByText(/Não foi possível confirmar/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Sincronizar consultas' })).not.toBeInTheDocument();
 });
 it('shows a failed API read without demo fallback or false empty state', async () => {
   fail = true; setup(); expect(await screen.findByRole('alert')).toHaveTextContent(/carregar|Falha/);
@@ -128,7 +178,7 @@ it('shows Google-only events in Lisbon time and read-only details', async () => 
   setup(); const event = await screen.findByRole('button', { name: /Evento externo Teste/ });
   expect(event).toHaveTextContent('14:00'); fireEvent.click(event);
   const details = screen.getByRole('complementary', { name: 'Detalhes da consulta' });
-  expect(details).toHaveTextContent('Só leitura · Google');
+  expect(details).toHaveTextContent('Só no Google');
   expect(within(details).getByLabelText('Estado')).toBeDisabled();
   expect(within(details).queryByRole('button', { name: 'Abrir contacto' })).not.toBeInTheDocument();
   expect(bodies).toHaveLength(0);
