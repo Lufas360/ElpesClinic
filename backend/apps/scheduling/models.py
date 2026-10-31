@@ -157,6 +157,7 @@ class AppointmentHistory(UUIDModel):
         ATTENDANCE_RECORDED = "ATTENDANCE_RECORDED", "Presença registada"
         EXPIRED = "EXPIRED", "Expirada"
         UPDATED_FROM_GOOGLE = "UPDATED_FROM_GOOGLE", "Alterada no Google"
+        EXPORTED_TO_GOOGLE = "EXPORTED_TO_GOOGLE", "Exportada para Google"
 
     appointment = models.ForeignKey(Appointment, on_delete=models.PROTECT, related_name="history")
     appointment_version = models.PositiveIntegerField()

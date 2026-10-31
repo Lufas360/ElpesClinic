@@ -191,7 +191,7 @@ Indexes: `due_at` where OPEN, `(owner, state, due_at)`, `(contact, state)`.
 | `sync_state` | PENDING, SYNCED, FAILED, CONFLICT | SYNCED requires `google_event_id` |
 | `sync_error` | Char(100), null | an error code, never provider text with personal data |
 | `last_synced_at`, `cancelled_at` | DateTime, null | |
-| `pending_change` 🔒 | encrypted JSON, null | Immutable reschedule/cancel intent: action, base version, actor, target UTC range and reason. Committed before the provider write; cleared only on confirmation or a definite conflict. Same intent retries reconcile the linked event before issuing another conditional write. |
+| `pending_change` 🔒 | encrypted JSON, null | Immutable reschedule/cancel or export intent: action, base version, actor, and target UTC range or calendar. Committed before the provider write; retries reconcile the same target before another write. |
 | `booking_contact_name` 🔒 | encrypted text, null | Immutable original inline-contact input; null when booked against an existing contact UUID. Distinguishes retry input modes and preserves identity after the contact is renamed. Never returned by the API. |
 | `version` | PosInt | |
 
@@ -203,7 +203,7 @@ Indexes: `(calendar, starts_at)` and `(personal_connection, starts_at)` includin
 | --- | --- | --- |
 | `appointment` | FK Appointment | |
 | `appointment_version` | PosInt | unique with `appointment` |
-| `event_type` | CREATED, RESCHEDULED, CANCELLED, ATTENDANCE_RECORDED, EXPIRED, UPDATED_FROM_GOOGLE | |
+| `event_type` | CREATED, RESCHEDULED, CANCELLED, ATTENDANCE_RECORDED, EXPIRED, UPDATED_FROM_GOOGLE, EXPORTED_TO_GOOGLE | |
 | `starts_at`, `ends_at`, `state` | snapshot after the change | |
 | `actor` | FK User, null | |
 | `reason` | Text | |

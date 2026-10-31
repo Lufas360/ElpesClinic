@@ -9,6 +9,10 @@ urlpatterns = [
     path("calendars/sync", views.CalendarSyncView.as_view()),
     path("appointments", views.AppointmentListView.as_view()),
     path("appointments/reconciliation", views.ReconciliationInventoryView.as_view()),
+    path(
+        "appointments/<uuid:appointment_id>/reconciliation/export",
+        views.ReconciliationExportView.as_view(),
+    ),
     path("appointments/<uuid:appointment_id>/reschedule", views.RescheduleView.as_view()),
     path("appointments/<uuid:appointment_id>/cancel", views.CancelView.as_view()),
     path("appointments/<uuid:appointment_id>/retry", views.RetryView.as_view()),

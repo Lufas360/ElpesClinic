@@ -16,6 +16,7 @@ from .serializers import (
     CalendarSerializer,
     CancelSerializer,
     ExternalEventSerializer,
+    ReconciliationExportSerializer,
     ReconciliationInventorySerializer,
     RescheduleSerializer,
     SyncResultSerializer,
@@ -99,6 +100,20 @@ class ReconciliationInventoryView(APIView):
         query.is_valid(raise_exception=True)
         inventory = selectors.reconciliation_inventory(**query.validated_data)
         return Response(ReconciliationInventorySerializer(inventory).data)
+
+
+class ReconciliationExportView(APIView):
+    @extend_schema(request=ReconciliationExportSerializer, responses=AppointmentSerializer)
+    def post(self, request, appointment_id):
+        data = ReconciliationExportSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        appointment = services.export_backend_appointment(
+            appointment_id=appointment_id,
+            expected_version=data.validated_data["version"],
+            target_calendar_id=data.validated_data["target_calendar"],
+            actor=request.user,
+        )
+        return Response(AppointmentSerializer(appointment).data)
 
 
 class RescheduleView(APIView):

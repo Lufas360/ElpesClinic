@@ -6,6 +6,7 @@ after SYNCED. A retry with the same key returns the existing appointment.
 """
 
 import uuid
+from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID
@@ -569,6 +570,13 @@ def retry_appointment(
         elif row.created_by_id != actor.id:
             raise ConflictError("Só o autor pode retomar esta marcação.")
     if intent:
+        if intent["action"] == "EXPORT":
+            return export_backend_appointment(
+                appointment_id=row.id,
+                expected_version=intent["version"],
+                target_calendar_id=UUID(intent["target_calendar"]),
+                actor=actor,
+            )
         return _change(
             row,
             intent["version"],
@@ -588,3 +596,129 @@ def retry_appointment(
         client_request_key=row.client_request_key,
         actor=actor,
     )
+
+
+def export_backend_appointment(
+    *, appointment_id: UUID, expected_version: int, target_calendar_id: UUID, actor: User
+) -> Appointment:
+    """Export one explicitly selected clinic record, recovering uncertain creates by request key."""
+    intent = {
+        "action": "EXPORT",
+        "version": expected_version,
+        "actor": str(actor.id),
+        "target_calendar": str(target_calendar_id),
+    }
+    with transaction.atomic():
+        target = get_object_or_404(
+            Calendar.objects.select_for_update(), id=target_calendar_id, is_active=True
+        )
+        row = get_object_or_404(
+            Appointment.objects.select_for_update(),
+            id=appointment_id,
+            calendar__isnull=False,
+        )
+        if (
+            row.version == expected_version + 1
+            and row.calendar_id == target.id
+            and row.sync_state == "SYNCED"
+            and row.google_event_id
+            and row.history.filter(
+                appointment_version=row.version, event_type="EXPORTED_TO_GOOGLE"
+            ).exists()
+        ):
+            return row
+        if row.version != expected_version:
+            raise ConflictError()
+        if row.pending_change and row.pending_change != intent:
+            raise ConflictError("Existe uma exportação por confirmar. Retome essa operação.")
+        if row.state == "CANCELLED":
+            raise DomainError("Esta consulta não pode ser exportada.")
+        if row.calendar.is_active and row.calendar_id != target.id:
+            raise ConflictError("Escolha o calendário associado à consulta.")
+        if (
+            Appointment.objects.filter(
+                calendar=target, starts_at__lt=row.ends_at, ends_at__gt=row.starts_at
+            )
+            .exclude(id=row.id)
+            .exclude(state="CANCELLED")
+            .exists()
+        ):
+            raise ConflictError("Este horário já tem uma consulta no calendário de destino.")
+        recovering = row.pending_change is not None
+        if not recovering:
+            row.pending_change, row.sync_state = intent, "PENDING"
+            row.save(update_fields=["pending_change", "sync_state", "updated_at"])
+
+    failure = None
+    with transaction.atomic():
+        Calendar.objects.select_for_update().get(id=target_calendar_id)
+        row = Appointment.objects.select_for_update().get(id=appointment_id)
+        if row.version != expected_version or row.pending_change != intent:
+            raise ConflictError()
+        existing = recovered = None
+        create_attempted = False
+        try:
+            provider = providers.calendar()
+            if row.calendar_id == target.id and row.google_event_id:
+                with suppress(ProviderNotFound):
+                    existing = provider.get_event(
+                        calendar_id=target.google_calendar_id, event_id=row.google_event_id
+                    )
+            recovered = provider.find_event(
+                calendar_id=target.google_calendar_id, request_key=row.client_request_key
+            )
+            if existing and (
+                existing.cancelled
+                or existing.starts_at != row.starts_at
+                or existing.ends_at != row.ends_at
+            ):
+                raise ConflictError("O evento associado mudou no Google Calendar.")
+            if recovered and (
+                recovered.cancelled
+                or recovered.starts_at != row.starts_at
+                or recovered.ends_at != row.ends_at
+            ):
+                raise ConflictError("O evento associado mudou no Google Calendar.")
+            event = existing or recovered
+            busy = provider.list_events(
+                calendar_id=target.google_calendar_id, start=row.starts_at, end=row.ends_at
+            )
+            if any(item.event_id != getattr(event, "event_id", None) for item in busy):
+                raise ConflictError("Este horário está ocupado no Google Calendar.")
+            if event is None:
+                create_attempted = True
+                event = provider.create_event(
+                    calendar_id=target.google_calendar_id,
+                    request_key=row.client_request_key,
+                    draft=_draft(row, include_booker=True),
+                )
+            if event.cancelled or event.starts_at != row.starts_at or event.ends_at != row.ends_at:
+                raise ConflictError("O Google Calendar devolveu um evento diferente.")
+        except ConflictError as error:
+            if (
+                create_attempted
+                or (recovering and existing is None)
+                or (recovered is not None and existing is None)
+            ):
+                raise
+            row.pending_change, row.sync_state, row.sync_error = None, "FAILED", "CONFLICT"
+            row.save(update_fields=["pending_change", "sync_state", "sync_error", "updated_at"])
+            failure = error
+        except ProviderError as error:
+            row.sync_state, row.sync_error = "FAILED", error.code
+            row.save(update_fields=["sync_state", "sync_error", "updated_at"])
+            failure = error
+        else:
+            row.calendar = target
+            row.google_event_id, row.google_etag = event.event_id, event.etag
+            row.pending_change, row.sync_state, row.sync_error = None, "SYNCED", None
+            row.last_synced_at = timezone.now()
+            row.version += 1
+            row.save()
+            _history(row, "EXPORTED_TO_GOOGLE", actor)
+            record_audit(actor=actor, action=AuditEvent.Action.UPDATE, entity=row)
+    if failure:
+        if isinstance(failure, ProviderError):
+            raise _provider_failure(failure)
+        raise failure
+    return row

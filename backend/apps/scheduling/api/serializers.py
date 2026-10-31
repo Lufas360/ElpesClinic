@@ -166,3 +166,7 @@ class ReconciliationItemSerializer(serializers.Serializer):
 class ReconciliationInventorySerializer(serializers.Serializer):
     items = ReconciliationItemSerializer(many=True)
     unavailable_calendars = serializers.ListField(child=serializers.UUIDField())
+
+
+class ReconciliationExportSerializer(VersionedSerializer):
+    target_calendar = serializers.UUIDField()
