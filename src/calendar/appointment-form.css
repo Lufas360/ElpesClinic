@@ -61,3 +61,8 @@
 .reconciliation-list strong { color: var(--strong); overflow-wrap: anywhere; }
 .reconciliation-list span { color: var(--muted); }
 .reconciliation-list small { color: var(--strong); font-size: 11px; }
+.reconciliation-list label { color: var(--ink); }
+.reconciliation-list select { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 0; padding: 10px; background: var(--panel); color: var(--ink); font: inherit; }
+.reconciliation-list select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.reconciliation-list button.secondary-button { justify-self: start; margin-top: 4px; }
+.reconciliation-list button:disabled { opacity: .5; cursor: not-allowed; }

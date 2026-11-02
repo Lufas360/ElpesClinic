@@ -17,6 +17,7 @@ from .serializers import (
     CancelSerializer,
     ExternalEventSerializer,
     ReconciliationExportSerializer,
+    ReconciliationImportSerializer,
     ReconciliationInventorySerializer,
     RescheduleSerializer,
     SyncResultSerializer,
@@ -111,6 +112,22 @@ class ReconciliationExportView(APIView):
             appointment_id=appointment_id,
             expected_version=data.validated_data["version"],
             target_calendar_id=data.validated_data["target_calendar"],
+            actor=request.user,
+        )
+        return Response(AppointmentSerializer(appointment).data)
+
+
+class ReconciliationImportView(APIView):
+    @extend_schema(request=ReconciliationImportSerializer, responses=AppointmentSerializer)
+    def post(self, request):
+        data = ReconciliationImportSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        values = data.validated_data
+        appointment = services.import_google_event(
+            calendar_id=values["calendar"],
+            google_event_id=values["google_event_id"],
+            reviewed_etag=values["reviewed_etag"],
+            contact_id=values["contact"],
             actor=request.user,
         )
         return Response(AppointmentSerializer(appointment).data)

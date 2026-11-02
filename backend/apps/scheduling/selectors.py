@@ -115,10 +115,17 @@ def reconciliation_inventory(*, start: datetime, end: datetime) -> dict:
             items.append(
                 {
                     "appointment_id": row.id,
+                    "appointment_version": row.version,
                     "calendar": calendar.id,
                     "calendar_name": calendar.label,
                     "calendar_active": calendar.is_active,
                     "google_event_id": row.google_event_id,
+                    "google_etag": event.etag if event else row.google_etag,
+                    "pending_export_target": (
+                        row.pending_change.get("target_calendar")
+                        if row.pending_change and row.pending_change.get("action") == "EXPORT"
+                        else None
+                    ),
                     "appointment_state": row.state,
                     "sync_state": row.sync_state,
                     "contact_name": row.contact.display_name,
@@ -133,10 +140,13 @@ def reconciliation_inventory(*, start: datetime, end: datetime) -> dict:
             items.extend(
                 {
                     "appointment_id": None,
+                    "appointment_version": None,
                     "calendar": calendar.id,
                     "calendar_name": calendar.label,
                     "calendar_active": True,
                     "google_event_id": event.event_id,
+                    "google_etag": event.etag,
+                    "pending_export_target": None,
                     "appointment_state": None,
                     "sync_state": None,
                     "contact_name": None,

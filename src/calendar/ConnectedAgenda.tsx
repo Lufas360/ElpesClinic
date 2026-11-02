@@ -75,7 +75,7 @@ export default function ConnectedAgenda({ query = '' }: { query?: string }) {
   }));
   const records = [...clinicRecords, ...personalAppointments, ...personalEvents];
   const reviewItems = inventory.data?.items.filter((item) => item.status !== 'MATCHED' && item.status !== 'CANCELLED') ?? [];
-  const actionable = !inventory.data?.unavailable_calendars.length && reviewItems.some((item) => item.status === 'GOOGLE_ONLY' || (item.status === 'BACKEND_ONLY' && item.sync_state === 'SYNCED'));
+  const actionable = !inventory.data?.unavailable_calendars.length && reviewItems.some((item) => item.status === 'GOOGLE_ONLY' || (item.status === 'BACKEND_ONLY' && (item.sync_state === 'SYNCED' || item.sync_state === 'FAILED')));
   return <><CalendarView query={query} today={today} records={records} onMonthChange={setMonth}
     unavailable={loading || !!error || (!!disconnected && !personalConnected)}
     bookingUnavailable={loading || !!appointments.error || !!options.error || !!disconnected}
@@ -97,5 +97,5 @@ export default function ConnectedAgenda({ query = '' }: { query?: string }) {
     renderBooking={(dismiss, created) => <ConnectedBookingForm draft={draft.current} onDismiss={dismiss} onCreated={async (date) => { created(date); await refresh(); }} />}
     renderDetails={(appointment, close) => { const row = appointments.data?.find((item) => item.id === appointment.id); const clinicItem = inventory.data?.items.find((item) => item.appointment_id === appointment.id); const canRecover = clinicItem?.status === 'BACKEND_ONLY' && (row?.sync_state === 'FAILED' || row?.sync_state === 'PENDING'); return row && (!clinicItem || clinicItem.status === 'MATCHED' || canRecover) ? <ConnectedAppointmentDetails key={row.id} row={row} appointment={appointment} onClose={close} refresh={refresh} /> : <AppointmentDetails appointment={appointment} onClose={close} connected />; }}
   />{showConnection && <CalendarConnectionDialog demonstration={options.data?.integrations === 'fake'} connected={personalConnected} reconnectRequired={reconnectRequired} onDismiss={() => { setShowConnection(false); connectionTrigger.current?.focus(); }} />}
-  {showReview && <ReconciliationReviewDialog items={reviewItems} onDismiss={() => { setShowReview(false); reviewTrigger.current?.focus(); }} />}</>;
+  {showReview && <ReconciliationReviewDialog items={reviewItems} contacts={options.data?.contacts ?? []} calendars={options.data?.calendars ?? []} onSaved={refresh} onDismiss={() => { setShowReview(false); reviewTrigger.current?.focus(); }} />}</>;
 }

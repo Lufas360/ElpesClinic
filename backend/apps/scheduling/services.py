@@ -722,3 +722,67 @@ def export_backend_appointment(
             raise _provider_failure(failure)
         raise failure
     return row
+
+
+def import_google_event(
+    *, calendar_id: UUID, google_event_id: str, reviewed_etag: str, contact_id: UUID, actor: User
+) -> Appointment:
+    """Import only an explicitly selected live clinic event for an existing contact."""
+    with transaction.atomic():
+        calendar = get_object_or_404(
+            Calendar.objects.select_for_update(), id=calendar_id, is_active=True
+        )
+        existing = Appointment.objects.filter(
+            calendar=calendar, google_event_id=google_event_id
+        ).first()
+        if existing:
+            if existing.contact_id != contact_id:
+                raise ConflictError("Este evento já está associado a outro contacto.")
+            return existing
+        personal_links = Appointment.objects.filter(
+            personal_connection__isnull=False, google_event_id=google_event_id
+        ).only("personal_google_calendar_id")
+        if any(
+            row.personal_google_calendar_id == calendar.google_calendar_id for row in personal_links
+        ):
+            raise ConflictError("Este evento já está associado a uma consulta pessoal.")
+        contact = get_object_or_404(
+            Contact.objects.select_for_update(),
+            id=contact_id,
+            archived_at__isnull=True,
+            anonymized_at__isnull=True,
+            merged_into__isnull=True,
+        )
+        try:
+            event = providers.calendar().get_event(
+                calendar_id=calendar.google_calendar_id, event_id=google_event_id
+            )
+        except ProviderError as error:
+            raise _provider_failure(error) from error
+        if event.cancelled or not event.starts_at or not event.ends_at:
+            raise DomainError("Este evento já não pode ser importado.")
+        if event.etag != reviewed_etag:
+            raise ConflictError("O evento mudou no Google Calendar. Atualize a revisão.")
+        if (
+            Appointment.objects.filter(
+                calendar=calendar, starts_at__lt=event.ends_at, ends_at__gt=event.starts_at
+            )
+            .exclude(state="CANCELLED")
+            .exists()
+        ):
+            raise ConflictError("Já existe uma consulta neste horário.")
+        row = Appointment.objects.create(
+            calendar=calendar,
+            contact=contact,
+            created_by=actor,
+            starts_at=event.starts_at,
+            ends_at=event.ends_at,
+            client_request_key=uuid.uuid5(uuid.NAMESPACE_URL, f"{calendar.id}:{event.event_id}"),
+            google_event_id=event.event_id,
+            google_etag=event.etag,
+            sync_state="SYNCED",
+            last_synced_at=timezone.now(),
+        )
+        _history(row, "CREATED", actor, "Importada do Google Calendar.")
+        record_audit(actor=actor, action=AuditEvent.Action.CREATE, entity=row)
+        return row

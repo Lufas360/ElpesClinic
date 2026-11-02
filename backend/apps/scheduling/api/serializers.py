@@ -139,10 +139,13 @@ class ExternalEventSerializer(serializers.Serializer):
 
 class ReconciliationItemSerializer(serializers.Serializer):
     appointment_id = serializers.UUIDField(allow_null=True)
+    appointment_version = serializers.IntegerField(allow_null=True)
     calendar = serializers.UUIDField()
     calendar_name = serializers.CharField()
     calendar_active = serializers.BooleanField()
     google_event_id = serializers.CharField(allow_null=True)
+    google_etag = serializers.CharField(allow_null=True)
+    pending_export_target = serializers.UUIDField(allow_null=True)
     appointment_state = serializers.CharField(allow_null=True)
     sync_state = serializers.CharField(allow_null=True)
     contact_name = serializers.CharField(allow_null=True)
@@ -170,3 +173,10 @@ class ReconciliationInventorySerializer(serializers.Serializer):
 
 class ReconciliationExportSerializer(VersionedSerializer):
     target_calendar = serializers.UUIDField()
+
+
+class ReconciliationImportSerializer(serializers.Serializer):
+    calendar = serializers.UUIDField()
+    google_event_id = serializers.CharField(max_length=255)
+    reviewed_etag = serializers.CharField(max_length=100)
+    contact = serializers.UUIDField()

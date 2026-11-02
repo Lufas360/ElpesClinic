@@ -23,6 +23,9 @@ let postDomain = false;
 let finishPost: (() => void) | undefined;
 let pausePost = false;
 let bodies: Record<string, unknown>[] = [];
+let reconciliationWrites: { path: string; body: Record<string, unknown> }[] = [];
+let pauseReconciliation = false;
+let finishReconciliation: (() => void) | undefined;
 let ranges: string[] = [];
 let oauthStarts = 0;
 let personalConnected = false;
@@ -38,7 +41,7 @@ let choiceRevoked = false;
 function setup() { render(<ApiProvider><App /></ApiProvider>); }
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-09-24T09:00:00Z'));
-  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; integrationMode = 'fake'; externalCode = 'server_error'; externalRecords = []; inventoryOverride = null; inventoryUnavailable = false; existingContacts = []; postFailure = false; postDomain = false; pausePost = false; finishPost = undefined; bodies = []; ranges = []; oauthStarts = 0; personalConnected = false; selectionSaves = []; choiceFailure = false; accessLost = false; personalRevoked = false; revocationViaEvents = false; connectionStatusReads = 0; clinicUnavailable = false; personalUnavailable = false; choiceRevoked = false;
+  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; integrationMode = 'fake'; externalCode = 'server_error'; externalRecords = []; inventoryOverride = null; inventoryUnavailable = false; existingContacts = []; postFailure = false; postDomain = false; pausePost = false; finishPost = undefined; bodies = []; reconciliationWrites = []; pauseReconciliation = false; finishReconciliation = undefined; ranges = []; oauthStarts = 0; personalConnected = false; selectionSaves = []; choiceFailure = false; accessLost = false; personalRevoked = false; revocationViaEvents = false; connectionStatusReads = 0; clinicUnavailable = false; personalUnavailable = false; choiceRevoked = false;
   window.history.replaceState(null, '', '/#agenda');
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
@@ -51,6 +54,11 @@ beforeEach(() => {
       ...records.filter((item) => item.calendar).map((item) => ({ appointment_id: item.id, calendar: item.calendar, calendar_name: item.calendar_name, calendar_active: true, google_event_id: `event-${item.id}`, appointment_state: item.state, sync_state: item.sync_state, contact_name: item.contact_name, title: item.service_name, starts_at: item.starts_at, ends_at: item.ends_at, status: 'MATCHED' })),
       ...externalRecords.filter((item) => item.calendar === row.calendar).map((item) => ({ appointment_id: null, calendar: item.calendar, calendar_name: 'Clínica', calendar_active: true, google_event_id: item.id, appointment_state: null, sync_state: null, contact_name: null, title: item.title, starts_at: item.starts_at, ends_at: item.ends_at, status: 'GOOGLE_ONLY' })),
     ], unavailable_calendars: inventoryUnavailable ? [row.calendar] : [] };
+    if (url.pathname.includes('/reconciliation/') && request.method === 'POST') {
+      reconciliationWrites.push({ path: url.pathname, body: await request.json() });
+      if (pauseReconciliation) await new Promise<void>((resolve) => { finishReconciliation = resolve; });
+      body = row;
+    }
     if (url.pathname.endsWith('/appointments') && request.method === 'GET') {
       ranges.push(url.search); body = records;
       if (fail) return new Response(JSON.stringify({ error: { code: 'server_error', message: 'Falha de teste' } }), { status: 500, headers: { 'Content-Type': 'application/json' } });
@@ -93,10 +101,56 @@ it('shows the clinic union once and opens a review when a consultation exists on
   fireEvent.click(trigger);
   const dialog = screen.getByRole('dialog', { name: 'Sincronizar consultas' });
   expect(within(dialog).getByText(/Contacto Antigo Teste/)).toBeInTheDocument();
-  expect(within(dialog).getByText(/Consulta Google Teste/)).toBeInTheDocument();
+  expect(within(dialog).getAllByText(/Consulta Google Teste/).length).toBeGreaterThan(0);
   fireEvent(dialog, new Event('cancel', { cancelable: true }));
   expect(screen.queryByRole('dialog', { name: 'Sincronizar consultas' })).not.toBeInTheDocument();
   expect(trigger).toHaveFocus();
+});
+
+it('imports a selected Google event only after choosing a contact and confirming', async () => {
+  existingContacts = [{ id: row.contact, display_name: 'Contacto Teste' }];
+  inventoryOverride = [{ appointment_id: null, calendar: row.calendar, calendar_name: 'Clínica', calendar_active: true, google_event_id: 'google-only', google_etag: 'etag-test', appointment_state: null, sync_state: null, contact_name: null, title: 'Evento Teste', starts_at: row.starts_at, ends_at: row.ends_at, status: 'GOOGLE_ONLY' }];
+  setup();
+  fireEvent.click(await screen.findByRole('button', { name: 'Sincronizar consultas' }));
+  const dialog = screen.getByRole('dialog', { name: 'Sincronizar consultas' });
+  expect(reconciliationWrites).toHaveLength(0);
+  fireEvent.change(within(dialog).getByLabelText('Contacto para Evento Teste'), { target: { value: row.contact } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Importar Evento Teste' }));
+  await waitFor(() => expect(reconciliationWrites).toHaveLength(1));
+  expect(reconciliationWrites[0]).toEqual({ path: '/api/v1/appointments/reconciliation/import', body: { calendar: row.calendar, google_event_id: 'google-only', reviewed_etag: 'etag-test', contact: row.contact } });
+});
+
+it('keeps review open while a reconciliation write is pending', async () => {
+  pauseReconciliation = true;
+  existingContacts = [{ id: row.contact, display_name: 'Contacto Teste' }];
+  inventoryOverride = [{ appointment_id: null, calendar: row.calendar, calendar_name: 'Clínica', calendar_active: true, google_event_id: 'google-only', google_etag: 'etag-test', appointment_state: null, sync_state: null, contact_name: null, title: 'Evento Teste', starts_at: row.starts_at, ends_at: row.ends_at, status: 'GOOGLE_ONLY' }];
+  setup(); fireEvent.click(await screen.findByRole('button', { name: 'Sincronizar consultas' }));
+  const dialog = screen.getByRole('dialog', { name: 'Sincronizar consultas' });
+  fireEvent.change(within(dialog).getByLabelText('Contacto para Evento Teste'), { target: { value: row.contact } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Importar Evento Teste' }));
+  await waitFor(() => expect(reconciliationWrites).toHaveLength(1));
+  expect(within(dialog).getByRole('button', { name: 'Fechar janela' })).toBeDisabled();
+  fireEvent(dialog, new Event('cancel', { cancelable: true }));
+  expect(screen.getByRole('dialog', { name: 'Sincronizar consultas' })).toBeInTheDocument();
+  finishReconciliation?.();
+});
+
+it('keeps failed backend exports selectable after a definite conflict', async () => {
+  inventoryOverride = [{ appointment_id: row.id, appointment_version: 2, calendar: row.calendar, calendar_name: 'Histórico', calendar_active: false, google_event_id: null, sync_state: 'FAILED', pending_export_target: null, appointment_state: 'CONFIRMED', contact_name: row.contact_name, title: row.service_name, starts_at: row.starts_at, ends_at: row.ends_at, status: 'BACKEND_ONLY' }];
+  setup(); fireEvent.click(await screen.findByRole('button', { name: 'Sincronizar consultas' }));
+  expect(within(screen.getByRole('dialog')).getByLabelText(`Calendário de destino para ${row.contact_name}`)).toBeEnabled();
+});
+
+it('exports a selected backend consultation with its current version', async () => {
+  inventoryOverride = [{ appointment_id: row.id, appointment_version: 2, calendar: row.calendar, calendar_name: 'Histórico', calendar_active: false, google_event_id: null, appointment_state: 'CONFIRMED', sync_state: 'SYNCED', contact_name: row.contact_name, title: row.service_name, starts_at: row.starts_at, ends_at: row.ends_at, status: 'BACKEND_ONLY' }];
+  setup();
+  fireEvent.click(await screen.findByRole('button', { name: 'Sincronizar consultas' }));
+  const dialog = screen.getByRole('dialog', { name: 'Sincronizar consultas' });
+  expect(reconciliationWrites).toHaveLength(0);
+  fireEvent.change(within(dialog).getByLabelText(`Calendário de destino para ${row.contact_name}`), { target: { value: row.calendar } });
+  fireEvent.click(within(dialog).getByRole('button', { name: `Exportar ${row.contact_name}` }));
+  await waitFor(() => expect(reconciliationWrites).toHaveLength(1));
+  expect(reconciliationWrites[0]).toEqual({ path: `/api/v1/appointments/${row.id}/reconciliation/export`, body: { version: 2, target_calendar: row.calendar } });
 });
 
 it('offers no reconciliation action when all appointments match or Google cannot be checked', async () => {

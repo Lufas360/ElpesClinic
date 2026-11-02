@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Schemas } from '../api/client';
+import { exportReconciliation, importReconciliation } from '../api/booking';
 import './appointment-form.css';
 
 type Item = Schemas['ReconciliationItem'];
@@ -13,34 +14,77 @@ const dateTime = new Intl.DateTimeFormat('pt-PT', {
   dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Lisbon',
 });
 
-export default function ReconciliationReviewDialog({ items, onDismiss }: {
-  items: readonly Item[]; onDismiss: () => void;
+export default function ReconciliationReviewDialog({ items, contacts, calendars, onSaved, onDismiss }: {
+  items: readonly Item[];
+  contacts: readonly { id: string; display_name: string }[];
+  calendars: readonly { id: string; label: string }[];
+  onSaved: () => void | Promise<unknown>;
+  onDismiss: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const [choices, setChoices] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   useEffect(() => {
     const node = dialog.current;
     node?.showModal();
     close.current?.focus();
     return () => node?.close();
   }, []);
-  function dismiss() { dialog.current?.close(); onDismiss(); }
+  function dismiss() { if (busy) return; dialog.current?.close(); onDismiss(); }
+  async function save(item: Item) {
+    if (busy) return;
+    const key = `${item.calendar}:${item.appointment_id ?? item.google_event_id}`;
+    const selected = item.pending_export_target ?? choices[key];
+    if (!selected) return;
+    setBusy(true); setError('');
+    try {
+      if (item.status === 'GOOGLE_ONLY' && item.google_event_id && item.google_etag) {
+        await importReconciliation({ calendar: item.calendar, google_event_id: item.google_event_id, reviewed_etag: item.google_etag, contact: selected });
+      } else if (item.status === 'BACKEND_ONLY' && item.appointment_id && typeof item.appointment_version === 'number') {
+        await exportReconciliation(item.appointment_id, { version: item.appointment_version, target_calendar: selected });
+      }
+      await onSaved();
+      dismiss();
+    } catch (failure) {
+      await onSaved();
+      setError(failure instanceof Error ? failure.message : 'Não foi possível sincronizar esta consulta.');
+    } finally { setBusy(false); }
+  }
   return <dialog ref={dialog} className="appointment-dialog reconciliation-dialog frame" aria-labelledby="reconciliation-title"
     onCancel={(event) => { event.preventDefault(); dismiss(); }}
     onClick={(event) => { if (event.target === event.currentTarget) dismiss(); }}>
     <div className="booking-inner">
       <div className="sheet-handle" aria-hidden="true" />
-      <button ref={close} type="button" className="booking-close" aria-label="Fechar janela" onClick={dismiss}>×</button>
+      <button ref={close} type="button" className="booking-close" aria-label="Fechar janela" disabled={busy} onClick={dismiss}>×</button>
       <p className="eyebrow">ELPES CLINIC / AGENDA</p>
       <h2 id="reconciliation-title">Sincronizar consultas</h2>
-      <p>Reveja os registos abaixo. Esta revisão não altera os calendários.</p>
+      <p>Escolha cada evento a sincronizar e confirme a operação.</p>
       <ul className="reconciliation-list" aria-label="Diferenças entre backend e Google Calendar">
-        {items.map((item) => <li key={`${item.calendar}:${item.appointment_id ?? item.google_event_id}`}>
+        {items.map((item) => { const key = `${item.calendar}:${item.appointment_id ?? item.google_event_id}`; return <li key={key}>
           <strong>{item.contact_name ?? item.title}</strong>
           <span>{dateTime.format(new Date(item.starts_at))} · {item.calendar_name}</span>
           <small>{labels[item.status]}{!item.calendar_active ? ' · Calendário inativo' : ''}</small>
-        </li>)}
+          {item.status === 'GOOGLE_ONLY' && item.google_event_id && item.google_etag && <>
+            <label htmlFor={`choice-${key}`}>Contacto para {item.title}</label>
+            <select id={`choice-${key}`} value={choices[key] ?? ''} disabled={busy} onChange={(event) => setChoices({ ...choices, [key]: event.target.value })}>
+              <option value="">Escolher contacto</option>
+              {contacts.map((contact) => <option key={contact.id} value={contact.id}>{contact.display_name}</option>)}
+            </select>
+            <button type="button" className="secondary-button" disabled={busy || !choices[key]} onClick={() => save(item)}><span>Importar {item.title}</span></button>
+          </>}
+          {item.status === 'BACKEND_ONLY' && item.appointment_id && typeof item.appointment_version === 'number' && (item.sync_state === 'SYNCED' || item.sync_state === 'FAILED') && <>
+            <label htmlFor={`choice-${key}`}>Calendário de destino para {item.contact_name ?? item.title}</label>
+            <select id={`choice-${key}`} value={item.pending_export_target ?? choices[key] ?? ''} disabled={busy || !!item.pending_export_target} onChange={(event) => setChoices({ ...choices, [key]: event.target.value })}>
+              <option value="">Escolher calendário</option>
+              {calendars.map((calendar) => <option key={calendar.id} value={calendar.id}>{calendar.label}</option>)}
+            </select>
+            <button type="button" className="secondary-button" disabled={busy || !(item.pending_export_target ?? choices[key])} onClick={() => save(item)}><span>{item.pending_export_target ? 'Retomar exportação' : `Exportar ${item.contact_name ?? item.title}`}</span></button>
+          </>}
+        </li>; })}
       </ul>
+      {error && <p role="alert">{error}</p>}
       <div className="booking-actions"><button type="button" className="secondary-button" onClick={dismiss}><span>Fechar</span></button></div>
     </div>
   </dialog>;

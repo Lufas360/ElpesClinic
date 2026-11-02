@@ -50,3 +50,9 @@ export const recordAttendance = (id: string, body: Schemas['AttendanceRequest'])
   unwrap(api.POST('/api/v1/appointments/{appointment_id}/attendance', { params: { path: { appointment_id: id } }, body }));
 export const retryAppointment = (id: string, version: number) =>
   unwrap(api.POST('/api/v1/appointments/{appointment_id}/retry', { params: { path: { appointment_id: id } }, body: { version } }));
+
+export const exportReconciliation = (id: string, body: Schemas['ReconciliationExportRequest']) =>
+  unwrap(api.POST('/api/v1/appointments/{appointment_id}/reconciliation/export', { params: { path: { appointment_id: id } }, body }));
+
+export const importReconciliation = (body: Schemas['ReconciliationImportRequest']) =>
+  unwrap(api.POST('/api/v1/appointments/reconciliation/import', { body }));

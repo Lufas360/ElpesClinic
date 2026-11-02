@@ -85,10 +85,13 @@ def test_inactive_calendar_record_is_visible_without_reading_its_fake_provider(
     assert response.json()["items"] == [
         {
             "appointment_id": str(row.id),
+            "appointment_version": row.version,
             "calendar": str(inactive.id),
             "calendar_name": "Demonstração",
             "calendar_active": False,
             "google_event_id": "dev-fake",
+            "google_etag": None,
+            "pending_export_target": None,
             "appointment_state": "CONFIRMED",
             "sync_state": "PENDING",
             "contact_name": contact.display_name,
