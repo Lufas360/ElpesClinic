@@ -65,7 +65,7 @@ def test_booking_confirms_once(staff_client, staff, booking, provider):
 
 
 def test_booking_labels_the_connected_booker_in_the_google_event(
-    staff_client, staff, booking, provider
+    staff_client, staff, booking, provider, monkeypatch
 ):
     GoogleCalendarConnection.objects.create(
         user=staff,
@@ -74,12 +74,65 @@ def test_booking_labels_the_connected_booker_in_the_google_event(
         refresh_token="fictional-refresh",
         scopes="calendar.events",
     )
+    provider.list_calendars = lambda: [
+        {"id": "primary-staff", "primary": True, "accessRole": "owner"}
+    ]
+    monkeypatch.setattr(providers, "calendar_for_connection", lambda connection: provider)
 
     response = post(staff_client, booking)
 
     assert response.status_code == 201
-    event = next(iter(provider.events["booking-test"].values()))
+    row = Appointment.objects.get()
+    assert row.calendar_id is None
+    assert row.personal_connection.user_id == staff.id
+    assert row.personal_google_calendar_id == "primary-staff"
+    assert row.google_subject_at_booking == "fictional-staff-subject"
+    event = next(iter(provider.events["primary-staff"].values()))
     assert event.description == "Marcada por: booker@example.invalid"
+    assert post(staff_client, booking).json()["id"] == str(row.id)
+    assert len(provider.events["primary-staff"]) == 1
+    connection = row.personal_connection
+    connection.state = GoogleCalendarConnection.State.RECONNECT_REQUIRED
+    connection.google_subject = "fictional-different-subject"
+    connection.save(update_fields=["state", "google_subject"])
+    assert post(staff_client, booking).json()["id"] == str(row.id)
+
+
+def test_personal_booking_recovers_uncertain_create_without_duplicate(
+    staff_client, staff, booking, provider, monkeypatch
+):
+    GoogleCalendarConnection.objects.create(
+        user=staff,
+        google_subject="fictional-owner",
+        account_email="owner@example.invalid",
+        refresh_token="fictional-refresh",
+        scopes="calendar.events",
+    )
+    provider.list_calendars = lambda: [
+        {"id": "primary-staff", "primary": True, "accessRole": "owner"}
+    ]
+    monkeypatch.setattr(providers, "calendar_for_connection", lambda connection: provider)
+    create = provider.create_event
+
+    def create_then_timeout(**kwargs):
+        create(**kwargs)
+        raise ProviderUnavailable("timeout")
+
+    monkeypatch.setattr(provider, "create_event", create_then_timeout)
+    assert post(
+        staff_client, {key: value for key, value in booking.items() if key != "calendar"}
+    ).status_code in (202, 400, 502, 503)
+    row = Appointment.objects.get()
+    assert row.sync_state == "FAILED"
+    monkeypatch.setattr(provider, "create_event", create)
+    response = staff_client.post(
+        f"/api/v1/appointments/{row.id}/retry",
+        {"version": row.version},
+        content_type="application/json",
+    )
+    assert response.status_code == 200
+    assert response.json()["id"] == str(row.id)
+    assert len(provider.events["primary-staff"]) == AppointmentHistory.objects.count() == 1
 
 
 def test_booking_does_not_use_another_staff_members_google_email(staff_client, booking, provider):

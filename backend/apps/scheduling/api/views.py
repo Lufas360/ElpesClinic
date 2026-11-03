@@ -84,7 +84,7 @@ class AppointmentListView(APIView):
         appointment = services.book_appointment(
             contact_id=values.get("contact"),
             contact_name=values.get("contact_name"),
-            calendar_id=values["calendar"],
+            calendar_id=values.get("calendar"),
             starts_at=values["starts_at"],
             ends_at=values["ends_at"],
             service_id=values.get("service"),

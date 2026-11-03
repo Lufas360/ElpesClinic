@@ -34,7 +34,7 @@ def book_appointment(
     *,
     contact_id: UUID | None = None,
     contact_name: str | None = None,
-    calendar_id: UUID,
+    calendar_id: UUID | None,
     starts_at: datetime,
     ends_at: datetime,
     service_id: UUID | None = None,
@@ -57,6 +57,41 @@ def book_appointment(
             if previous.booking_contact_name != contact_name:
                 raise ConflictError("Esta chave de marcação já foi usada com outros dados.")
             contact_id = previous.contact_id
+        personal_connection = None
+        personal_calendar_id = None
+        if previous and previous.personal_connection_id:
+            personal_connection = previous.personal_connection
+            personal_calendar_id = previous.personal_google_calendar_id
+            if not previous.google_event_id and (
+                personal_connection.state != GoogleCalendarConnection.State.CONNECTED
+                or personal_connection.google_subject != previous.google_subject_at_booking
+            ):
+                raise DomainError(
+                    "Volte a ligar a conta Google original para retomar esta marcação."
+                )
+        elif previous is None:
+            personal_connection = (
+                GoogleCalendarConnection.objects.select_for_update()
+                .filter(user=actor, state=GoogleCalendarConnection.State.CONNECTED)
+                .first()
+            )
+            if personal_connection:
+                try:
+                    entries = providers.calendar_for_connection(
+                        personal_connection
+                    ).list_calendars()
+                except ProviderError as error:
+                    raise _provider_failure(error) from error
+                primary = next((entry for entry in entries if entry.get("primary")), None)
+                if not primary or primary.get("accessRole") not in {"owner", "writer"}:
+                    raise DomainError(
+                        "A conta Google não permite escrever no calendário principal."
+                    )
+                personal_calendar_id = primary["id"]
+        if personal_connection:
+            calendar_id = None
+        if not personal_connection and calendar_id is None:
+            raise DomainError("Ligue a sua conta Google ou escolha um calendário da clínica.")
         identity = dict(
             contact_id=contact_id,
             calendar_id=calendar_id,
@@ -67,8 +102,10 @@ def book_appointment(
         )
         if previous and any(getattr(previous, key) != value for key, value in identity.items()):
             raise ConflictError("Esta chave de marcação já foi usada com outros dados.")
-        calendar = get_object_or_404(
-            Calendar.objects.select_for_update(), id=calendar_id, is_active=True
+        calendar = (
+            get_object_or_404(Calendar.objects.select_for_update(), id=calendar_id, is_active=True)
+            if calendar_id
+            else None
         )
         contact = (
             get_object_or_404(
@@ -87,6 +124,15 @@ def book_appointment(
         )
         values = dict(
             calendar=calendar,
+            personal_connection=personal_connection,
+            google_subject_at_booking=(
+                previous.google_subject_at_booking
+                if previous and previous.personal_connection_id
+                else personal_connection.google_subject
+                if personal_connection
+                else None
+            ),
+            personal_google_calendar_id=personal_calendar_id,
             contact=contact,
             service=service,
             created_by=actor,
@@ -99,7 +145,9 @@ def book_appointment(
             .first()
         )
         if appointment is None:
-            _available(calendar, starts_at, ends_at)
+            _available_booking(
+                calendar, personal_connection, personal_calendar_id, starts_at, ends_at
+            )
             card = JourneyCard.objects.select_for_update().filter(contact=contact).first()
             first = (
                 card is not None
@@ -135,7 +183,10 @@ def book_appointment(
     # The PENDING reservation is durable before any external side effect. A crash during
     # provider/finalization can now be recovered with this same immutable request key.
     with transaction.atomic():
-        Calendar.objects.select_for_update().get(id=calendar_id)
+        if calendar_id:
+            Calendar.objects.select_for_update().get(id=calendar_id)
+        else:
+            GoogleCalendarConnection.objects.select_for_update().get(id=personal_connection.id)
         Contact.objects.select_for_update().get(id=contact_id)
         appointment = Appointment.objects.select_for_update().get(id=appointment.id)
         if appointment.google_event_id:
@@ -143,14 +194,27 @@ def book_appointment(
             # return that honest current state, not create another CREATED history row.
             return appointment
         try:
-            provider = providers.calendar()
+            provider = (
+                providers.calendar_for_connection(personal_connection)
+                if personal_connection
+                else providers.calendar()
+            )
+            google_calendar_id = personal_calendar_id or calendar.google_calendar_id
             event = provider.find_event(
-                calendar_id=calendar.google_calendar_id, request_key=client_request_key
+                calendar_id=google_calendar_id, request_key=client_request_key
             )
             if event is None:
-                _available(calendar, starts_at, ends_at, exclude=appointment)
+                _available_booking(
+                    calendar,
+                    personal_connection,
+                    personal_calendar_id,
+                    starts_at,
+                    ends_at,
+                    exclude=appointment,
+                    provider=provider,
+                )
                 event = provider.create_event(
-                    calendar_id=calendar.google_calendar_id,
+                    calendar_id=google_calendar_id,
                     request_key=client_request_key,
                     draft=_draft(appointment, include_booker=True),
                 )
@@ -225,6 +289,29 @@ def _available(calendar, start, end, exclude=None):
         events = providers.calendar().list_events(
             calendar_id=calendar.google_calendar_id, start=start, end=end
         )
+    except ProviderError as error:
+        raise _provider_failure(error) from error
+    if any(event.event_id != getattr(exclude, "google_event_id", None) for event in events):
+        raise ConflictError("Este horário está ocupado no calendário. Escolha outro horário.")
+
+
+def _available_booking(
+    calendar, personal_connection, personal_calendar_id, start, end, exclude=None, provider=None
+):
+    if calendar:
+        return _available(calendar, start, end, exclude=exclude)
+    if end <= start or start < timezone.now():
+        raise DomainError("Escolha um horário futuro com fim depois do início.")
+    busy = Appointment.objects.filter(
+        personal_connection=personal_connection, starts_at__lt=end, ends_at__gt=start
+    ).exclude(state="CANCELLED")
+    if exclude:
+        busy = busy.exclude(id=exclude.id)
+    if busy.exists():
+        raise ConflictError("Este horário já tem uma consulta. Escolha outro horário.")
+    provider = provider or providers.calendar_for_connection(personal_connection)
+    try:
+        events = provider.list_events(calendar_id=personal_calendar_id, start=start, end=end)
     except ProviderError as error:
         raise _provider_failure(error) from error
     if any(event.event_id != getattr(exclude, "google_event_id", None) for event in events):
@@ -409,7 +496,12 @@ def record_attendance(
 
     target = "ATTENDED" if attended else "NO_SHOW"
     with transaction.atomic():
-        Calendar.objects.select_for_update().get(id=appointment.calendar_id)
+        if appointment.calendar_id:
+            Calendar.objects.select_for_update().get(id=appointment.calendar_id)
+        else:
+            GoogleCalendarConnection.objects.select_for_update().get(
+                id=appointment.personal_connection_id
+            )
         Contact.objects.select_for_update().get(id=appointment.contact_id)
         row = Appointment.objects.select_for_update().get(id=appointment.id)
         if row.state == target and expected_version in {row.version, row.version - 1}:
@@ -555,7 +647,12 @@ def retry_appointment(
 ) -> Appointment:
     """Resume only the original stored operation; browser supplies no retry payload."""
     with transaction.atomic():
-        Calendar.objects.select_for_update().get(id=appointment.calendar_id)
+        if appointment.calendar_id:
+            Calendar.objects.select_for_update().get(id=appointment.calendar_id)
+        else:
+            GoogleCalendarConnection.objects.select_for_update().get(
+                id=appointment.personal_connection_id
+            )
         row = Appointment.objects.select_for_update().get(id=appointment.id)
         if row.version != expected_version:
             raise ConflictError()

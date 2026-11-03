@@ -82,7 +82,7 @@ class TimeRangeSerializer(serializers.Serializer):
 class BookSerializer(TimeRangeSerializer):
     contact = serializers.UUIDField(required=False)
     contact_name = serializers.CharField(required=False, max_length=80, trim_whitespace=True)
-    calendar = serializers.UUIDField()
+    calendar = serializers.UUIDField(required=False)
     service = serializers.UUIDField(required=False, allow_null=True)
     client_request_key = serializers.UUIDField(help_text="Generated once per booking attempt.")
 
