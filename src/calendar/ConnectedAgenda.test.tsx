@@ -8,7 +8,7 @@ const row = { id: '00000000-0000-4000-8000-000000000001', contact: '00000000-000
   calendar_name: 'Clínica', owner_name: 'Equipa Teste', calendar: '00000000-0000-4000-8000-000000000003', service: null,
   starts_at: '2026-09-24T09:00:00Z', ends_at: '2026-09-24T09:30:00Z', state: 'CONFIRMED', sync_state: 'SYNCED',
   version: 1, is_first_consultation: true, time_zone: 'Europe/Lisbon', client_request_key: '00000000-0000-4000-8000-000000000004' };
-let records = [row];
+let records: Array<Omit<typeof row, 'calendar'> & { calendar: string | null }> = [row];
 let fail = false;
 let externalFailure = false;
 let disconnected = false;
@@ -205,6 +205,72 @@ async function fillBooking() {
   fireEvent.change(within(dialog).getByLabelText('Hora'), { target: { value: '11:00' } });
   return dialog;
 }
+it('books a connected account in its primary calendar without a calendar choice', async () => {
+  integrationMode = 'live'; personalConnected = true; disconnected = true;
+  setup();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Nova consulta' })).toBeEnabled());
+  const dialog = await fillBooking();
+  expect(within(dialog).queryByLabelText('Calendário')).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect(bodies[0]).not.toHaveProperty('calendar');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Nova consulta' })).not.toBeInTheDocument());
+});
+
+it('defaults the booking date to the Agenda clock', async () => {
+  integrationMode = 'live'; personalConnected = true; setup();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Nova consulta' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Nova consulta' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Nova consulta' });
+  expect(within(dialog).getByLabelText('Data')).toHaveValue('2026-09-24');
+});
+
+it('keeps the booking key after the personal connection state changes', async () => {
+  integrationMode = 'live'; personalConnected = true; setup();
+  await screen.findByRole('button', { name: /Nome Backend Teste/ });
+  let dialog = await fillBooking(); postFailure = true;
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('Falha de rede');
+  const firstKey = bodies[0].client_request_key;
+  cleanup(); personalConnected = false; postFailure = false; setup();
+  await screen.findByRole('button', { name: /Nome Backend Teste/ });
+  dialog = await fillBooking();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+  await waitFor(() => expect(bodies).toHaveLength(2));
+  expect(bodies[1].client_request_key).toBe(firstKey);
+  expect(bodies[1]).not.toHaveProperty('calendar');
+});
+
+it('retries an uncertain clinic booking in its original calendar after Google connects', async () => {
+  integrationMode = 'live'; setup();
+  await screen.findByRole('button', { name: /Nome Backend Teste/ });
+  let dialog = await fillBooking(); postFailure = true;
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('Falha de rede');
+  const firstKey = bodies[0].client_request_key;
+  cleanup(); personalConnected = true; postFailure = false; setup();
+  await screen.findByRole('button', { name: /Nome Backend Teste/ });
+  dialog = await fillBooking();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+  await waitFor(() => expect(bodies).toHaveLength(2));
+  expect(bodies[1]).toMatchObject({ client_request_key: firstKey, calendar: row.calendar });
+});
+
+it('does not claim failed personal bookings are already synced', async () => {
+  integrationMode = 'live'; personalConnected = true;
+  records = [{ ...row, calendar: null, calendar_name: 'Google pessoal', sync_state: 'FAILED' }];
+  setup();
+  expect((await screen.findAllByText(/Conta Google pessoal ligada/)).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/Consultas guardadas no backend e no seu Google Calendar/)).not.toBeInTheDocument();
+});
+
+it('keeps clinic booking available when no personal account is connected', async () => {
+  integrationMode = 'live'; setup(); await screen.findByRole('button', { name: /Nome Backend Teste/ });
+  const dialog = await fillBooking();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect(bodies[0]).toHaveProperty('calendar', row.calendar);
+});
 it('retains the same request identity and values after an ambiguous network failure', async () => {
   setup(); await screen.findByRole('button', { name: /Nome Backend Teste/ });
   const dialog = await fillBooking(); postFailure = true;

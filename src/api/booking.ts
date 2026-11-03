@@ -13,15 +13,33 @@ export const bookingOptions = async () => {
 export const bookAppointment = (body: Schemas['BookRequest']) =>
   unwrap(api.POST('/api/v1/appointments', { body }));
 
-/** Persist only a SHA-256 fingerprint and request UUID, never booking/contact contents.
+/** Persist only a SHA-256 fingerprint, request UUID, and destination calendar ID; never booking/contact contents.
  * A lost server response must retain the same identity even after a page reload.
  */
-export async function bookingRequest(fingerprint: string, staffId: string) {
+async function bookingStorageKey(fingerprint: string, staffId: string) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(fingerprint));
-  const storageKey = `elpes-booking:${staffId}:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
-  const requestKey = localStorage.getItem(storageKey) ?? crypto.randomUUID();
-  localStorage.setItem(storageKey, requestKey);
-  return { requestKey, confirmed: () => localStorage.removeItem(storageKey) };
+  return `elpes-booking:${staffId}:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+}
+
+export async function bookingRequest(fingerprint: string, staffId: string, proposedCalendar: string | null, legacy?: { fingerprint: string; calendar: string }) {
+  const storageKey = await bookingStorageKey(fingerprint, staffId);
+  const stored = localStorage.getItem(storageKey);
+  const legacyKey = legacy ? await bookingStorageKey(legacy.fingerprint, staffId) : null;
+  const legacyStored = !stored && legacyKey ? localStorage.getItem(legacyKey) : null;
+  let requestKey: string = crypto.randomUUID();
+  let calendar = proposedCalendar;
+  if (stored) {
+    try {
+      const previous = JSON.parse(stored) as { requestKey: string; calendar: string | null };
+      requestKey = previous.requestKey;
+      calendar = previous.calendar;
+    } catch { requestKey = stored; }
+  } else if (legacyStored && legacy) {
+    requestKey = legacyStored;
+    calendar = legacy.calendar;
+  }
+  localStorage.setItem(storageKey, JSON.stringify({ requestKey, calendar }));
+  return { requestKey, calendar, confirmed: () => { localStorage.removeItem(storageKey); if (legacyKey) localStorage.removeItem(legacyKey); } };
 }
 
 /** Convert Lisbon wall time explicitly, independently of the browser's timezone.
