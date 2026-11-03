@@ -24,6 +24,7 @@ from apps.core.services import record_audit
 from apps.integrations import providers
 from apps.integrations.calendar import CalendarEvent, EventDraft
 from apps.integrations.errors import ProviderConflict, ProviderError, ProviderNotFound
+from apps.integrations.google_calendar import CalendarAuthorizationRequired
 from apps.journey.models import ClinicService, JourneyCard, JourneyStage, StageHistory
 
 from . import selectors
@@ -375,6 +376,27 @@ def _replay(row, version, action, actor, start, end, reason):
     )
 
 
+def _lock_change_owner(appointment):
+    if appointment.calendar_id:
+        calendar = Calendar.objects.select_for_update().get(id=appointment.calendar_id)
+        return calendar, None
+    owner = GoogleCalendarConnection.objects.select_for_update().get(
+        id=appointment.personal_connection_id
+    )
+    return None, owner
+
+
+def _change_provider(row, calendar, owner):
+    if calendar:
+        return providers.calendar(), calendar.google_calendar_id
+    if (
+        owner.state != GoogleCalendarConnection.State.CONNECTED
+        or owner.google_subject != row.google_subject_at_booking
+    ):
+        raise DomainError("Volte a ligar a conta Google original para alterar esta consulta.")
+    return providers.calendar_for_connection(owner), row.personal_google_calendar_id
+
+
 def _change(appointment, version, actor, action, *, starts_at=None, ends_at=None, reason=""):
     failure = None
     start, end = starts_at or appointment.starts_at, ends_at or appointment.ends_at
@@ -387,7 +409,7 @@ def _change(appointment, version, actor, action, *, starts_at=None, ends_at=None
         "reason": reason,
     }
     with transaction.atomic():
-        calendar = Calendar.objects.select_for_update().get(id=appointment.calendar_id)
+        calendar, owner = _lock_change_owner(appointment)
         row = Appointment.objects.select_for_update().get(id=appointment.id)
         if _replay(row, version, action, actor, start, end, reason):
             return row
@@ -395,17 +417,26 @@ def _change(appointment, version, actor, action, *, starts_at=None, ends_at=None
             raise ConflictError()
         if row.state != "CONFIRMED" or not row.google_event_id:
             raise DomainError("Esta consulta já não permite esta alteração.")
+        provider, google_calendar_id = _change_provider(row, calendar, owner)
         recovering = row.pending_change is not None
         if recovering and row.pending_change != intent:
             raise ConflictError("Existe uma alteração por confirmar. Retome essa operação.")
         if not recovering:
             if action == "RESCHEDULED":
-                if not calendar.is_active:
+                if calendar and not calendar.is_active:
                     raise DomainError("Este calendário está inativo.")
-                _available(calendar, start, end, exclude=row)
+                _available_booking(
+                    calendar,
+                    owner,
+                    row.personal_google_calendar_id,
+                    start,
+                    end,
+                    exclude=row,
+                    provider=provider,
+                )
             try:
-                remote = providers.calendar().get_event(
-                    calendar_id=calendar.google_calendar_id, event_id=row.google_event_id
+                remote = provider.get_event(
+                    calendar_id=google_calendar_id, event_id=row.google_event_id
                 )
             except ProviderError as error:
                 raise _provider_failure(error) from error
@@ -416,17 +447,22 @@ def _change(appointment, version, actor, action, *, starts_at=None, ends_at=None
 
     # Durable intent survives a process failure after Google confirms the update.
     with transaction.atomic():
-        Calendar.objects.select_for_update().get(id=calendar.id)
+        calendar, owner = _lock_change_owner(appointment)
         row = Appointment.objects.select_for_update().get(id=appointment.id)
         if _replay(row, version, action, actor, start, end, reason):
             return row
         if row.version != version or row.pending_change != intent:
             raise ConflictError()
+        provider, google_calendar_id = _change_provider(row, calendar, owner)
         try:
-            provider = providers.calendar()
-            remote = provider.get_event(
-                calendar_id=calendar.google_calendar_id, event_id=row.google_event_id
-            )
+            try:
+                remote = provider.get_event(
+                    calendar_id=google_calendar_id, event_id=row.google_event_id
+                )
+            except ProviderNotFound:
+                if action != "CANCELLED":
+                    raise
+                remote = CalendarEvent(row.google_event_id, "missing", "", None, None, True)
             reached = (
                 remote.cancelled
                 if action == "CANCELLED"
@@ -438,16 +474,24 @@ def _change(appointment, version, actor, action, *, starts_at=None, ends_at=None
                 if remote.etag != row.google_etag or remote.cancelled:
                     raise ProviderConflict()
                 if action == "RESCHEDULED":
-                    _available(calendar, start, end, exclude=row)
+                    _available_booking(
+                        calendar,
+                        owner,
+                        row.personal_google_calendar_id,
+                        start,
+                        end,
+                        exclude=row,
+                        provider=provider,
+                    )
                     remote = provider.update_event(
-                        calendar_id=calendar.google_calendar_id,
+                        calendar_id=google_calendar_id,
                         event_id=row.google_event_id,
                         etag=row.google_etag,
                         draft=replace(_draft(row), starts_at=start, ends_at=end),
                     )
                 else:
                     remote = provider.cancel_event(
-                        calendar_id=calendar.google_calendar_id,
+                        calendar_id=google_calendar_id,
                         event_id=row.google_event_id,
                         etag=row.google_etag,
                     )
@@ -536,10 +580,13 @@ def expire_past_appointments(*, now: datetime) -> int:
     count = 0
     candidates = Appointment.objects.filter(
         state="CONFIRMED", ends_at__lte=now, sync_state="SYNCED", pending_change__isnull=True
-    ).values_list("id", "calendar_id")
-    for appointment_id, calendar_id in list(candidates):
+    ).values_list("id", "calendar_id", "personal_connection_id")
+    for appointment_id, calendar_id, connection_id in list(candidates):
         with transaction.atomic():
-            Calendar.objects.select_for_update().get(id=calendar_id)
+            if calendar_id:
+                Calendar.objects.select_for_update().get(id=calendar_id)
+            else:
+                GoogleCalendarConnection.objects.select_for_update().get(id=connection_id)
             row = Appointment.objects.select_for_update().get(id=appointment_id)
             if (
                 row.state != "CONFIRMED"
@@ -620,6 +667,54 @@ def sync_calendar(*, calendar_id: UUID) -> int:
         return changed
 
 
+def sync_personal_appointments() -> int:
+    """Reconcile linked primary events using only the original account's current grant."""
+    changed = 0
+    linked = Appointment.objects.filter(
+        personal_connection__isnull=False, google_event_id__isnull=False
+    ).values_list("id", "personal_connection_id")
+    for appointment_id, connection_id in list(linked):
+        with transaction.atomic():
+            owner = GoogleCalendarConnection.objects.select_for_update().get(id=connection_id)
+            row = Appointment.objects.select_for_update().get(id=appointment_id)
+            if (
+                owner.state != GoogleCalendarConnection.State.CONNECTED
+                or owner.google_subject != row.google_subject_at_booking
+                or row.pending_change
+            ):
+                continue
+            provider = providers.calendar_for_connection(owner)
+            try:
+                event = provider.get_event(
+                    calendar_id=row.personal_google_calendar_id, event_id=row.google_event_id
+                )
+            except ProviderNotFound:
+                event = CalendarEvent(row.google_event_id, "missing", "", None, None, True)
+            except CalendarAuthorizationRequired:
+                owner.state = GoogleCalendarConnection.State.RECONNECT_REQUIRED
+                owner.save(update_fields=["state", "updated_at"])
+                continue
+            except ProviderError:
+                continue
+            if event.etag == row.google_etag:
+                continue
+            if event.cancelled and row.state in {"CONFIRMED", "EXPIRED"}:
+                row.state, row.cancelled_at = "CANCELLED", timezone.now()
+            elif not event.cancelled:
+                row.starts_at, row.ends_at = event.starts_at, event.ends_at
+                if row.state == "EXPIRED" and row.ends_at > timezone.now():
+                    row.state = "CONFIRMED"
+            row.google_etag, row.sync_state, row.sync_error = event.etag, "SYNCED", None
+            row.last_synced_at = timezone.now()
+            row.version += 1
+            row.save()
+            _history(row, "UPDATED_FROM_GOOGLE")
+            row.notification_jobs.filter(state="SCHEDULED").update(state="SUPERSEDED")
+            record_audit(actor=None, action=AuditEvent.Action.UPDATE, entity=row)
+            changed += 1
+    return changed
+
+
 def dispatch_notification(*, job: NotificationJob) -> NotificationJob:
     """Lock the job; send only if the appointment version still matches and it is CONFIRMED,
     otherwise SUPERSEDED (RNF-04). Reminder kinds stay off until DEC-02."""
@@ -639,6 +734,7 @@ def sync_active_calendars() -> int:
     calendars = list(selectors.active_calendars())
     for calendar in calendars:
         sync_calendar(calendar_id=calendar.id)
+    sync_personal_appointments()
     return len(calendars)
 
 
