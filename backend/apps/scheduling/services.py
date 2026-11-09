@@ -667,12 +667,15 @@ def sync_calendar(*, calendar_id: UUID) -> int:
         return changed
 
 
-def sync_personal_appointments() -> int:
+def sync_personal_appointments(*, user=None) -> int:
     """Reconcile linked primary events using only the original account's current grant."""
     changed = 0
     linked = Appointment.objects.filter(
         personal_connection__isnull=False, google_event_id__isnull=False
-    ).values_list("id", "personal_connection_id")
+    )
+    if user is not None:
+        linked = linked.filter(personal_connection__user=user)
+    linked = linked.values_list("id", "personal_connection_id")
     for appointment_id, connection_id in list(linked):
         with transaction.atomic():
             owner = GoogleCalendarConnection.objects.select_for_update().get(id=connection_id)

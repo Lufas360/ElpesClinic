@@ -162,6 +162,69 @@ def reconciliation_inventory(*, start: datetime, end: datetime) -> dict:
     return {"items": items, "unavailable_calendars": unavailable}
 
 
+def personal_reconciliation_inventory(*, start: datetime, end: datetime, user) -> dict:
+    """Offer only this staff member's unlinked events from selected calendars."""
+    selections = GoogleCalendarSelection.objects.select_related("connection").filter(
+        connection__user=user
+    )
+    items, unavailable = [], []
+    reconnect_required = False
+    reconnect_version = None
+    for selection in selections:
+        if selection.connection.state == "RECONNECT_REQUIRED":
+            unavailable.append(selection.id)
+            reconnect_required = True
+            continue
+        try:
+            events = providers.calendar_for_connection(selection.connection).list_events(
+                calendar_id=selection.google_calendar_id, start=start, end=end
+            )
+        except CalendarAuthorizationRequired:
+            unavailable.append(selection.id)
+            reconnect_required = True
+            reconnect_version = selection.connection.grant_version
+            continue
+        except ProviderError:
+            unavailable.append(selection.id)
+            continue
+        linked = Appointment.objects.filter(
+            personal_connection=selection.connection,
+            google_event_id__in=[event.event_id for event in events],
+        ).only("google_event_id", "personal_google_calendar_id")
+        linked_ids = {
+            row.google_event_id
+            for row in linked
+            if row.personal_google_calendar_id == selection.google_calendar_id
+        }
+        linked_ids.update(
+            Appointment.objects.filter(
+                calendar__google_calendar_id=selection.google_calendar_id,
+                google_event_id__in=[event.event_id for event in events],
+            ).values_list("google_event_id", flat=True)
+        )
+        items.extend(
+            {
+                "calendar": selection.id,
+                "calendar_name": selection.label,
+                "google_event_id": event.event_id,
+                "google_etag": event.etag,
+                "title": event.title,
+                "starts_at": event.starts_at,
+                "ends_at": event.ends_at,
+                "status": "GOOGLE_ONLY",
+            }
+            for event in events
+            if not event.cancelled and event.event_id not in linked_ids
+        )
+    items.sort(key=lambda item: (item["starts_at"], str(item["calendar"]), item["google_event_id"]))
+    return {
+        "items": items,
+        "unavailable_calendars": unavailable,
+        "reconnect_required": reconnect_required,
+        "_reconnect_version": reconnect_version,
+    }
+
+
 def _linked_event_status(row: Appointment, event) -> str:
     if event.cancelled:
         return "CANCELLED_IN_GOOGLE"

@@ -7,8 +7,12 @@ urlpatterns = [
     path("calendar-events", views.ExternalEventListView.as_view()),
     path("calendars", views.CalendarListView.as_view()),
     path("calendars/sync", views.CalendarSyncView.as_view()),
+    path("calendars/personal/sync", views.PersonalCalendarSyncView.as_view()),
     path("appointments", views.AppointmentListView.as_view()),
     path("appointments/reconciliation", views.ReconciliationInventoryView.as_view()),
+    path(
+        "appointments/reconciliation/personal", views.PersonalReconciliationInventoryView.as_view()
+    ),
     path("appointments/reconciliation/import", views.ReconciliationImportView.as_view()),
     path(
         "appointments/<uuid:appointment_id>/reconciliation/export",

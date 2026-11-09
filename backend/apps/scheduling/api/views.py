@@ -16,6 +16,7 @@ from .serializers import (
     CalendarSerializer,
     CancelSerializer,
     ExternalEventSerializer,
+    PersonalReconciliationInventorySerializer,
     ReconciliationExportSerializer,
     ReconciliationImportSerializer,
     ReconciliationInventorySerializer,
@@ -34,6 +35,12 @@ class CalendarSyncView(APIView):
     @extend_schema(request=None, responses=SyncResultSerializer)
     def post(self, request):
         return Response({"synced": services.sync_active_calendars()})
+
+
+class PersonalCalendarSyncView(APIView):
+    @extend_schema(request=None, responses=SyncResultSerializer)
+    def post(self, request):
+        return Response({"synced": services.sync_personal_appointments(user=request.user)})
 
 
 class AgendaOptionsView(APIView):
@@ -101,6 +108,23 @@ class ReconciliationInventoryView(APIView):
         query.is_valid(raise_exception=True)
         inventory = selectors.reconciliation_inventory(**query.validated_data)
         return Response(ReconciliationInventorySerializer(inventory).data)
+
+
+class PersonalReconciliationInventoryView(APIView):
+    @extend_schema(
+        parameters=[AgendaQuerySerializer], responses=PersonalReconciliationInventorySerializer
+    )
+    def get(self, request):
+        query = AgendaQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        inventory = selectors.personal_reconciliation_inventory(
+            **query.validated_data, user=request.user
+        )
+        if inventory["_reconnect_version"]:
+            mark_google_reconnect_required(
+                user=request.user, grant_version=inventory["_reconnect_version"]
+            )
+        return Response(PersonalReconciliationInventorySerializer(inventory).data)
 
 
 class ReconciliationExportView(APIView):

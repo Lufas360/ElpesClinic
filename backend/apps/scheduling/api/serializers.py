@@ -171,6 +171,23 @@ class ReconciliationInventorySerializer(serializers.Serializer):
     unavailable_calendars = serializers.ListField(child=serializers.UUIDField())
 
 
+class PersonalReconciliationItemSerializer(serializers.Serializer):
+    calendar = serializers.UUIDField()
+    calendar_name = serializers.CharField()
+    google_event_id = serializers.CharField()
+    google_etag = serializers.CharField()
+    title = serializers.CharField()
+    starts_at = serializers.DateTimeField()
+    ends_at = serializers.DateTimeField()
+    status = serializers.ChoiceField(choices=["GOOGLE_ONLY"])
+
+
+class PersonalReconciliationInventorySerializer(serializers.Serializer):
+    items = PersonalReconciliationItemSerializer(many=True)
+    unavailable_calendars = serializers.ListField(child=serializers.UUIDField())
+    reconnect_required = serializers.BooleanField()
+
+
 class ReconciliationExportSerializer(VersionedSerializer):
     target_calendar = serializers.UUIDField()
 
