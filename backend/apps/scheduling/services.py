@@ -15,9 +15,10 @@ from django.db import IntegrityError, connection, transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
-from apps.accounts.models import GoogleCalendarConnection, User
+from apps.accounts.models import GoogleCalendarConnection, GoogleCalendarSelection, User
 from apps.contacts.models import Contact
 from apps.contacts.services import create_contact
+from apps.core.crypto import blind_index
 from apps.core.errors import ConflictError, DomainError
 from apps.core.models import AuditEvent
 from apps.core.services import record_audit
@@ -227,6 +228,13 @@ def book_appointment(
             failure = error
         else:
             appointment.google_event_id, appointment.google_etag = event.event_id, event.etag
+            if personal_connection:
+                appointment.personal_event_key = _personal_event_key(
+                    personal_connection.id,
+                    appointment.google_subject_at_booking,
+                    personal_calendar_id,
+                    event.event_id,
+                )
             appointment.sync_state, appointment.sync_error = "SYNCED", None
             appointment.last_synced_at = timezone.now()
             appointment.save()
@@ -982,3 +990,93 @@ def import_google_event(
         _history(row, "CREATED", actor, "Importada do Google Calendar.")
         record_audit(actor=actor, action=AuditEvent.Action.CREATE, entity=row)
         return row
+
+
+def import_personal_google_event(
+    *, calendar_id: UUID, google_event_id: str, reviewed_etag: str, contact_id: UUID, actor: User
+) -> Appointment:
+    """Import an explicitly reviewed event owned by this staff member's selected grant."""
+    with transaction.atomic():
+        connection = get_object_or_404(
+            GoogleCalendarConnection.objects.select_for_update(),
+            user=actor,
+            state=GoogleCalendarConnection.State.CONNECTED,
+        )
+        selection = get_object_or_404(
+            GoogleCalendarSelection.objects.select_for_update(),
+            id=calendar_id,
+            connection=connection,
+        )
+        key = _personal_event_key(
+            connection.id, connection.google_subject, selection.google_calendar_id, google_event_id
+        )
+        existing = Appointment.objects.filter(personal_event_key=key).first()
+        if Appointment.objects.filter(
+            calendar__google_calendar_id=selection.google_calendar_id,
+            google_event_id=google_event_id,
+        ).exists():
+            raise ConflictError("Este evento já está associado a uma consulta da clínica.")
+        contact = get_object_or_404(
+            Contact.objects.select_for_update(),
+            id=contact_id,
+            archived_at__isnull=True,
+            anonymized_at__isnull=True,
+            merged_into__isnull=True,
+        )
+        try:
+            event = providers.calendar_for_connection(connection).get_event(
+                calendar_id=selection.google_calendar_id, event_id=google_event_id
+            )
+        except ProviderError as error:
+            raise _provider_failure(error) from error
+        if event.cancelled or not event.starts_at or not event.ends_at:
+            raise DomainError("Este evento já não pode ser importado.")
+        if event.etag != reviewed_etag:
+            raise ConflictError("O evento mudou no Google Calendar. Atualize a revisão.")
+        if existing:
+            if existing.contact_id != contact_id:
+                raise ConflictError("Este evento já está associado a outro contacto.")
+            if existing.google_etag != event.etag:
+                raise ConflictError("A consulta mudou no Google Calendar. Atualize a agenda.")
+            return existing
+        overlapping_rows = Appointment.objects.filter(
+            personal_connection=connection,
+            starts_at__lt=event.ends_at,
+            ends_at__gt=event.starts_at,
+        ).exclude(state="CANCELLED")
+        if any(
+            row.personal_google_calendar_id == selection.google_calendar_id
+            and row.google_subject_at_booking == connection.google_subject
+            for row in overlapping_rows.only(
+                "personal_google_calendar_id", "google_subject_at_booking"
+            )
+        ):
+            raise ConflictError("Já existe uma consulta neste horário.")
+        row = Appointment.objects.create(
+            personal_connection=connection,
+            google_subject_at_booking=connection.google_subject,
+            personal_google_calendar_id=selection.google_calendar_id,
+            contact=contact,
+            created_by=actor,
+            starts_at=event.starts_at,
+            ends_at=event.ends_at,
+            client_request_key=uuid.uuid5(
+                uuid.NAMESPACE_URL,
+                f"{connection.id}:{connection.google_subject}:"
+                f"{selection.google_calendar_id}:{event.event_id}",
+            ),
+            google_event_id=event.event_id,
+            personal_event_key=key,
+            google_etag=event.etag,
+            sync_state="SYNCED",
+            last_synced_at=timezone.now(),
+        )
+        _history(row, "CREATED", actor, "Importada do Google Calendar pessoal.")
+        record_audit(actor=actor, action=AuditEvent.Action.CREATE, entity=row)
+        return row
+
+
+def _personal_event_key(connection_id, subject, calendar_id, event_id):
+    return blind_index(
+        f"{connection_id}:{subject}:{calendar_id}:{event_id}", purpose="personal-calendar-event"
+    )

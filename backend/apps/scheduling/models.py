@@ -73,6 +73,7 @@ class Appointment(BaseModel):
     time_zone = models.CharField(max_length=64, default=LISBON)
     client_request_key = models.UUIDField(unique=True)
     google_event_id = models.CharField(max_length=255, null=True, blank=True)
+    personal_event_key = models.CharField(max_length=64, null=True, blank=True, unique=True)
     google_etag = models.CharField(max_length=100, null=True, blank=True)
     sync_state = models.CharField(
         max_length=10, choices=SyncState.choices, default=SyncState.PENDING
@@ -93,11 +94,6 @@ class Appointment(BaseModel):
                 fields=["calendar", "google_event_id"],
                 condition=Q(google_event_id__isnull=False),
                 name="appointment_google_event_once",
-            ),
-            models.UniqueConstraint(
-                fields=["personal_connection", "google_event_id"],
-                condition=Q(personal_connection__isnull=False, google_event_id__isnull=False),
-                name="appointment_personal_google_event_once",
             ),
             models.CheckConstraint(
                 name="appointment_exactly_one_calendar_owner",

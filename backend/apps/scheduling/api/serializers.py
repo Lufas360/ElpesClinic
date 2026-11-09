@@ -197,3 +197,7 @@ class ReconciliationImportSerializer(serializers.Serializer):
     google_event_id = serializers.CharField(max_length=255)
     reviewed_etag = serializers.CharField(max_length=100)
     contact = serializers.UUIDField()
+
+
+class PersonalReconciliationImportSerializer(ReconciliationImportSerializer):
+    pass

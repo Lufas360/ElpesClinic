@@ -186,7 +186,8 @@ Indexes: `due_at` where OPEN, `(owner, state, due_at)`, `(contact, state)`.
 | `starts_at`, `ends_at` | DateTime | `ends_at > starts_at` |
 | `time_zone` | Char(64) | default `Europe/Lisbon` |
 | `client_request_key` | UUID | unique; makes create retries idempotent (R-PROVIDER-WRITES) |
-| `google_event_id` | Char(255), null | unique per clinic calendar or personal connection |
+| `google_event_id` | Char(255), null | unique per clinic calendar; personal event identity also includes account and calendar |
+| `personal_event_key` | Char(64), null, unique | Blind index of connection, Google account subject, calendar ID and event ID for a linked personal appointment |
 | `google_etag` | Char(100), null | |
 | `sync_state` | PENDING, SYNCED, FAILED, CONFLICT | SYNCED requires `google_event_id` |
 | `sync_error` | Char(100), null | an error code, never provider text with personal data |

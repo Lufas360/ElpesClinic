@@ -190,11 +190,12 @@ def personal_reconciliation_inventory(*, start: datetime, end: datetime, user) -
         linked = Appointment.objects.filter(
             personal_connection=selection.connection,
             google_event_id__in=[event.event_id for event in events],
-        ).only("google_event_id", "personal_google_calendar_id")
+        ).only("google_event_id", "personal_google_calendar_id", "google_subject_at_booking")
         linked_ids = {
             row.google_event_id
             for row in linked
             if row.personal_google_calendar_id == selection.google_calendar_id
+            and row.google_subject_at_booking == selection.connection.google_subject
         }
         linked_ids.update(
             Appointment.objects.filter(
