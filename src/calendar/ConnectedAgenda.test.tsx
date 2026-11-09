@@ -17,6 +17,12 @@ let externalCode = 'server_error';
 let externalRecords: { id: string; calendar: string; title: string; starts_at: string; ends_at: string }[] = [];
 let inventoryOverride: unknown[] | null = null;
 let inventoryUnavailable = false;
+let personalInventoryOverride: unknown[] = [];
+let personalInventoryUnavailable = false;
+let personalInventoryFailure = false;
+let clinicSyncFailure = false;
+let personalSyncFailure = false;
+let personalSyncCalls = 0;
 let existingContacts: { id: string; display_name: string }[] = [];
 let postFailure = false;
 let postDomain = false;
@@ -41,7 +47,7 @@ let choiceRevoked = false;
 function setup() { render(<ApiProvider><App /></ApiProvider>); }
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-09-24T09:00:00Z'));
-  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; integrationMode = 'fake'; externalCode = 'server_error'; externalRecords = []; inventoryOverride = null; inventoryUnavailable = false; existingContacts = []; postFailure = false; postDomain = false; pausePost = false; finishPost = undefined; bodies = []; reconciliationWrites = []; pauseReconciliation = false; finishReconciliation = undefined; ranges = []; oauthStarts = 0; personalConnected = false; selectionSaves = []; choiceFailure = false; accessLost = false; personalRevoked = false; revocationViaEvents = false; connectionStatusReads = 0; clinicUnavailable = false; personalUnavailable = false; choiceRevoked = false;
+  localStorage.clear(); records = [row]; fail = false; externalFailure = false; disconnected = false; integrationMode = 'fake'; externalCode = 'server_error'; externalRecords = []; inventoryOverride = null; inventoryUnavailable = false; personalInventoryOverride = []; personalInventoryUnavailable = false; personalInventoryFailure = false; clinicSyncFailure = false; personalSyncFailure = false; personalSyncCalls = 0; existingContacts = []; postFailure = false; postDomain = false; pausePost = false; finishPost = undefined; bodies = []; reconciliationWrites = []; pauseReconciliation = false; finishReconciliation = undefined; ranges = []; oauthStarts = 0; personalConnected = false; selectionSaves = []; choiceFailure = false; accessLost = false; personalRevoked = false; revocationViaEvents = false; connectionStatusReads = 0; clinicUnavailable = false; personalUnavailable = false; choiceRevoked = false;
   window.history.replaceState(null, '', '/#agenda');
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
@@ -54,6 +60,7 @@ beforeEach(() => {
       ...records.filter((item) => item.calendar).map((item) => ({ appointment_id: item.id, calendar: item.calendar, calendar_name: item.calendar_name, calendar_active: true, google_event_id: `event-${item.id}`, appointment_state: item.state, sync_state: item.sync_state, contact_name: item.contact_name, title: item.service_name, starts_at: item.starts_at, ends_at: item.ends_at, status: 'MATCHED' })),
       ...externalRecords.filter((item) => item.calendar === row.calendar).map((item) => ({ appointment_id: null, calendar: item.calendar, calendar_name: 'Clínica', calendar_active: true, google_event_id: item.id, appointment_state: null, sync_state: null, contact_name: null, title: item.title, starts_at: item.starts_at, ends_at: item.ends_at, status: 'GOOGLE_ONLY' })),
     ], unavailable_calendars: inventoryUnavailable ? [row.calendar] : [] };
+    if (url.pathname.endsWith('/appointments/reconciliation/personal')) { if (personalInventoryFailure) return new Response(JSON.stringify({ error: { code: 'provider_unavailable', message: 'Falha pessoal' } }), { status: 503, headers: { 'Content-Type': 'application/json' } }); body = { items: personalInventoryOverride, unavailable_calendars: personalInventoryUnavailable ? ['personal-row'] : [], reconnect_required: personalRevoked }; }
     if (url.pathname.includes('/reconciliation/') && request.method === 'POST') {
       reconciliationWrites.push({ path: url.pathname, body: await request.json() });
       if (pauseReconciliation) await new Promise<void>((resolve) => { finishReconciliation = resolve; });
@@ -64,7 +71,8 @@ beforeEach(() => {
       if (fail) return new Response(JSON.stringify({ error: { code: 'server_error', message: 'Falha de teste' } }), { status: 500, headers: { 'Content-Type': 'application/json' } });
     }
     if (url.pathname.endsWith('/appointments') && request.method === 'POST') { const sent = await request.json(); bodies.push(sent); if(postDomain) return new Response(JSON.stringify({error:{code:'domain_error',message:'Escolha um horário futuro.'}}),{status:400,headers:{'Content-Type':'application/json'}}); if (postFailure) throw new TypeError('Falha de rede de teste'); if (pausePost) await new Promise<void>((resolve) => { finishPost = resolve; }); records = [{ ...row, contact: sent.contact ?? row.contact, contact_name: sent.contact ? existingContacts.find((item) => item.id === sent.contact)?.display_name : sent.contact_name }]; body = records[0]; }
-    if (url.pathname.endsWith('/calendars/sync')) body = { synced: 1 };
+    if (url.pathname.endsWith('/calendars/sync')) { if (clinicSyncFailure) return new Response(JSON.stringify({ error: { code: 'calendar_authorization_required', message: 'Clínica indisponível' } }), { status: 400, headers: { 'Content-Type': 'application/json' } }); body = { synced: 1 }; }
+    if (url.pathname.endsWith('/calendars/personal/sync')) { personalSyncCalls += 1; if (personalSyncFailure) return new Response(JSON.stringify({ error: { code: 'provider_unavailable', message: 'Falha pessoal' } }), { status: 503, headers: { 'Content-Type': 'application/json' } }); body = { synced: 1 }; }
     if (url.pathname.endsWith('/google-calendar/connection')) { connectionStatusReads += 1; body = { state: personalRevoked && (!revocationViaEvents || connectionStatusReads > 1) ? 'RECONNECT_REQUIRED' : personalConnected ? 'CONNECTED' : 'DISCONNECTED', connected_at: personalConnected || personalRevoked ? '2026-09-24T09:00:00Z' : null }; }
     if (url.pathname.endsWith('/google-calendar/calendars')) {
       if (choiceRevoked) { personalRevoked = true; return new Response(JSON.stringify({ error: { code: 'calendar_authorization_required', message: 'Volte a ligar' } }), { status: 400, headers: { 'Content-Type': 'application/json' } }); }
@@ -118,6 +126,76 @@ it('imports a selected Google event only after choosing a contact and confirming
   fireEvent.click(within(dialog).getByRole('button', { name: 'Importar Evento Teste' }));
   await waitFor(() => expect(reconciliationWrites).toHaveLength(1));
   expect(reconciliationWrites[0]).toEqual({ path: '/api/v1/appointments/reconciliation/import', body: { calendar: row.calendar, google_event_id: 'google-only', reviewed_etag: 'etag-test', contact: row.contact } });
+});
+
+it('imports a personal event while the clinic calendar is unavailable', async () => {
+  integrationMode = 'live'; personalConnected = true; disconnected = true;
+  inventoryUnavailable = true; clinicSyncFailure = true;
+  existingContacts = [{ id: row.contact, display_name: 'Contacto Teste' }];
+  personalInventoryOverride = [{ calendar: 'personal-row', calendar_name: 'Pessoal', google_event_id: 'personal-event', google_etag: 'personal-etag', title: 'Evento Pessoal Teste', starts_at: row.starts_at, ends_at: row.ends_at, status: 'GOOGLE_ONLY' }];
+  externalRecords = [{ id: 'personal-event', calendar: 'personal-row', title: 'Evento Pessoal Teste', starts_at: row.starts_at, ends_at: row.ends_at }];
+  setup();
+  const trigger = await screen.findByRole('button', { name: 'Sincronizar consultas' });
+  expect(personalSyncCalls).toBeGreaterThan(0);
+  await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
+  expect(screen.getByRole('alert')).toHaveTextContent(/O calendário Google pessoal continua disponível/);
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('dialog', { name: 'Sincronizar consultas' });
+  expect(within(dialog).getByText(/· Pessoal$/)).toBeInTheDocument();
+  fireEvent.change(within(dialog).getByLabelText('Contacto para Evento Pessoal Teste'), { target: { value: row.contact } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Importar Evento Pessoal Teste' }));
+  await waitFor(() => expect(reconciliationWrites).toHaveLength(1));
+  expect(reconciliationWrites[0]).toEqual({ path: '/api/v1/appointments/reconciliation/personal/import', body: { calendar: 'personal-row', google_event_id: 'personal-event', reviewed_etag: 'personal-etag', contact: row.contact } });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sincronizar consultas' })).not.toBeInTheDocument());
+  expect(screen.queryByText(/Não foi possível sincronizar o calendário/)).not.toBeInTheDocument();
+});
+
+it('keeps personal review available when clinic or another personal calendar cannot be checked', async () => {
+  integrationMode = 'live'; personalConnected = true; inventoryUnavailable = true;
+  personalInventoryUnavailable = true;
+  personalInventoryOverride = [{ calendar: 'personal-row', calendar_name: 'Pessoal', google_event_id: 'personal-event', google_etag: 'personal-etag', title: 'Evento Pessoal Teste', starts_at: row.starts_at, ends_at: row.ends_at, status: 'GOOGLE_ONLY' }];
+  setup();
+  expect(await screen.findByRole('button', { name: 'Sincronizar consultas' })).toBeInTheDocument();
+  expect(screen.getByText(/Não foi possível confirmar todos os calendários pessoais/)).toBeInTheDocument();
+});
+
+it('does not offer import when the personal calendar cannot be confirmed', async () => {
+  integrationMode = 'live'; personalConnected = true;
+  inventoryUnavailable = true; personalInventoryUnavailable = true;
+  setup();
+  expect(await screen.findByText(/Não foi possível confirmar todos os calendários pessoais/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Sincronizar consultas' })).not.toBeInTheDocument();
+});
+
+it('removes cached personal import candidates after a failed inventory refresh', async () => {
+  integrationMode = 'live'; personalConnected = true;
+  personalInventoryOverride = [{ calendar: 'personal-row', calendar_name: 'Pessoal', google_event_id: 'personal-event', google_etag: 'etag-test', title: 'Evento Pessoal Teste', starts_at: row.starts_at, ends_at: row.ends_at, status: 'GOOGLE_ONLY' }];
+  setup();
+  await screen.findByRole('button', { name: 'Sincronizar consultas' });
+  personalInventoryFailure = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Atualizar agenda' }));
+  await screen.findByText(/Não foi possível confirmar os eventos do Google Calendar pessoal/);
+  expect(screen.queryByRole('button', { name: 'Sincronizar consultas' })).not.toBeInTheDocument();
+});
+
+it('does not claim personal success when both sync requests fail', async () => {
+  integrationMode = 'live'; personalConnected = true;
+  clinicSyncFailure = true; personalSyncFailure = true;
+  setup();
+  expect(await screen.findByText(/Não foi possível atualizar o calendário Google pessoal/)).toBeInTheDocument();
+  expect(screen.queryByText(/O calendário pessoal foi atualizado/)).not.toBeInTheDocument();
+});
+
+it('clears a clinic sync warning after personal access is lost and clinic refresh succeeds', async () => {
+  integrationMode = 'live'; personalConnected = true; clinicSyncFailure = true;
+  setup();
+  expect(await screen.findByText(/Calendário da clínica indisponível. O calendário Google pessoal continua disponível/)).toBeInTheDocument();
+  personalRevoked = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Mês seguinte' }));
+  await screen.findByText(/Conta Google pessoal por renovar/);
+  clinicSyncFailure = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Atualizar agenda' }));
+  await waitFor(() => expect(screen.queryByText(/Não foi possível atualizar o calendário da clínica/)).not.toBeInTheDocument());
 });
 
 it('keeps review open while a reconciliation write is pending', async () => {
@@ -386,7 +464,7 @@ it.each(['clinic', 'personal'])('keeps available events visible when the %s feed
   externalRecords = [{ id: 'available-event', calendar: failingGrant === 'clinic' ? 'personal-row' : row.calendar, title: 'Evento disponível Teste', starts_at: '2026-09-24T13:00:00Z', ends_at: '2026-09-24T14:00:00Z' }];
   setup();
   expect(await screen.findByRole('button', { name: /Evento disponível Teste/ })).toBeInTheDocument();
-  expect(screen.getByRole('alert')).toHaveTextContent(/Não foi possível ler todos os eventos/);
+  expect(screen.getByRole('alert')).toHaveTextContent(failingGrant === 'clinic' ? /Calendário da clínica indisponível/ : /Não foi possível ler todos os eventos dos calendários pessoais/);
 });
 
 it('offers reconnection when the personal grant was revoked', async () => {

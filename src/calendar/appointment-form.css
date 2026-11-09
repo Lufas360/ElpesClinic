@@ -45,9 +45,13 @@
 }
 
 .connected-booking-fields { display: grid; gap: 15px; border: 0; padding: 0; margin: 0; min-width: 0; }
-.connected-agenda-status { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 12px; margin-bottom: 14px; }
+.connected-agenda-status { display: grid; gap: 10px; color: var(--muted); font-size: 12px; margin-bottom: 14px; }
 .connected-agenda-status p { margin: 0; }
-.agenda-connection { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.agenda-notices { display: grid; gap: 6px; }
+.agenda-notices:empty { display: none; }
+.agenda-sync-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.agenda-sync-row p { flex: 1 1 320px; }
+.agenda-connection { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
 .agenda-connection .calendar-control:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .calendar-connection-dialog.frame { overflow-y: auto; }
 .calendar-connection-dialog section { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 18px; }

@@ -59,6 +59,7 @@ export function lisbonInstant(date: string, time: string): string {
 }
 
 export const syncCalendars = () => unwrap(api.POST('/api/v1/calendars/sync'));
+export const syncPersonalCalendars = () => unwrap(api.POST('/api/v1/calendars/personal/sync'));
 
 export const rescheduleAppointment = (id: string, body: Schemas['RescheduleRequest']) =>
   unwrap(api.POST('/api/v1/appointments/{appointment_id}/reschedule', { params: { path: { appointment_id: id } }, body }));
@@ -74,3 +75,6 @@ export const exportReconciliation = (id: string, body: Schemas['ReconciliationEx
 
 export const importReconciliation = (body: Schemas['ReconciliationImportRequest']) =>
   unwrap(api.POST('/api/v1/appointments/reconciliation/import', { body }));
+
+export const importPersonalReconciliation = (body: Schemas['PersonalReconciliationImportRequest']) =>
+  unwrap(api.POST('/api/v1/appointments/reconciliation/personal/import', { body }));

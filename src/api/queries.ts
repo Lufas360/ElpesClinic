@@ -34,6 +34,11 @@ export function useReconciliationInventory(start: string, end: string) {
   return useQuery({ queryKey: [...queryKeys.agenda, 'reconciliation', start, end],
     queryFn: () => unwrap(api.GET('/api/v1/appointments/reconciliation', { params: { query: { start, end } } })), retry: false });
 }
+export function usePersonalReconciliationInventory(start: string, end: string, enabled: boolean) {
+  return useQuery({ queryKey: [...queryKeys.agenda, 'personal-reconciliation', start, end],
+    queryFn: () => unwrap(api.GET('/api/v1/appointments/reconciliation/personal', { params: { query: { start, end } } })),
+    enabled, retry: false });
+}
 export function useExternalEvents(start: string, end: string) {
   return useQuery({ queryKey: [...queryKeys.agenda, 'external', start, end],
     queryFn: async () => {

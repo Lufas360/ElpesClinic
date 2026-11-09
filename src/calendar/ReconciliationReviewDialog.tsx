@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Schemas } from '../api/client';
-import { exportReconciliation, importReconciliation } from '../api/booking';
+import { exportReconciliation, importPersonalReconciliation, importReconciliation } from '../api/booking';
 import './appointment-form.css';
 
-type Item = Schemas['ReconciliationItem'];
+export type Item = Schemas['ReconciliationItem'] & { source?: 'personal' };
 const labels: Record<Item['status'], string> = {
   MATCHED: 'Sincronizada', BACKEND_ONLY: 'Só no backend', GOOGLE_ONLY: 'Só no Google',
   UNVERIFIED: 'Por confirmar', MOVED_IN_GOOGLE: 'Alterada no Google',
@@ -41,12 +41,15 @@ export default function ReconciliationReviewDialog({ items, contacts, calendars,
     setBusy(true); setError('');
     try {
       if (item.status === 'GOOGLE_ONLY' && item.google_event_id && item.google_etag) {
-        await importReconciliation({ calendar: item.calendar, google_event_id: item.google_event_id, reviewed_etag: item.google_etag, contact: selected });
+        const body = { calendar: item.calendar, google_event_id: item.google_event_id, reviewed_etag: item.google_etag, contact: selected };
+        if (item.source === 'personal') await importPersonalReconciliation(body);
+        else await importReconciliation(body);
       } else if (item.status === 'BACKEND_ONLY' && item.appointment_id && typeof item.appointment_version === 'number') {
         await exportReconciliation(item.appointment_id, { version: item.appointment_version, target_calendar: selected });
       }
       await onSaved();
-      dismiss();
+      dialog.current?.close();
+      onDismiss();
     } catch (failure) {
       await onSaved();
       setError(failure instanceof Error ? failure.message : 'Não foi possível sincronizar esta consulta.');
