@@ -1,0 +1,133 @@
+/* Elpes Clinic dashboard tokens (design.md, frontend-preview/styles.css) */
+:root {
+  --bg: #ffffff;
+  --surface: #f8fbfa;
+  --ink: #183c3c;
+  --muted: #607b7a;
+  --accent: #168b86;
+  --bright: #0f756f;
+  --line: #168b8638;
+  --wash: #168b8610;
+  --shadow: #168b8614;
+  --pending: #aa8546;
+  --missed: #be6c6c;
+  --attended: #459579;
+  --inactive: #899697;
+  --heading: 'Chakra Petch', Arial, sans-serif;
+  --body: 'Space Grotesk', Arial, sans-serif;
+  --slidev-theme-primary: #168b86;
+}
+
+.slidev-layout {
+  background: radial-gradient(circle at 100% 0, var(--wash), transparent 55%), var(--bg);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 15px;
+  line-height: 1.5;
+  padding: 34px 48px 40px;
+}
+
+.slidev-layout h1,
+.slidev-layout h2,
+.slidev-layout h3 {
+  font-family: var(--heading);
+  color: var(--ink);
+  text-transform: uppercase;
+  letter-spacing: -0.5px;
+  margin: 0;
+}
+.slidev-layout h1 { font-size: 32px; line-height: 1.12; }
+.slidev-layout h1 + p { opacity: 1; margin-top: 6px; color: var(--muted); }
+.slidev-layout h2 { font-size: 22px; }
+.slidev-layout h3 { font-size: 15px; letter-spacing: 0.4px; }
+.slidev-layout p { margin: 0; }
+.slidev-layout strong { color: var(--bright); font-weight: 600; }
+
+.eyebrow {
+  font-family: var(--heading);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1.8px;
+  color: var(--bright);
+  text-transform: uppercase;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.eyebrow::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+}
+.muted { color: var(--muted); }
+.num { font-family: var(--heading); font-variant-numeric: tabular-nums; }
+
+/* Fine frame with corner ticks, as in the dashboard cards */
+.frame {
+  border: 1px solid var(--line);
+  box-shadow: inset 0 0 8px var(--shadow);
+  background: #fff;
+  position: relative;
+}
+.frame::before,
+.frame::after {
+  content: '';
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-color: var(--accent);
+  opacity: 0.45;
+  pointer-events: none;
+}
+.frame::before { left: 4px; top: 4px; border-left: 1px solid; border-top: 1px solid; }
+.frame::after { right: 4px; bottom: 4px; border-right: 1px solid; border-bottom: 1px solid; }
+
+/* Beveled chip, 8px diagonal cut like the dashboard actions */
+.bevel {
+  clip-path: polygon(0 8px, 8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+}
+.chip {
+  font-family: var(--heading);
+  font-size: 11px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  background: var(--wash);
+  color: var(--bright);
+  display: inline-block;
+}
+.btn {
+  font-family: var(--heading);
+  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  padding: 8px 16px;
+  color: #fff;
+  background: linear-gradient(90deg, var(--accent), var(--bright));
+  display: inline-block;
+}
+
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+
+.stat { padding: 14px 16px; }
+.stat .label { font-family: var(--heading); font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+.stat .value { font-family: var(--heading); font-size: 38px; line-height: 1.1; color: var(--ink); }
+.stat .sub { font-size: 12px; color: var(--muted); }
+.stat .sub b { color: var(--bright); font-weight: 600; }
+
+ul.clean { list-style: none; padding: 0; margin: 0; }
+ul.clean li { padding: 7px 0 7px 18px; position: relative; border-bottom: 1px solid var(--line); }
+ul.clean li::before { content: ''; position: absolute; left: 0; top: 15px; width: 7px; height: 1px; background: var(--accent); }
+ul.clean li:last-child { border-bottom: 0; }
+
+.strike { text-decoration: line-through; text-decoration-color: var(--missed); color: var(--muted); }
+
+/* v-click reveal: rise instead of plain fade */
+.slidev-vclick-target { transition: opacity 400ms ease, transform 400ms cubic-bezier(.2,.7,.2,1); }
+.slidev-vclick-hidden { transform: translateY(8px); }
