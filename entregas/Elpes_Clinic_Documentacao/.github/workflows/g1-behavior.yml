@@ -1,0 +1,65 @@
+# G1 behavior gate: the author's `npm run gate` (web and backend), repeated in CI against Postgres 17.
+name: G1 behavior
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: g1-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: G1 behavior
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: elpes
+          POSTGRES_USER: elpes
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U elpes -d elpes" --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      APP_ENV: test
+      DB_NAME: elpes
+      DB_USER: elpes
+      DB_PASSWORD: ci-only
+      DB_HOST: localhost
+      DB_PORT: "5432"
+    steps:
+      - uses: actions/checkout@v4
+      - id: app
+        run: |
+          if [ -f package.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"
+          else echo "No package.json yet: G1 not applicable." >> "$GITHUB_STEP_SUMMARY"; fi
+      - if: steps.app.outputs.present == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.app.outputs.present == 'true'
+        uses: astral-sh/setup-uv@v6
+        with:
+          working-directory: backend
+          enable-cache: true
+      - if: steps.app.outputs.present == 'true'
+        name: Generate throwaway CI keys
+        run: |
+          {
+            echo "SECRET_KEY=$(openssl rand -base64 48)"
+            echo "DB_ENCRYPTION_KEY=$(openssl rand -base64 32)"
+            echo "DB_BLIND_INDEX_KEY=$(openssl rand -base64 32)"
+          } >> "$GITHUB_ENV"
+      - if: steps.app.outputs.present == 'true'
+        run: npm ci
+      - if: steps.app.outputs.present == 'true'
+        run: npm run gate

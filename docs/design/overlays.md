@@ -26,17 +26,17 @@ Keep time and contact first, then operational fields and the state selector. Reu
 
 ## Allowed purposes
 
-| Purpose | Pattern | Required contents and behavior | Preview |
-| --- | --- | --- | --- |
-| Create appointment | Standard dialog; wide variant only when needed | Contact, service/title, date, time, timezone; staff/calendar when configured. Save must show validation and failures. | Basic form implemented; demo date/time and name only, with service. |
-| Edit / reschedule appointment | Same booking form | Existing values, changes, explicit save and conflict handling; no duplicate booking on retry. | Not implemented. |
-| Inspect appointment / set attendance | Detail panel | Appointment context, state and related contact. Production distinguishes provider update from local attendance. | Implemented in memory. |
-| Create contact / opportunity | Standard dialog | Minimum name/interest plus approved contact and source fields. Never silently merge by name or shared phone. | Minimal demo form implemented. |
-| Inspect contact / change stage | Standard dialog | Name, interest, source, stage and explicit save. Production stage changes apply to a selected opportunity. | Implemented in memory. |
-| Confirm cancellation / destructive action | Compact shared dialog | Name the exact action and affected record; Cancel as safe exit, explicit destructive verb. No generic “Are you sure?” as the entire explanation. | Not implemented. |
-| Create follow-up / assignment | Standard dialog | Responsible staff, next action and date, tied to the relevant record. | Not implemented. |
-| Connect / reconnect channel or calendar | Standard dialog | Provider, scope and connected/disconnected/error state. Secure OAuth handoff; no raw tokens in forms or descriptions. | Not implemented. |
-| Landing-page enquiry | Same form language; inline preferred on public page | Approved fields and consent/privacy copy, validation and honest success/failure feedback. | Demo dialog implemented. |
+| Purpose                                   | Pattern                                             | Required contents and behavior                                                                                                                   | Preview                                                             |
+| ----------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| Create appointment                        | Standard dialog; wide variant only when needed      | Contact, service/title, date, time, timezone; staff/calendar when configured. Save must show validation and failures.                            | Basic form implemented; demo date/time and name only, with service. |
+| Edit / reschedule appointment             | Same booking form                                   | Existing values, changes, explicit save and conflict handling; no duplicate booking on retry.                                                    | Not implemented.                                                    |
+| Inspect appointment / set attendance      | Detail panel                                        | Appointment context, state and related contact. Production distinguishes provider update from local attendance.                                  | Implemented in memory.                                              |
+| Create contact / opportunity              | Standard dialog                                     | Minimum name/interest plus approved contact and source fields. Never silently merge by name or shared phone.                                     | Minimal demo form implemented.                                      |
+| Inspect contact / change stage            | Standard dialog                                     | Name, interest, source, stage and explicit save. Production stage changes apply to a selected opportunity.                                       | Implemented in memory.                                              |
+| Confirm cancellation / destructive action | Compact shared dialog                               | Name the exact action and affected record; Cancel as safe exit, explicit destructive verb. No generic “Are you sure?” as the entire explanation. | Not implemented.                                                    |
+| Create follow-up / assignment             | Standard dialog                                     | Responsible staff, next action and date, tied to the relevant record.                                                                            | Not implemented.                                                    |
+| Connect / reconnect channel or calendar   | Standard dialog                                     | Provider, scope and connected/disconnected/error state. Secure OAuth handoff; no raw tokens in forms or descriptions.                            | Not implemented.                                                    |
+| Landing-page enquiry                      | Same form language; inline preferred on public page | Approved fields and consent/privacy copy, validation and honest success/failure feedback.                                                        | Demo dialog implemented.                                            |
 
 ## Interaction rules
 

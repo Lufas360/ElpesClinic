@@ -1,0 +1,36 @@
+# Soft gates for every ready PR, on every base branch so stacked PRs are covered. See docs/engineering/workflow.md §8.
+name: PR gates
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: pr-gates-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  policy:
+    name: pr-policy
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Workflow script tests
+        run: node --test "scripts/ci/**/*.test.mjs" ".claude/hooks/*.test.mjs"
+      - name: Request codeowner reviews
+        run: node scripts/ci/codeowners.mjs --pr "$PR" --request
+        continue-on-error: true
+      - name: PR policy (title, Linear ID, gate evidence)
+        run: node scripts/ci/pr-policy.mjs --pr "$PR"
