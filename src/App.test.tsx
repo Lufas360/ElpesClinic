@@ -25,7 +25,7 @@ const signedOut = { error: { code: 'not_authenticated', message: 'Inicie sessão
 
 const destinations = [
   ['dashboard', 'Dashboard', 'Uma visão de cada cuidado.'],
-  ['agenda', 'Agenda', 'Agenda'],
+  ['agenda', 'Agenda', 'Calendários'],
   ['mensagens', 'Mensagens', 'Mensagens'],
   ['jornada', 'Jornada', 'Jornada'],
   ['contactos', 'Contactos', 'Contactos'],
@@ -67,6 +67,7 @@ describe('application shell', () => {
         expect(link).toHaveAttribute('aria-current', 'page');
       });
       expect(navigation.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+      expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
     });
   });
 
@@ -100,8 +101,8 @@ describe('application shell', () => {
     const action = within(screen.getByRole('main')).getByRole('link', { name: 'Ver agenda demonstrativa' });
     expect(action).toHaveAttribute('href', '#agenda');
     fireEvent.click(action);
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Agenda' })).toBeInTheDocument());
-    expect(screen.getByText('Demonstração: ainda não é possível marcar consultas.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Calendários' })).toBeInTheDocument());
+    expect(screen.queryByText('Demonstração: ainda não é possível marcar consultas.')).not.toBeInTheDocument();
   });
 
   it('keeps the preview identity when the API answers 401', async () => {

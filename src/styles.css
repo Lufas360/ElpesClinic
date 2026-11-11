@@ -2,8 +2,8 @@
 
 :root {
   font-family: 'Space Grotesk', Arial, sans-serif;
-  color: #183c3c;
-  background: #fff;
+  color: var(--ink);
+  background: var(--panel);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   font-optical-sizing: auto;
@@ -65,7 +65,7 @@ h3 {
 
 .frame {
   border: 1px solid var(--line);
-  box-shadow: inset 0 0 8px #168b8614;
+  box-shadow: inset 0 0 8px var(--glow);
   position: relative;
 }
 
@@ -200,7 +200,7 @@ h3 {
 }
 
 .sidebar-bottom strong {
-  color: #183c3c;
+  color: var(--ink);
 }
 
 .eyebrow {
@@ -216,7 +216,7 @@ h3 {
   margin-top: 20px;
   padding-top: 20px;
   border-top: 1px solid var(--line);
-  color: #183c3c;
+  color: var(--ink);
 }
 
 .profile small {
@@ -250,11 +250,6 @@ h3 {
   padding: 0 22px;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
-}
-
-.topbar-title {
-  color: var(--muted);
-  font-size: 13px;
 }
 
 .demo-tag {
@@ -298,7 +293,7 @@ h3 {
 
 main {
   width: 100%;
-  min-height: calc(100vh - 144px);
+  min-height: calc(100vh - 106px);
   margin: 0 auto;
   padding: 24px 22px 35px;
 }
@@ -341,7 +336,7 @@ h1 {
   position: relative;
   padding: 1px;
   isolation: isolate;
-  color: var(--panel);
+  color: var(--action-ink, var(--panel));
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
@@ -387,7 +382,7 @@ h1 {
 .stat {
   min-width: 0;
   padding: 15px 18px;
-  background: linear-gradient(120deg, var(--wash), transparent 85%), #fff;
+  background: linear-gradient(120deg, var(--wash), transparent 85%), var(--panel);
 }
 
 .stat-label {
@@ -449,7 +444,7 @@ h1 {
   min-height: 230px;
   padding: 25px;
   border: 1px solid var(--accent);
-  background: radial-gradient(150% 150% at 0 0, var(--wash), transparent 90%), #fff;
+  background: radial-gradient(150% 150% at 0 0, var(--wash), transparent 90%), var(--panel);
 }
 
 .appointment::after { content: ''; position: absolute; right: 0; bottom: 0; width: 45px; height: 4px; background: var(--accent); }
@@ -583,18 +578,6 @@ h1 {
   color: var(--muted);
 }
 
-.footer {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 22px;
-  background: var(--panel);
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font: 10px var(--heading);
-  letter-spacing: 0.6px;
-}
-
 .mobile-nav {
   display: none;
 }
@@ -675,12 +658,9 @@ h1 {
 
   main {
     min-height: calc(100vh - 106px);
-    padding-bottom: 92px;
+    padding-bottom: calc(92px + env(safe-area-inset-bottom));
   }
 
-  .footer {
-    padding-bottom: calc(76px + env(safe-area-inset-bottom));
-  }
 }
 
 @media (max-width: 767px) {
@@ -698,7 +678,7 @@ h1 {
   }
 
   main {
-    padding: 20px 14px 30px;
+    padding: 20px 14px calc(92px + env(safe-area-inset-bottom));
   }
 
   .page-heading {
@@ -770,11 +750,6 @@ h1 {
     grid-template-columns: 1fr;
   }
 
-  .footer {
-    padding-right: 14px;
-    padding-left: 14px;
-    font-size: 8px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

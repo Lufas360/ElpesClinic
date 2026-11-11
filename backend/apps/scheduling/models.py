@@ -3,6 +3,7 @@ from django.db import models
 from django.db.models import F, Q
 from django.utils import timezone
 
+from apps.core.crypto import EncryptedJSONField, EncryptedTextField
 from apps.core.models import BaseModel, UUIDModel
 
 LISBON = "Europe/Lisbon"
@@ -42,7 +43,18 @@ class SyncState(models.TextChoices):
 class Appointment(BaseModel):
     """An appointment made through the dashboard and mirrored to Google (RF-09–RF-11)."""
 
-    calendar = models.ForeignKey(Calendar, on_delete=models.PROTECT, related_name="appointments")
+    calendar = models.ForeignKey(
+        Calendar, null=True, blank=True, on_delete=models.PROTECT, related_name="appointments"
+    )
+    personal_connection = models.ForeignKey(
+        "accounts.GoogleCalendarConnection",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="appointments",
+    )
+    google_subject_at_booking = EncryptedTextField(null=True, blank=True)
+    personal_google_calendar_id = EncryptedTextField(null=True, blank=True)
     contact = models.ForeignKey(
         "contacts.Contact", on_delete=models.PROTECT, related_name="appointments"
     )
@@ -61,6 +73,7 @@ class Appointment(BaseModel):
     time_zone = models.CharField(max_length=64, default=LISBON)
     client_request_key = models.UUIDField(unique=True)
     google_event_id = models.CharField(max_length=255, null=True, blank=True)
+    personal_event_key = models.CharField(max_length=64, null=True, blank=True, unique=True)
     google_etag = models.CharField(max_length=100, null=True, blank=True)
     sync_state = models.CharField(
         max_length=10, choices=SyncState.choices, default=SyncState.PENDING
@@ -69,6 +82,8 @@ class Appointment(BaseModel):
     last_synced_at = models.DateTimeField(null=True, blank=True)
     cancelled_at = models.DateTimeField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)
+    pending_change = EncryptedJSONField(null=True, blank=True)
+    booking_contact_name = EncryptedTextField(null=True, blank=True)
 
     class Meta:
         constraints = [
@@ -79,6 +94,23 @@ class Appointment(BaseModel):
                 fields=["calendar", "google_event_id"],
                 condition=Q(google_event_id__isnull=False),
                 name="appointment_google_event_once",
+            ),
+            models.CheckConstraint(
+                name="appointment_exactly_one_calendar_owner",
+                condition=(
+                    Q(
+                        calendar__isnull=False,
+                        personal_connection__isnull=True,
+                        google_subject_at_booking__isnull=True,
+                        personal_google_calendar_id__isnull=True,
+                    )
+                    | Q(
+                        calendar__isnull=True,
+                        personal_connection__isnull=False,
+                        google_subject_at_booking__isnull=False,
+                        personal_google_calendar_id__isnull=False,
+                    )
+                ),
             ),
             models.UniqueConstraint(
                 fields=["contact"],
@@ -93,6 +125,11 @@ class Appointment(BaseModel):
         indexes = [
             models.Index(
                 fields=["calendar", "starts_at"], include=["ends_at"], name="appointment_agenda"
+            ),
+            models.Index(
+                fields=["personal_connection", "starts_at"],
+                include=["ends_at"],
+                name="appointment_personal_agenda",
             ),
             models.Index(fields=["contact", "starts_at"], name="appointment_contact"),
             models.Index(
@@ -116,6 +153,7 @@ class AppointmentHistory(UUIDModel):
         ATTENDANCE_RECORDED = "ATTENDANCE_RECORDED", "Presença registada"
         EXPIRED = "EXPIRED", "Expirada"
         UPDATED_FROM_GOOGLE = "UPDATED_FROM_GOOGLE", "Alterada no Google"
+        EXPORTED_TO_GOOGLE = "EXPORTED_TO_GOOGLE", "Exportada para Google"
 
     appointment = models.ForeignKey(Appointment, on_delete=models.PROTECT, related_name="history")
     appointment_version = models.PositiveIntegerField()

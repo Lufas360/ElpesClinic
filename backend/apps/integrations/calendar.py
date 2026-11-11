@@ -28,18 +28,26 @@ class CalendarEvent:
     event_id: str
     etag: str
     title: str
-    starts_at: datetime
-    ends_at: datetime
+    starts_at: datetime | None
+    ends_at: datetime | None
     cancelled: bool = False
+    description: str = ""
 
 
 @dataclass(frozen=True)
 class EventPage:
     events: list[CalendarEvent]
     next_sync_token: str
+    full_sync: bool = False
 
 
 class CalendarProvider(Protocol):
+    def get_event(self, *, calendar_id: str, event_id: str) -> CalendarEvent: ...
+
+    def find_event(self, *, calendar_id: str, request_key: uuid.UUID) -> CalendarEvent | None:
+        """Recover a create attempt by its immutable idempotency identity."""
+        ...
+
     def list_events(
         self, *, calendar_id: str, start: datetime, end: datetime
     ) -> list[CalendarEvent]: ...
@@ -67,13 +75,29 @@ class FakeCalendar:
         self.by_request_key: dict[tuple[str, uuid.UUID], str] = {}
         self.changed_at: dict[str, int] = {}  # event id -> revision of its last change
         self.revision = 0
+        self.generation = uuid.uuid4().hex
+
+    def restore_event(self, *, calendar_id, request_key, event):
+        self._etag()
+        self.by_request_key[(calendar_id, request_key)] = event.event_id
+        self._store(calendar_id, event)
 
     def _calendar(self, calendar_id: str) -> dict[str, CalendarEvent]:
         return self.events.setdefault(calendar_id, {})
 
+    def find_event(self, *, calendar_id, request_key):
+        event_id = self.by_request_key.get((calendar_id, request_key))
+        return self._calendar(calendar_id).get(event_id) if event_id else None
+
+    def get_event(self, *, calendar_id, event_id):
+        event = self._calendar(calendar_id).get(event_id)
+        if event is None:
+            raise ProviderNotFound(event_id)
+        return event
+
     def _etag(self) -> str:
         self.revision += 1
-        return f"etag-{self.revision}"
+        return f"etag-{self.generation}-{self.revision}"
 
     def _store(self, calendar_id: str, event: CalendarEvent) -> CalendarEvent:
         self._calendar(calendar_id)[event.event_id] = event
@@ -99,13 +123,18 @@ class FakeCalendar:
         )
 
     def sync_events(self, *, calendar_id, sync_token):
-        since = int(sync_token.removeprefix("sync-")) if sync_token else 0
+        prefix = f"sync-{self.generation}-"
+        since = (
+            int(sync_token.removeprefix(prefix))
+            if sync_token and sync_token.startswith(prefix)
+            else 0
+        )
         changed = [
             event
             for event in self._calendar(calendar_id).values()
             if self.changed_at[event.event_id] > since
         ]
-        return EventPage(changed, f"sync-{self.revision}")
+        return EventPage(changed, f"{prefix}{self.revision}")
 
     def create_event(self, *, calendar_id, request_key, draft):
         if (calendar_id, request_key) in self.by_request_key:
@@ -116,17 +145,20 @@ class FakeCalendar:
             title=draft.title,
             starts_at=draft.starts_at,
             ends_at=draft.ends_at,
+            description=draft.description,
         )
         self.by_request_key[(calendar_id, request_key)] = event.event_id
         return self._store(calendar_id, event)
 
     def update_event(self, *, calendar_id, event_id, etag, draft):
+        previous = self._get(calendar_id, event_id, etag)
         event = replace(
-            self._get(calendar_id, event_id, etag),
+            previous,
             etag=self._etag(),
             title=draft.title,
             starts_at=draft.starts_at,
             ends_at=draft.ends_at,
+            description=draft.description or previous.description,
         )
         return self._store(calendar_id, event)
 

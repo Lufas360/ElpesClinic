@@ -25,22 +25,13 @@ UNBUILT = [
     "apps.journey.selectors.card_history",
     "apps.journey.selectors.due_follow_ups",
     "apps.journey.services.add_note",
-    "apps.journey.services.apply_attendance",
     "apps.journey.services.assign_owner",
     "apps.journey.services.complete_follow_up",
     "apps.journey.services.create_follow_up",
     "apps.journey.services.move_card",
     "apps.journey.services.set_service_of_interest",
     "apps.messaging.services.classify_reply",
-    "apps.scheduling.selectors.agenda",
-    "apps.scheduling.selectors.contact_appointments",
-    "apps.scheduling.services.book_appointment",
-    "apps.scheduling.services.cancel_appointment",
     "apps.scheduling.services.dispatch_notification",
-    "apps.scheduling.services.expire_past_appointments",
-    "apps.scheduling.services.record_attendance",
-    "apps.scheduling.services.reschedule_appointment",
-    "apps.scheduling.services.sync_calendar",
 ]
 
 

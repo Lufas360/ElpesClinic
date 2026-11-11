@@ -44,6 +44,12 @@ The current preview stores edits only in memory. Refresh resets them. Calendar a
 
 These are preview tokens. The accent and geometric E monogram are provisional; replace with verified brand assets when supplied. Semantic markers accompany text, never replace it. Verify text, state and focus contrast before production, including gradient actions.
 
+### Dark theme
+
+The author approved the preview's dark/orange palette for the theme toggle on 11 October 2026. It uses the same components and geometry. Map secondary surface to `#171312`, panel to `#151110`, text to `#ffffff`, muted text to `#b8b1ad`, accent to `#ff6200`, strong accent to `#ffad80`, border to `#ff8a4440`, wash to `#ff620014` and inset glow to `#ff62001a`; expose the appropriate CSS color scheme for native controls. The light theme keeps the existing tokens.
+
+Filled appointment cards use a dedicated on-accent text token: white in light mode and dark panel text in dark mode. The latter intentionally improves small state/contact text readability over the preview's white-on-orange cards. Primary actions retain the reference's white text in both palettes through a separate action-ink token. Theme controls keep the reference's half-circle icon with a labeled action, visible focus and a 44px mobile target. Remember the user's explicit choice locally; storage being unavailable must not prevent changing the theme.
+
 Use Chakra Petch for headings, navigation, numerical emphasis and actions. Use Space Grotesk for body, labels, fields and records. Default body size is 14px with 1.5 line height. Operational page titles are 25px desktop / 23px mobile; compact metadata is 10–12px. Production accessibility review should determine whether dense metadata needs enlargement.
 
 Use 1px borders. Operational cards and controls use 3–4px radii. Navigation uses 4px. Primary and secondary action buttons retain an 8px diagonal cut at top left and bottom right. Avatars may use the beveled source shape or compact circular initials in dense rows. Do not replace everything with rounded pills.

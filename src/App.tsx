@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Schemas } from './api/client';
 import { useMe } from './api/queries';
+import ConnectedAgenda from './calendar/ConnectedAgenda';
+import HeaderSearch from './header/HeaderSearch';
+import ThemeToggle from './header/ThemeToggle';
 
 const pages = [
   ['dashboard', 'Dashboard'],
@@ -144,9 +147,10 @@ function useStaffIdentity() {
   return { name, detail: roleLabels[data.role], initials: initials(name) };
 }
 
-export default function App() {
-  const [page, setPage] = useState<Page>(getPage);
+export default function App({ renderAgenda }: { renderAgenda?: (query: string) => ReactNode }) {
   const staff = useStaffIdentity();
+  const [page, setPage] = useState<Page>(getPage);
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     const onHashChange = () => setPage(getPage());
@@ -184,7 +188,7 @@ export default function App() {
           <strong>Elpes Clinic</strong>
           <span>Equipa de receção</span>
           <div className="profile">
-            <span className="avatar" aria-hidden="true">{staff.initials}</span>
+            <span className="avatar">{staff.initials}</span>
             <span>
               {staff.name} <small>{staff.detail}</small>
             </span>
@@ -193,9 +197,10 @@ export default function App() {
       </aside>
 
       <div className="workspace">
-        <header className="topbar">
-          <span className="topbar-title">Elpes Clinic</span>
-          <span className="demo-tag">DADOS DEMONSTRATIVOS</span>
+        <header className="topbar frame">
+          <HeaderSearch query={query} onChange={setQuery} onSubmit={() => { window.location.hash = 'agenda'; }} />
+          <span className="demo-tag">{page === 'agenda' ? 'ESPAÇO DA EQUIPA' : 'DADOS DEMONSTRATIVOS'}</span>
+          <ThemeToggle />
           <span className="avatar top-avatar" role="img" aria-label={staff.name}>
             {staff.initials}
           </span>
@@ -205,24 +210,21 @@ export default function App() {
             <i className="status-dot" /> ELPES CLINIC <b>/</b>{' '}
             {currentPage[1].toUpperCase()}
           </span>
-          <span>QUINTA-FEIRA, 24 SET 2026 <b>·</b> LISBOA</span>
+          <span>{page === 'agenda' && !renderAgenda ? new Intl.DateTimeFormat('pt-PT', { timeZone: 'Europe/Lisbon', weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date()).toLocaleUpperCase('pt-PT') : 'QUINTA-FEIRA, 24 SET 2026'} <b>·</b> LISBOA</span>
         </div>
         <main id="main">
           {page === 'dashboard' ? (
             <Dashboard />
+          ) : page === 'agenda' ? (
+            renderAgenda ? renderAgenda(query) : <ConnectedAgenda query={query} />
           ) : (
             <section className="placeholder frame">
               <p className="eyebrow">ELPES CLINIC / ESPAÇO DA EQUIPA</p>
               <h1>{currentPage[1]}</h1>
               <p>Esta área será implementada num próximo checkpoint.</p>
-              {page === 'agenda' && <p>Demonstração: ainda não é possível marcar consultas.</p>}
             </section>
           )}
         </main>
-        <footer className="footer">
-          <span>ELPES CLINIC / TEE-40</span>
-          <span>Dados fictícios · Sem ligações a serviços</span>
-        </footer>
       </div>
 
       <nav className="mobile-nav" aria-label="Navegação móvel">

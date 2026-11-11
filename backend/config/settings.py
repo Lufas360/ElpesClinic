@@ -156,6 +156,10 @@ SPECTACULAR_SETTINGS = {
 
 # Provider clients (apps/integrations/providers.py): in-memory fakes or the real APIs.
 INTEGRATIONS = env("INTEGRATIONS", "live" if APP_ENV == "production" else "fake")
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
+GOOGLE_REFRESH_TOKEN = os.environ.get("GOOGLE_REFRESH_TOKEN", "")
+GOOGLE_REDIRECT_URI = os.environ.get("GOOGLE_REDIRECT_URI", "")
 if INTEGRATIONS not in {"fake", "live"}:
     raise ImproperlyConfigured("INTEGRATIONS must be fake or live.")
 if APP_ENV == "production" and INTEGRATIONS != "live":

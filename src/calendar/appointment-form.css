@@ -1,0 +1,72 @@
+.agenda-page .primary-button, .appointment-dialog button { border: 0; background: transparent; }
+.appointment-dialog.frame {
+  padding: 0;
+  border: 1px solid var(--accent);
+  background: var(--panel);
+  color: var(--ink);
+  width: min(520px, calc(100% - 32px));
+  max-height: calc(100dvh - 60px);
+  box-shadow: 0 10px 80px var(--glow);
+  position: fixed;
+}
+.appointment-dialog::backdrop { background: #153b3b55; backdrop-filter: blur(3px); }
+.booking-inner { padding: 32px; background: radial-gradient(150% 150% at 0 0, var(--wash), transparent 90%); }
+.appointment-dialog .booking-close {
+  position: absolute; top: 12px; right: 12px;
+  border: 1px solid var(--line); width: 32px; height: 32px;
+  font-size: 20px; cursor: pointer;
+}
+.booking-close:hover { background: var(--wash); }
+.booking-inner h2 { margin: 12px 30px 10px 0; font-size: 24px; line-height: 1.2; text-transform: uppercase; }
+.booking-inner > .eyebrow { font-size: 11px; line-height: 21px; }
+.booking-inner > p:not(.eyebrow) { color: var(--muted); font-size: 13px; }
+.booking-form { display: grid; gap: 15px; margin-top: 24px; }
+.booking-form label { display: grid; gap: 5px; font-size: 12px; min-width: 0; }
+.booking-form input, .booking-form select {
+  width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 0;
+  padding: 10px; background: var(--panel); color: var(--ink); font: inherit;
+}
+.booking-form :is(input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.booking-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.booking-note { color: var(--muted); font-size: 11px; line-height: 19.5px; }
+.booking-actions { display: flex; gap: 9px; justify-content: flex-end; margin-top: 8px; }
+.booking-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.booking-error, .booking-notice { padding: 10px; border: 1px solid var(--accent); background: var(--wash); color: var(--strong); font-size: 12px; }
+.booking-notice { margin-bottom: 16px; }
+.booking-error { margin-top: 6px; }
+.sheet-handle { display: none; }
+@media (max-width: 767px), (pointer: coarse) {
+  .appointment-dialog.frame { inset: auto 0 0; margin: 0; width: 100%; max-width: 100%; max-height: calc(100dvh - 48px); border-bottom: 0; }
+  .booking-inner { padding: 30px 22px calc(25px + env(safe-area-inset-bottom)); }
+  .sheet-handle { display: block; width: 40px; height: 4px; background: var(--line); margin: -18px auto 22px; border-radius: 5px; }
+  .booking-row { grid-template-columns: 1fr; }
+  .booking-close { min-width: 44px; min-height: 44px; }
+  .booking-actions button > span, .agenda-page .primary-button > span { min-height: 44px; }
+}
+
+.connected-booking-fields { display: grid; gap: 15px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.connected-agenda-status { display: grid; gap: 10px; color: var(--muted); font-size: 12px; margin-bottom: 14px; }
+.connected-agenda-status p { margin: 0; }
+.agenda-notices { display: grid; gap: 6px; }
+.agenda-notices:empty { display: none; }
+.agenda-sync-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.agenda-sync-row p { flex: 1 1 320px; }
+.agenda-connection { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.agenda-connection .calendar-control:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.calendar-connection-dialog.frame { overflow-y: auto; }
+.calendar-connection-dialog section { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 18px; }
+.calendar-connection-dialog section p { color: var(--muted); font-size: 12px; }
+.calendar-connection-dialog .calendar-choice { display: flex; align-items: center; gap: 10px; padding: 10px; margin: 6px 0; border: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
+.calendar-connection-dialog .calendar-choice input { accent-color: var(--accent); width: 18px; height: 18px; flex: none; }
+.calendar-connection-dialog .booking-actions { flex-wrap: wrap; }
+.reconciliation-dialog.frame { overflow-y: auto; }
+.reconciliation-list { list-style: none; padding: 0; margin: 18px 0; }
+.reconciliation-list li { display: grid; gap: 4px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.reconciliation-list strong { color: var(--strong); overflow-wrap: anywhere; }
+.reconciliation-list span { color: var(--muted); }
+.reconciliation-list small { color: var(--strong); font-size: 11px; }
+.reconciliation-list label { color: var(--ink); }
+.reconciliation-list select { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 0; padding: 10px; background: var(--panel); color: var(--ink); font: inherit; }
+.reconciliation-list select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.reconciliation-list button.secondary-button { justify-self: start; margin-top: 4px; }
+.reconciliation-list button:disabled { opacity: .5; cursor: not-allowed; }

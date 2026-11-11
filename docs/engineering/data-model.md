@@ -24,6 +24,29 @@ It revises the TEE-39 model (`docs/engineering/data-model/onda-model.json`) afte
 | `role` | `Role`: STAFF, ADMIN | default STAFF ([rgpd-tecnico.md](rgpd-tecnico.md) §2) |
 | `is_active` | Bool | inherited; users are deactivated, never deleted |
 
+**GoogleCalendarConnection** (one per staff user; server-side OAuth grant)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `user` | OneToOne User | staff owner; protected from deletion |
+| `google_subject` 🔒 | encrypted text | stable Google account ID; never sent to other staff |
+| `account_email` 🔒 | encrypted text | account label for the owner, when needed |
+| `refresh_token` 🔒 | encrypted text | offline grant; server-only, never serialized or logged |
+| `grant_version` | UUID | rotates on authorization; prevents a late failure from invalidating a newer grant |
+| `scopes` | Text | granted Google scopes |
+| `state` | CONNECTED, RECONNECT_REQUIRED | provider access state |
+| `connected_at` | DateTime | last successful authorization |
+| `last_verified_at` | DateTime, null | most recent successful Google read |
+
+**GoogleCalendarSelection** (private calendar choices for one connection)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `connection` | FK GoogleCalendarConnection | owner of this selection |
+| `google_calendar_id` | Char(255) | unique within one connection |
+| `label` | Char(120) | latest Google Calendar List label |
+| `time_zone` | Char(64) | Google Calendar List time zone |
+
 ## contacts
 
 **Contact**
@@ -151,7 +174,10 @@ Indexes: `due_at` where OPEN, `(owner, state, due_at)`, `(contact, state)`.
 
 | Column | Type | Notes |
 | --- | --- | --- |
-| `calendar` | FK Calendar | |
+| `calendar` | FK Calendar, null | Clinic-calendar appointment; exactly one of this or `personal_connection` is set |
+| `personal_connection` | FK GoogleCalendarConnection, null | Owner of a private primary-calendar appointment; never shared across staff |
+| `google_subject_at_booking` 🔒 | encrypted text, null | Account identity snapshot for personal appointments; rejects writes after a different account reconnects |
+| `personal_google_calendar_id` 🔒 | encrypted text, null | Stable primary calendar ID for personal appointments; compare with event ID to avoid cross-calendar collisions |
 | `contact` | FK Contact | |
 | `service` | FK ClinicService, null | |
 | `created_by` | FK User | |
@@ -160,14 +186,17 @@ Indexes: `due_at` where OPEN, `(owner, state, due_at)`, `(contact, state)`.
 | `starts_at`, `ends_at` | DateTime | `ends_at > starts_at` |
 | `time_zone` | Char(64) | default `Europe/Lisbon` |
 | `client_request_key` | UUID | unique; makes create retries idempotent (R-PROVIDER-WRITES) |
-| `google_event_id` | Char(255), null | unique per calendar |
+| `google_event_id` | Char(255), null | unique per clinic calendar; personal event identity also includes account and calendar |
+| `personal_event_key` | Char(64), null, unique | Blind index of connection, Google account subject, calendar ID and event ID for a linked personal appointment |
 | `google_etag` | Char(100), null | |
 | `sync_state` | PENDING, SYNCED, FAILED, CONFLICT | SYNCED requires `google_event_id` |
 | `sync_error` | Char(100), null | an error code, never provider text with personal data |
 | `last_synced_at`, `cancelled_at` | DateTime, null | |
+| `pending_change` 🔒 | encrypted JSON, null | Immutable reschedule/cancel or export intent: action, base version, actor, and target UTC range or calendar. Committed before the provider write; retries reconcile the same target before another write. |
+| `booking_contact_name` 🔒 | encrypted text, null | Immutable original inline-contact input; null when booked against an existing contact UUID. Distinguishes retry input modes and preserves identity after the contact is renamed. Never returned by the API. |
 | `version` | PosInt | |
 
-Indexes: `(calendar, starts_at)` including `ends_at` for the agenda range, `(contact, starts_at)`, `updated_at` where not SYNCED.
+Indexes: `(calendar, starts_at)` and `(personal_connection, starts_at)` including `ends_at` for the agenda range, `(contact, starts_at)`, `updated_at` where not SYNCED.
 
 **AppointmentHistory** (append-only, RF-10, enforced by a database trigger)
 
@@ -175,7 +204,7 @@ Indexes: `(calendar, starts_at)` including `ends_at` for the agenda range, `(con
 | --- | --- | --- |
 | `appointment` | FK Appointment | |
 | `appointment_version` | PosInt | unique with `appointment` |
-| `event_type` | CREATED, RESCHEDULED, CANCELLED, ATTENDANCE_RECORDED, EXPIRED, UPDATED_FROM_GOOGLE | |
+| `event_type` | CREATED, RESCHEDULED, CANCELLED, ATTENDANCE_RECORDED, EXPIRED, UPDATED_FROM_GOOGLE, EXPORTED_TO_GOOGLE | |
 | `starts_at`, `ends_at`, `state` | snapshot after the change | |
 | `actor` | FK User, null | |
 | `reason` | Text | |
@@ -357,7 +386,7 @@ The background job queue (`django-tasks`) adds its own tables.
 
 ## Open questions (defaults in force until decided)
 
-1. **Which appointment is the first consultation?** Default: the service sets `is_first_consultation` when a card in NOVO_CONTACTO, PENDENCIA or ACOMPANHAMENTO gets an appointment and the contact has no ATTENDED or NO_SHOW appointment; staff can correct it.
+1. **Which appointment is the first consultation?** Default: the service sets `is_first_consultation` when a card in NOVO_CONTACTO, PENDENCIA or ACOMPANHAMENTO gets an appointment and the contact has no ATTENDED or NO_SHOW appointment; staff can correct it. A replacement after cancellation also qualifies while the card remains PRIMEIRA_CONSULTA_MARCADA, provided no active first consultation or recorded outcome exists.
 2. **Does "Confirmado" mean booked or confirmed by the patient?** Default: booked and synced. The patient's reply lives in `Message.appointment_reply`.
 3. **Retention of message bodies** (not listed in RGPD §1.2). Default: kept in plain text and anonymized with the contact.
 4. **Budget level for RF-28.** Default: no campaign tables beyond `Campaign` until the client reconfirms.
