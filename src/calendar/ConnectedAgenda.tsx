@@ -78,7 +78,8 @@ export default function ConnectedAgenda({ query = '' }: { query?: string }) {
   const personalAppointments = (appointments.data ?? []).filter((item) => !item.calendar).map(appointmentView);
   const personalEvents: DemoAppointment[] = (external.data?.events ?? []).filter((item) => !clinicIds.has(item.calendar)).map((item) => ({
     id: `external:${item.calendar}:${item.id}`, contact: 'Evento Google', service: item.title,
-    startsAt: item.starts_at, status: 'Confirmado' as const, syncLabel: 'Só leitura · Google',
+    startsAt: item.starts_at, durationMinutes: (Date.parse(item.ends_at) - Date.parse(item.starts_at)) / 60000,
+    status: 'Confirmado' as const, syncLabel: 'Só leitura · Google',
     calendar: [...(options.data?.calendars ?? []), ...(options.data?.personal_calendars ?? [])].find((calendar) => calendar.id === item.calendar)?.label,
   }));
   const records = [...clinicRecords, ...personalAppointments, ...personalEvents];

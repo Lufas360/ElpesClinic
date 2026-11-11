@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from django.db import IntegrityError, connection, transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -23,7 +24,7 @@ from apps.core.errors import ConflictError, DomainError
 from apps.core.models import AuditEvent
 from apps.core.services import record_audit
 from apps.integrations import providers
-from apps.integrations.calendar import CalendarEvent, EventDraft
+from apps.integrations.calendar import CalendarEvent, EventDraft, event_request_key
 from apps.integrations.errors import ProviderConflict, ProviderError, ProviderNotFound
 from apps.integrations.google_calendar import CalendarAuthorizationRequired
 from apps.journey.models import ClinicService, JourneyCard, JourneyStage, StageHistory
@@ -167,6 +168,7 @@ def book_appointment(
                 with transaction.atomic():
                     appointment = Appointment.objects.create(
                         **values,
+                        google_recurring_event_id="",
                         is_first_consultation=first,
                         client_request_key=client_request_key,
                         booking_contact_name=contact_name,
@@ -221,6 +223,8 @@ def book_appointment(
                     draft=_draft(appointment, include_booker=True),
                 )
             if event.cancelled or event.starts_at != starts_at or event.ends_at != ends_at:
+                raise ProviderConflict()
+            if _linked_elsewhere(google_calendar_id, event.event_id, appointment):
                 raise ProviderConflict()
         except ProviderError as error:
             appointment.sync_state, appointment.sync_error = "FAILED", error.code
@@ -625,33 +629,56 @@ def sync_calendar(*, calendar_id: UUID) -> int:
             raise _provider_failure(error) from error
         changed, deferred = 0, False
         events = list(page.events)
-        if page.full_sync:
-            absent = Appointment.objects.filter(
-                calendar=calendar, google_event_id__isnull=False
-            ).exclude(google_event_id__in=[event.event_id for event in events])
-            for missing in absent:
-                if missing.pending_change:
-                    deferred = True
-                    continue
-                try:
-                    event = providers.calendar().get_event(
-                        calendar_id=calendar.google_calendar_id, event_id=missing.google_event_id
-                    )
-                except ProviderNotFound:
-                    event = CalendarEvent(missing.google_event_id, "missing", "", None, None, True)
-                except ProviderError as error:
-                    raise _provider_failure(error) from error
-                events.append(event)
+        # Series-wide edits can return only the master, not its linked occurrences.
+        # Refetch affected instances, discovering legacy metadata once on a series
+        # change. Ordinary incremental syncs never reread all historical bookings.
+        changed_series = {
+            event.event_id for event in events if event.is_recurring_series or event.cancelled
+        }
+        absent = Appointment.objects.filter(
+            calendar=calendar, google_event_id__isnull=False
+        ).exclude(google_event_id__in=[event.event_id for event in events])
+        if not page.full_sync:
+            absent = (
+                absent.filter(
+                    Q(google_recurring_event_id__in=changed_series)
+                    | Q(google_recurring_event_id__isnull=True)
+                )
+                if changed_series
+                else absent.none()
+            )
+        for missing in absent:
+            if missing.pending_change:
+                deferred = True
+                continue
+            try:
+                event = providers.calendar().get_event(
+                    calendar_id=calendar.google_calendar_id, event_id=missing.google_event_id
+                )
+            except ProviderNotFound:
+                event = CalendarEvent(missing.google_event_id, "missing", "", None, None, True)
+            except ProviderError as error:
+                raise _provider_failure(error) from error
+            events.append(event)
         for event in events:
             row = (
                 Appointment.objects.select_for_update()
                 .filter(calendar=calendar, google_event_id=event.event_id)
                 .first()
             )
-            if row is None or row.google_etag == event.etag:
+            if row is None:
                 continue
             if row.pending_change:
                 deferred = True
+                continue
+            # Metadata discovery is not an appointment transition or history entry.
+            recurring_event_id = event.recurring_event_id
+            if event.cancelled and not recurring_event_id:
+                recurring_event_id = row.google_recurring_event_id
+            if row.google_recurring_event_id != recurring_event_id:
+                row.google_recurring_event_id = recurring_event_id
+                row.save(update_fields=["google_recurring_event_id"])
+            if row.google_etag == event.etag:
                 continue
             if event.cancelled and row.state in {"CONFIRMED", "EXPIRED"}:
                 row.state, row.cancelled_at = "CANCELLED", timezone.now()
@@ -898,6 +925,8 @@ def export_backend_appointment(
                 )
             if event.cancelled or event.starts_at != row.starts_at or event.ends_at != row.ends_at:
                 raise ConflictError("O Google Calendar devolveu um evento diferente.")
+            if _linked_elsewhere(target.google_calendar_id, event.event_id, row):
+                raise ConflictError("Este evento já está associado a outra consulta.")
         except ConflictError as error:
             if (
                 create_attempted
@@ -914,6 +943,7 @@ def export_backend_appointment(
             failure = error
         else:
             row.calendar = target
+            row.google_recurring_event_id = event.recurring_event_id
             row.google_event_id, row.google_etag = event.event_id, event.etag
             row.pending_change, row.sync_state, row.sync_error = None, "SYNCED", None
             row.last_synced_at = timezone.now()
@@ -928,6 +958,38 @@ def export_backend_appointment(
     return row
 
 
+def _lock_google_import_event(calendar_id: str, event_id: str) -> None:
+    """All grants importing one physical Google event share the same transaction lock."""
+    identity = f"google-event:{len(calendar_id)}:{calendar_id}{event_id}"
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [identity])
+
+
+def _linked_elsewhere(google_calendar_id: str, event_id: str, appointment) -> bool:
+    """Another appointment already links this physical event through any grant."""
+    rows = (
+        Appointment.objects.filter(google_event_id=event_id)
+        .exclude(id=appointment.id)
+        .select_related("calendar")
+        .only("calendar__google_calendar_id", "personal_google_calendar_id")
+    )
+    return any(
+        google_calendar_id
+        in {row.personal_google_calendar_id, row.calendar and row.calendar.google_calendar_id}
+        for row in rows
+    )
+
+
+def _claimed_by_other(event_id: str, appointment=None) -> bool:
+    """An app-published event belongs to its stored request, even while its create is uncertain.
+    The claim is committed before the provider write, so the import lock needs no booking lock."""
+    key = event_request_key(event_id)
+    rows = Appointment.objects.filter(client_request_key=key) if key else Appointment.objects.none()
+    if appointment:
+        rows = rows.exclude(id=appointment.id)
+    return rows.exists()
+
+
 def import_google_event(
     *, calendar_id: UUID, google_event_id: str, reviewed_etag: str, contact_id: UUID, actor: User
 ) -> Appointment:
@@ -936,6 +998,7 @@ def import_google_event(
         calendar = get_object_or_404(
             Calendar.objects.select_for_update(), id=calendar_id, is_active=True
         )
+        _lock_google_import_event(calendar.google_calendar_id, google_event_id)
         existing = Appointment.objects.filter(
             calendar=calendar, google_event_id=google_event_id
         ).first()
@@ -950,6 +1013,8 @@ def import_google_event(
             row.personal_google_calendar_id == calendar.google_calendar_id for row in personal_links
         ):
             raise ConflictError("Este evento já está associado a uma consulta pessoal.")
+        if _claimed_by_other(google_event_id):
+            raise ConflictError("Este evento já está associado a outra consulta.")
         contact = get_object_or_404(
             Contact.objects.select_for_update(),
             id=contact_id,
@@ -983,6 +1048,7 @@ def import_google_event(
             ends_at=event.ends_at,
             client_request_key=uuid.uuid5(uuid.NAMESPACE_URL, f"{calendar.id}:{event.event_id}"),
             google_event_id=event.event_id,
+            google_recurring_event_id=event.recurring_event_id or "",
             google_etag=event.etag,
             sync_state="SYNCED",
             last_synced_at=timezone.now(),
@@ -1007,15 +1073,28 @@ def import_personal_google_event(
             id=calendar_id,
             connection=connection,
         )
+        _lock_google_import_event(selection.google_calendar_id, google_event_id)
         key = _personal_event_key(
             connection.id, connection.google_subject, selection.google_calendar_id, google_event_id
         )
         existing = Appointment.objects.filter(personal_event_key=key).first()
+        personal_links = Appointment.objects.filter(
+            personal_connection__isnull=False, google_event_id=google_event_id
+        )
+        if existing:
+            personal_links = personal_links.exclude(id=existing.id)
+        if any(
+            row.personal_google_calendar_id == selection.google_calendar_id
+            for row in personal_links.only("personal_google_calendar_id")
+        ):
+            raise ConflictError("Este evento já está associado a uma consulta pessoal.")
         if Appointment.objects.filter(
             calendar__google_calendar_id=selection.google_calendar_id,
             google_event_id=google_event_id,
         ).exists():
             raise ConflictError("Este evento já está associado a uma consulta da clínica.")
+        if _claimed_by_other(google_event_id, existing):
+            raise ConflictError("Este evento já está associado a outra consulta.")
         contact = get_object_or_404(
             Contact.objects.select_for_update(),
             id=contact_id,
@@ -1067,6 +1146,7 @@ def import_personal_google_event(
             ),
             google_event_id=event.event_id,
             personal_event_key=key,
+            google_recurring_event_id=event.recurring_event_id or "",
             google_etag=event.etag,
             sync_state="SYNCED",
             last_synced_at=timezone.now(),

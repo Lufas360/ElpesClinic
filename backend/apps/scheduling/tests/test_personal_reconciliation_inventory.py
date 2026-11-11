@@ -139,12 +139,9 @@ def test_inventory_is_private_and_clinic_failure_does_not_block_personal_refresh
     other_client.force_login(other)
     theirs = other_client.get(PATH, RANGE)
     assert own.status_code == theirs.status_code == 200
-    assert [(item["calendar"], item["google_event_id"]) for item in own.json()["items"]] == [
-        (str(own_selection.id), second.event_id)
-    ]
-    assert [(item["calendar"], item["google_event_id"]) for item in theirs.json()["items"]] == [
-        (str(other_selection.id), first.event_id)
-    ]
+    # A shared Google grant must not reveal another staff member's consultation.
+    assert own.json()["items"] == []
+    assert theirs.json()["items"] == []
     assert own_connection != other_connection
     assert staff_client.post("/api/v1/calendars/personal/sync").status_code == 200
     own_row.refresh_from_db()
@@ -209,3 +206,31 @@ def test_existing_reconnect_state_is_explicit_without_calling_google(
     assert response.json()["items"] == []
     assert response.json()["unavailable_calendars"] == [str(selection.id)]
     assert response.json()["reconnect_required"] is True
+
+
+def test_same_event_id_on_unrelated_calendar_remains_an_import_candidate(
+    staff, staff_client, contact, monkeypatch
+):
+    connection, selection = connection_for(staff, "Pessoal")
+    provider = FakeCalendar()
+    event = provider.create_event(
+        calendar_id=selection.google_calendar_id,
+        request_key=uuid.uuid4(),
+        draft=EventDraft("Evento Teste", START, START + timedelta(minutes=30)),
+    )
+    monkeypatch.setattr(providers, "calendar_for_connection", lambda row: provider)
+    Appointment.objects.create(
+        personal_connection=connection,
+        personal_google_calendar_id="unrelated@example.invalid",
+        google_subject_at_booking=connection.google_subject,
+        google_event_id=event.event_id,
+        contact=contact,
+        created_by=staff,
+        starts_at=START,
+        ends_at=START + timedelta(minutes=30),
+        client_request_key=uuid.uuid4(),
+        sync_state="SYNCED",
+    )
+    response = staff_client.get(PATH, RANGE)
+    assert response.status_code == 200
+    assert [item["google_event_id"] for item in response.json()["items"]] == [event.event_id]

@@ -32,6 +32,7 @@ Linear: https://linear.app/elpesclinic/issue/TEE-65/cal-08-import-selected-perso
 1. `tee-65/1-personal-inventory` — staff-private differences and independent refresh (logic).
 2. `tee-65/2-personal-import` — explicit contact-linked, idempotent import (logic).
 3. `tee-65/3-agenda-review` — top review action and personal error states (UI).
+4. `tee-65/4-production-review` — production review repairs authorized by the maintainer on 11 November 2026: protect shared-event identity across owners and concurrent imports, reconcile recurring clinic occurrences after series changes, and retain overlapping events in the calendar and list. Tests must reproduce each defect before the repair, and G1, G2, and two independent G3 reviews must pass. This repair covers the combined Agenda PR #60 at the maintainer's explicit request.
 
 ## Boundaries
 

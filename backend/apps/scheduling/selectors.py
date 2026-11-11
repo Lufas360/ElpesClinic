@@ -9,6 +9,7 @@ from apps.accounts.models import GoogleCalendarSelection
 from apps.contacts.models import Contact
 from apps.core.errors import DomainError
 from apps.integrations import providers
+from apps.integrations.calendar import event_request_key
 from apps.integrations.errors import ProviderError, ProviderNotFound
 from apps.integrations.google_calendar import CalendarAuthorizationRequired
 from apps.journey.models import ClinicService
@@ -78,6 +79,7 @@ def reconciliation_inventory(*, start: datetime, end: datetime) -> dict:
             rows.extend(row for row in linked_rows if row.id not in known_ids)
 
         linked_ids = {row.google_event_id for row in rows if row.google_event_id}
+        linked_ids |= _claimed_event_ids(events)
         linked_ids.update(_linked_personal_event_ids(calendar.google_calendar_id, events.values()))
         for row in rows:
             event = events.get(row.google_event_id)
@@ -187,16 +189,7 @@ def personal_reconciliation_inventory(*, start: datetime, end: datetime, user) -
         except ProviderError:
             unavailable.append(selection.id)
             continue
-        linked = Appointment.objects.filter(
-            personal_connection=selection.connection,
-            google_event_id__in=[event.event_id for event in events],
-        ).only("google_event_id", "personal_google_calendar_id", "google_subject_at_booking")
-        linked_ids = {
-            row.google_event_id
-            for row in linked
-            if row.personal_google_calendar_id == selection.google_calendar_id
-            and row.google_subject_at_booking == selection.connection.google_subject
-        }
+        linked_ids = _linked_personal_event_ids(selection.google_calendar_id, events)
         linked_ids.update(
             Appointment.objects.filter(
                 calendar__google_calendar_id=selection.google_calendar_id,
@@ -388,4 +381,14 @@ def _linked_personal_event_ids(calendar_id: str, events) -> set[str]:
         appointment.google_event_id
         for appointment in candidates
         if appointment.personal_google_calendar_id == calendar_id
-    }
+    } | _claimed_event_ids(event.event_id for event in events)
+
+
+def _claimed_event_ids(event_ids) -> set[str]:
+    """Events the app published for a stored booking or export, even before its provider
+    response was saved, belong to that appointment and are never offered elsewhere."""
+    keys = {key: event_id for event_id in event_ids if (key := event_request_key(event_id))}
+    claimed = Appointment.objects.filter(client_request_key__in=keys).values_list(
+        "client_request_key", flat=True
+    )
+    return {keys[key] for key in claimed}

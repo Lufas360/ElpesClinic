@@ -450,6 +450,16 @@ it('shows lost access and lets staff remove the inaccessible calendar', async ()
   await waitFor(() => expect(selectionSaves).toEqual([[]]));
 });
 
+it('retains personal event duration when an event continues into the next month', async () => {
+  records = []; personalConnected = true;
+  externalRecords = [{ id: 'personal-overnight', calendar: 'personal-row', title: 'Evento noturno Teste', starts_at: '2026-09-30T22:30:00Z', ends_at: '2026-10-01T00:00:00Z' }];
+  setup();
+  expect(await screen.findByRole('button', { name: /Evento noturno Teste/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Mês seguinte' }));
+  expect(await screen.findByRole('button', { name: /Evento noturno Teste/ })).toBeInTheDocument();
+  expect(screen.queryByText('Nenhuma consulta neste mês.')).not.toBeInTheDocument();
+});
+
 it('shows selected personal events with their calendar label', async () => {
   integrationMode = 'live'; personalConnected = true;
   externalRecords = [{ id: 'personal-event', calendar: 'personal-row', title: 'Evento pessoal Teste', starts_at: '2026-09-24T13:00:00Z', ends_at: '2026-09-24T14:00:00Z' }];

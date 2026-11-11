@@ -68,4 +68,6 @@ Pipeline reference stages are Novo contacto, Pendência, 1ª consulta marcada, F
 
 Appointment state choices are Confirmado, Cancelado, Compareceu, Não compareceu and Expirado. `Compareceu` is the clearer Portuguese attendance label used instead of the screenshot's `Mostrado`. Appointment state and opportunity stage are separate; the preview does not automatically synchronize them. Google RSVP must not be interpreted as attendance.
 
+Agenda events occupy every Lisbon date they overlap, including when they begin in the previous month. The end is exclusive. Later-day calendar tiles use the existing tile pattern with the label `Continuação`; the list contains one row with the original start, and details retain the original time. This deliberately extends the preview's start-day-only examples without changing the calendar geometry.
+
 Preserve the scope in [specs/overview.md](specs/overview.md): Google Calendar, the three Meta messaging channels, lead journey, contacts and landing-page intake. No assumed Newsoft integration, clinical-record replacement, billing or AI.
