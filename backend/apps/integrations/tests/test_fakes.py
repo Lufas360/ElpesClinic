@@ -255,7 +255,10 @@ def test_a_request_key_is_scoped_to_its_calendar():
     first = calendar.create_event(calendar_id="a", request_key=key, draft=DRAFT)
     second = calendar.create_event(calendar_id="b", request_key=key, draft=DRAFT)
 
-    assert first.event_id != second.event_id
+    calendar.cancel_event(calendar_id="a", event_id=first.event_id, etag=first.etag)
+
+    assert calendar.get_event(calendar_id="a", event_id=first.event_id).cancelled
+    assert not calendar.get_event(calendar_id="b", event_id=second.event_id).cancelled
 
 
 def test_restored_etags_cannot_be_reused_after_restart():

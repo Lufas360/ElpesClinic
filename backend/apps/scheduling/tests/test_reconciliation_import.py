@@ -53,6 +53,7 @@ def test_selected_event_and_contact_become_one_linked_appointment(
     assert row.contact == contact
     assert row.created_by == staff
     assert row.sync_state == "SYNCED"
+    assert row.google_recurring_event_id == ""
     assert (
         Appointment.objects.filter(calendar=calendar, google_event_id=event.event_id).count() == 1
     )

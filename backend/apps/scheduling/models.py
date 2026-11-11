@@ -73,6 +73,7 @@ class Appointment(BaseModel):
     time_zone = models.CharField(max_length=64, default=LISBON)
     client_request_key = models.UUIDField(unique=True)
     google_event_id = models.CharField(max_length=255, null=True, blank=True)
+    google_recurring_event_id = models.CharField(max_length=255, null=True, blank=True)
     personal_event_key = models.CharField(max_length=64, null=True, blank=True, unique=True)
     google_etag = models.CharField(max_length=100, null=True, blank=True)
     sync_state = models.CharField(

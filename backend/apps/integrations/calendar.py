@@ -32,6 +32,8 @@ class CalendarEvent:
     ends_at: datetime | None
     cancelled: bool = False
     description: str = ""
+    recurring_event_id: str = ""
+    is_recurring_series: bool = False
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,21 @@ class EventPage:
     events: list[CalendarEvent]
     next_sync_token: str
     full_sync: bool = False
+
+
+def request_event_id(request_key: uuid.UUID) -> str:
+    """Events the app creates use an ID derived from their request key, so a stored request
+    claims its Google event before the provider responds."""
+    return "elpes" + request_key.hex
+
+
+def event_request_key(event_id: str) -> uuid.UUID | None:
+    if not event_id.startswith("elpes"):
+        return None
+    try:
+        return uuid.UUID(hex=event_id.removeprefix("elpes"))
+    except ValueError:
+        return None
 
 
 class CalendarProvider(Protocol):
@@ -73,7 +90,7 @@ class FakeCalendar:
     def __init__(self):
         self.events: dict[str, dict[str, CalendarEvent]] = {}
         self.by_request_key: dict[tuple[str, uuid.UUID], str] = {}
-        self.changed_at: dict[str, int] = {}  # event id -> revision of its last change
+        self.changed_at: dict[tuple[str, str], int] = {}  # (calendar, event) -> last revision
         self.revision = 0
         self.generation = uuid.uuid4().hex
 
@@ -101,7 +118,7 @@ class FakeCalendar:
 
     def _store(self, calendar_id: str, event: CalendarEvent) -> CalendarEvent:
         self._calendar(calendar_id)[event.event_id] = event
-        self.changed_at[event.event_id] = self.revision
+        self.changed_at[(calendar_id, event.event_id)] = self.revision
         return event
 
     def _get(self, calendar_id: str, event_id: str, etag: str) -> CalendarEvent:
@@ -132,7 +149,7 @@ class FakeCalendar:
         changed = [
             event
             for event in self._calendar(calendar_id).values()
-            if self.changed_at[event.event_id] > since
+            if self.changed_at[(calendar_id, event.event_id)] > since
         ]
         return EventPage(changed, f"{prefix}{self.revision}")
 
@@ -140,7 +157,7 @@ class FakeCalendar:
         if (calendar_id, request_key) in self.by_request_key:
             return self._calendar(calendar_id)[self.by_request_key[(calendar_id, request_key)]]
         event = CalendarEvent(
-            event_id=f"evt-{uuid.uuid4().hex[:12]}",
+            event_id=request_event_id(request_key),
             etag=self._etag(),
             title=draft.title,
             starts_at=draft.starts_at,

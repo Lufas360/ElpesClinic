@@ -65,6 +65,7 @@ def test_import_is_idempotent_linked_and_private(staff, staff_client, contact, m
     assert row.google_subject_at_booking == connection.google_subject
     assert row.personal_google_calendar_id == selection.google_calendar_id
     assert row.google_etag == event.etag
+    assert row.google_recurring_event_id == ""
     assert row.calendar_id is None
     assert row.sync_state == "SYNCED"
     assert Appointment.objects.count() == 1
@@ -225,8 +226,29 @@ def test_reconnected_different_account_does_not_reuse_old_link(
         "/api/v1/appointments/reconciliation/personal",
         {"start": "2026-09-24T09:00:00Z", "end": "2026-09-24T10:00:00Z"},
     )
-    assert [item["google_event_id"] for item in inventory.json()["items"]] == [event.event_id]
+    assert inventory.json()["items"] == []
     response = import_event(staff_client, new_selection, event, contact)
-    assert response.status_code == 200
-    assert Appointment.objects.count() == 2
-    assert len(set(Appointment.objects.values_list("personal_event_key", flat=True))) == 2
+    assert response.status_code == 409
+    assert Appointment.objects.count() == 1
+
+
+def test_shared_reader_cannot_import_another_staff_private_event(
+    staff, staff_client, contact, monkeypatch
+):
+    _, selection, _, event = setup_event(staff, monkeypatch)
+    assert import_event(staff_client, selection, event, contact).status_code == 200
+    other = get_user_model().objects.create_user(username="fictional-reader")
+    reader = save_google_connection(
+        actor=other,
+        google_subject="fictional-reader-subject",
+        account_email="reader@example.invalid",
+        refresh_token="fictional-reader-grant",
+        scopes="calendar.events",
+    )
+    shared = GoogleCalendarSelection.objects.create(
+        connection=reader, google_calendar_id=selection.google_calendar_id, label="Partilhado"
+    )
+    client = Client()
+    client.force_login(other)
+    assert import_event(client, shared, event, contact).status_code == 409
+    assert Appointment.objects.count() == 1

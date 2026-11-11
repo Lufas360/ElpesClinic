@@ -21,10 +21,15 @@ const timeLabel = new Intl.DateTimeFormat('pt-PT', {
 const dateKey = new Intl.DateTimeFormat('en-CA', {
   year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Europe/Lisbon',
 });
+const localDate = (date: Date) => {
+  const parts = Object.fromEntries(dateKey.formatToParts(date).map(({ type, value }) => [type, value]));
+  return `${parts.year.padStart(4, '0')}-${parts.month}-${parts.day}`;
+};
 const displayAppointment = (appointment: DemoAppointment) => {
   const date = new Date(appointment.startsAt);
-  const parts = Object.fromEntries(dateKey.formatToParts(date).map(({ type, value }) => [type, value]));
-  return { ...appointment, date: `${parts.year.padStart(4, '0')}-${parts.month}-${parts.day}`, time: timeLabel.format(date) };
+  // The end is exclusive: an event ending at midnight does not occupy the next day.
+  const lastInstant = new Date(date.getTime() + (appointment.durationMinutes ?? 30) * 60000 - 1);
+  return { ...appointment, date: localDate(date), lastDate: localDate(lastInstant), time: timeLabel.format(date) };
 };
 
 const normalizeSearch = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-PT').trim();
@@ -59,7 +64,9 @@ export default function CalendarView({ query = '', records, contacts = [], onCre
   const weekCount = Math.ceil((firstWeekday + lastDay.getUTCDate()) / 7);
   const label = monthLabel.format(firstDay);
   const title = label.charAt(0).toUpperCase() + label.slice(1);
-  const monthAppointments = appointments.filter((appointment) => appointment.date.startsWith(firstDay.toISOString().slice(0, 7)));
+  const monthStart = firstDay.toISOString().slice(0, 10);
+  const monthLast = lastDay.toISOString().slice(0, 10);
+  const monthAppointments = appointments.filter((appointment) => appointment.date <= monthLast && appointment.lastDate >= monthStart);
   const search = normalizeSearch(query);
   const visibleAppointments = monthAppointments.filter((appointment) => normalizeSearch(`${appointment.contact} ${appointment.service}`).includes(search));
   const selectedAppointment = visibleAppointments.find((appointment) => appointment.id === selectedId);
@@ -159,13 +166,13 @@ export default function CalendarView({ query = '', records, contacts = [], onCre
                       <time dateTime={date.key} aria-label={date.label} aria-current={date.today ? 'date' : undefined}>
                         {date.day}
                       </time>
-                      {!date.outside && visibleAppointments.filter((appointment) => appointment.date === date.key).map((appointment) => (
+                      {!date.outside && visibleAppointments.filter((appointment) => appointment.date <= date.key && appointment.lastDate >= date.key).map((appointment) => (
                         <article className={`month-event${appointment.status === 'Compareceu' ? ' attended' : ''}${selectedId === appointment.id ? ' selected' : ''}`} key={appointment.id}
-                          aria-label={`${appointment.time} ${appointment.service} — ${appointment.contact}`}>
-                          <button type="button" aria-label={`${appointment.time} ${appointment.service} — ${appointment.contact}`}
+                          aria-label={`${appointment.date === date.key ? appointment.time : 'Continuação'} ${appointment.service} — ${appointment.contact}`}>
+                          <button type="button" aria-label={`${appointment.date === date.key ? appointment.time : 'Continuação'} ${appointment.service} — ${appointment.contact}`}
                             aria-expanded={selectedId === appointment.id} aria-controls={selectedId === appointment.id ? 'appointment-details' : undefined}
                             onClick={(event) => selectAppointment(appointment.id, event.currentTarget)}>
-                          <time dateTime={appointment.startsAt}>{appointment.time}</time> <span>{appointment.service}</span>
+                          {appointment.date === date.key ? <time dateTime={appointment.startsAt}>{appointment.time}</time> : <span>Continuação</span>} <span>{appointment.service}</span>
                           <small>
                             <span className="month-event-contact">{appointment.contact}</span>
                             <span className="month-event-status">{appointment.syncLabel ?? appointment.status}</span>

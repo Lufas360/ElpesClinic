@@ -13,7 +13,7 @@ from threading import Lock
 from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
 
-from .calendar import CalendarEvent, EventPage
+from .calendar import CalendarEvent, EventPage, request_event_id
 from .errors import (
     ProviderConflict,
     ProviderError,
@@ -159,6 +159,8 @@ class GoogleCalendar:
                 cancelled=cancelled,
                 starts_at=instant(data["start"]) if not cancelled else None,
                 ends_at=instant(data["end"]) if not cancelled else None,
+                recurring_event_id=data.get("recurringEventId", ""),
+                is_recurring_series=bool(data.get("recurrence")),
             )
         except (KeyError, TypeError, ValueError) as error:
             raise ProviderUnavailable() from error
@@ -171,7 +173,7 @@ class GoogleCalendar:
 
     def find_event(self, *, calendar_id, request_key):
         try:
-            return self.get_event(calendar_id=calendar_id, event_id="elpes" + request_key.hex)
+            return self.get_event(calendar_id=calendar_id, event_id=request_event_id(request_key))
         except ProviderNotFound:
             return None
 
@@ -231,7 +233,7 @@ class GoogleCalendar:
                     self._request(
                         "POST",
                         self._path(calendar_id),
-                        data={**self._body(draft), "id": "elpes" + request_key.hex},
+                        data={**self._body(draft), "id": request_event_id(request_key)},
                     )
                 )
             except ProviderConflict:
