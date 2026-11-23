@@ -11,6 +11,7 @@ from django.conf import settings
 from .calendar import CalendarProvider, FakeCalendar
 from .google_calendar import GoogleCalendar
 from .meta import AdsProvider, FakeAds, FakeLeads, FakeMessaging, LeadsProvider, MessagingProvider
+from .meta_client import MetaMessaging
 
 
 def _live(name: str):
@@ -43,7 +44,12 @@ def calendar_for_connection(connection):
 
 @cache
 def messaging() -> MessagingProvider:
-    return FakeMessaging() if settings.INTEGRATIONS == "fake" else _live("Meta messaging (TEE-57)")
+    if settings.INTEGRATIONS == "fake":
+        return FakeMessaging()
+    return MetaMessaging(
+        access_token=settings.META_ACCESS_TOKEN,
+        graph_version=settings.META_GRAPH_VERSION,
+    )
 
 
 @cache

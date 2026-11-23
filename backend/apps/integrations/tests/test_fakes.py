@@ -220,7 +220,7 @@ def test_registry_gives_fakes_in_tests_and_refuses_unbuilt_live_clients(settings
     settings.INTEGRATIONS = "live"
     providers.reset()
     with pytest.raises(NotImplementedError):
-        providers.messaging()
+        providers.leads()
     providers.reset()
 
 

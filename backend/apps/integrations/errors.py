@@ -9,6 +9,10 @@ class ProviderUnavailable(ProviderError):
 
     code = "provider_unavailable"
 
+    def __init__(self, *args, dispatched: bool = True):
+        super().__init__(*args)
+        self.dispatched = dispatched
+
 
 class ProviderConflict(ProviderError):
     """The remote object changed since we read it (etag mismatch)."""

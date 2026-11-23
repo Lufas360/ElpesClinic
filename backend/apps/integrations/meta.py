@@ -50,6 +50,7 @@ class StatusUpdate:
     event_type: str  # MessageEvent.EventType value
     occurred_at: datetime
     error_code: str | None = None
+    request_key: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,15 @@ def _inbound(account_id: str, names: dict[str, str], item: dict) -> InboundMessa
     )
 
 
+def _parse_uuid(value) -> uuid.UUID | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return uuid.UUID(value)
+    except ValueError:
+        return None
+
+
 def _status(account_id: str, status: dict) -> StatusUpdate | None:
     if status.get("status") not in STATUS_TYPES:
         return None
@@ -116,6 +126,7 @@ def _status(account_id: str, status: dict) -> StatusUpdate | None:
         event_type=status["status"].upper(),
         occurred_at=_at(status["timestamp"]),
         error_code=str(code) if code is not None else None,
+        request_key=_parse_uuid(status.get("biz_opaque_callback_data")),
     )
 
 
@@ -160,6 +171,8 @@ def parse_whatsapp(payload: dict) -> list[InboundMessage | StatusUpdate]:
 
 
 class MessagingProvider(Protocol):
+    supports_idempotent_retry: bool
+
     def parse_webhook(self, payload: dict) -> list[InboundMessage | StatusUpdate]: ...
 
     def send_text(
@@ -191,6 +204,8 @@ class LeadsProvider(Protocol):
 class FakeMessaging:
     """In-memory MessagingProvider. Webhooks use the real WhatsApp Cloud shape, so tests and the
     dev seed exercise the same parser as production."""
+
+    supports_idempotent_retry = True
 
     def __init__(self, now=lambda: datetime.now(UTC)):
         self.now = now
