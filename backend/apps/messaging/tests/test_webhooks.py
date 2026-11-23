@@ -306,7 +306,7 @@ def test_a_failing_delivery_rolls_back_and_can_be_replayed(account, monkeypatch)
     assert delivery.attempts + 1 == WebhookDelivery.objects.get().attempts
 
 
-@pytest.mark.parametrize("source", ["META_INSTAGRAM", "META_MESSENGER", "META_LEADGEN"])
+@pytest.mark.parametrize("source", ["META_LEADGEN"])
 def test_sources_without_a_parser_stay_received_for_later(account, source):
     body = b'{"object": "instagram", "entry": []}'
     delivery = services.store_webhook(provider=source, body=body, signature=sign(body))

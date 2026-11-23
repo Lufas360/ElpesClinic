@@ -34,34 +34,6 @@ def test_inbox_rejects_unknown_filters(staff_client):
 
 
 @pytest.mark.parametrize(
-    ("method", "path", "body"),
-    [
-        (
-            "post",
-            "/api/v1/messages/{message}/classify",
-            {"appointment": "{key}", "reply": "CONFIRMED"},
-        ),
-    ],
-)
-def test_unbuilt_inbox_operations_answer_501(staff_client, contact, thread, method, path, body):
-    values = {
-        "conversation": thread["conversation"].id,
-        "identity": thread["identity"].id,
-        "message": thread["message"].id,
-        "contact": contact.id,
-        "key": uuid.uuid4(),
-    }
-    body = {k: v.format(**values) if isinstance(v, str) else v for k, v in (body or {}).items()}
-
-    response = getattr(staff_client, method)(
-        path.format(**values), body, content_type="application/json"
-    )
-
-    assert response.status_code == 501
-    assert response.json()["error"]["code"] == "not_implemented"
-
-
-@pytest.mark.parametrize(
     ("path", "body", "field"),
     [
         ("/api/v1/conversations/{conversation}/messages", {"body": "Olá"}, "client_request_key"),
