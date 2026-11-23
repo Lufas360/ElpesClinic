@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from urllib.parse import quote
 
 from .errors import ProviderError, ProviderRejected, ProviderUnavailable
-from .meta import CUSTOMER_WINDOW, SentMessage, parse_whatsapp
+from .meta import CUSTOMER_WINDOW, SentMessage, parse_meta_webhook
 
 GRAPH_HOST = "graph.facebook.com"
 GRAPH_VERSION_RE = re.compile(r"^v[0-9]+\.[0-9]+$", re.ASCII)
@@ -83,20 +83,30 @@ class MetaMessaging:
         *,
         access_token: str,
         graph_version: str = "v22.0",
+        page_id: str = "",
+        page_access_token: str = "",
         now=lambda: datetime.now(UTC),
     ):
         self.access_token = access_token.strip()
         self.graph_version = graph_version.strip() or "v22.0"
+        self.page_id = page_id.strip()
+        self.page_access_token = page_access_token.strip()
         self.now = now
 
-    def parse_webhook(self, payload: dict):
-        return parse_whatsapp(payload)
+    def parse_webhook(self, payload: dict, *, provider: str | None = None):
+        return parse_meta_webhook(payload, provider=provider)
 
-    def _post(self, path: str, payload: dict) -> dict:
-        if not self.access_token or not GRAPH_VERSION_RE.match(self.graph_version):
+    def _post(self, path: str, payload: dict, *, token: str | None = None) -> dict:
+        bearer = (token if token is not None else self.access_token).strip()
+        if (
+            not bearer
+            or UNSAFE_HEADER_RE.search(bearer)
+            or not bearer.isascii()
+            or not GRAPH_VERSION_RE.match(self.graph_version)
+        ):
             raise MetaNotConfigured()
         headers = {
-            "Authorization": f"Bearer {self.access_token}",
+            "Authorization": f"Bearer {bearer}",
             "Content-Type": "application/json",
         }
         status, raw = _exchange(
@@ -124,19 +134,22 @@ class MetaMessaging:
             raise ProviderUnavailable()
         return body
 
+    def _validate_message_id(self, message_id) -> str:
+        if isinstance(message_id, str):
+            cleaned = message_id.strip()
+            if 0 < len(cleaned) <= MAX_PROVIDER_MESSAGE_ID_LEN and "\x00" not in cleaned:
+                try:
+                    cleaned.encode("utf-8")
+                except UnicodeEncodeError:
+                    pass
+                else:
+                    return cleaned
+        raise ProviderUnavailable()
+
     def _extract_whatsapp_id(self, body: dict) -> str:
         messages = body.get("messages")
         if isinstance(messages, list) and messages and isinstance(messages[0], dict):
-            message_id = messages[0].get("id")
-            if isinstance(message_id, str):
-                cleaned = message_id.strip()
-                if 0 < len(cleaned) <= MAX_PROVIDER_MESSAGE_ID_LEN and "\x00" not in cleaned:
-                    try:
-                        cleaned.encode("utf-8")
-                    except UnicodeEncodeError:
-                        pass
-                    else:
-                        return cleaned
+            return self._validate_message_id(messages[0].get("id"))
         raise ProviderUnavailable()
 
     def send_text(
@@ -147,10 +160,28 @@ class MetaMessaging:
         body: str,
         request_key: uuid.UUID,
         last_inbound_at: datetime | None,
+        provider: str = "WHATSAPP",
     ) -> SentMessage:
         if last_inbound_at is None or self.now() - last_inbound_at >= CUSTOMER_WINDOW:
             raise ProviderRejected("outside the customer window")
         encoded_account = quote(account_id, safe="")
+        if provider in {"INSTAGRAM", "MESSENGER"}:
+            target_id = (self.page_id or "me") if provider == "INSTAGRAM" else account_id
+            encoded_target = quote(target_id, safe="")
+            bearer = self.page_access_token or self.access_token
+            response = self._post(
+                f"{encoded_target}/messages",
+                {
+                    "recipient": {"id": recipient_id},
+                    "messaging_type": "RESPONSE",
+                    "message": {"text": body, "metadata": str(request_key)},
+                },
+                token=bearer,
+            )
+            return SentMessage(
+                provider_message_id=self._validate_message_id(response.get("message_id")),
+                sent_at=self.now(),
+            )
         response = self._post(
             f"{encoded_account}/messages",
             {

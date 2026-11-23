@@ -49,6 +49,8 @@ def messaging() -> MessagingProvider:
     return MetaMessaging(
         access_token=settings.META_ACCESS_TOKEN,
         graph_version=settings.META_GRAPH_VERSION,
+        page_id=settings.META_PAGE_ID,
+        page_access_token=settings.META_PAGE_ACCESS_TOKEN,
     )
 
 
