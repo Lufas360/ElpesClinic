@@ -105,6 +105,11 @@ def _apply(delivery: WebhookDelivery) -> tuple[int, int]:
         )
     }
     events = providers.messaging().parse_webhook(delivery.payload or {})
+    # Lock referenced accounts in deterministic ID order so overlapping multi-account batches
+    # never deadlock during status reconciliation.
+    matched_ids = sorted({accounts[e.account_id].id for e in events if e.account_id in accounts})
+    if matched_ids:
+        list(ChannelAccount.objects.select_for_update().filter(id__in=matched_ids).order_by("id"))
     applied = 0
     for event in events:
         account = accounts.get(event.account_id)
@@ -169,12 +174,30 @@ def _receive(*, account: ChannelAccount, event: InboundMessage) -> None:
 
 def _record_status(*, account: ChannelAccount, event: StatusUpdate) -> None:
     """Store the event once and move the message forward only: SENT → DELIVERED → READ, and
-    FAILED only before delivery. Events for messages not matched yet are kept unmatched."""
+    FAILED only before delivery. Events for messages not matched yet are kept unmatched; if the
+    callback carries `request_key` (`biz_opaque_callback_data`), reconcile an ambiguous PENDING
+    send whose response was lost (R-PROVIDER-WRITES)."""
+    # Serialize provider-ID binding and unmatched-event lookup per account.
+    ChannelAccount.objects.select_for_update().get(id=account.id)
     message = Message.objects.filter(
         channel_account=account,
         provider_message_id=event.provider_message_id,
         direction=Message.Direction.OUTBOUND,
     ).first()
+    reconciled = False
+    if message is None and event.request_key is not None:
+        message = Message.objects.filter(
+            channel_account=account,
+            client_request_key=event.request_key,
+            direction=Message.Direction.OUTBOUND,
+            provider_message_id__isnull=True,
+        ).first()
+        if message is not None:
+            Message.objects.filter(id=message.id, provider_message_id__isnull=True).update(
+                provider_message_id=event.provider_message_id
+            )
+            message.refresh_from_db()
+            reconciled = True
     _, created = MessageEvent.objects.get_or_create(
         channel_account=account,
         event_key=f"{event.provider_message_id}:{event.event_type}",
@@ -186,10 +209,32 @@ def _record_status(*, account: ChannelAccount, event: StatusUpdate) -> None:
             "occurred_at": event.occurred_at,
         },
     )
+    if reconciled and message:
+        early = MessageEvent.objects.filter(
+            channel_account=account,
+            provider_message_id=event.provider_message_id,
+            message__isnull=True,
+        )
+        for prior in early.order_by("occurred_at"):
+            _advance_message_state(
+                message=message, event_type=prior.event_type, error_code=prior.error_code
+            )
+        early.update(message=message)
     if created and message:
         _advance_message_state(
             message=message, event_type=event.event_type, error_code=event.error_code
         )
+    if reconciled and message:
+        message.refresh_from_db()
+        if message.state in {Message.State.SENT, Message.State.DELIVERED, Message.State.READ}:
+            Message.objects.filter(id=message.id).update(error_code=None)
+            conversation = Conversation.objects.select_for_update().get(id=message.conversation_id)
+            if not conversation.last_inbound_at or conversation.last_inbound_at <= message.sent_at:
+                conversation.waiting_on = Conversation.WaitingOn.CONTACT
+            conversation.last_message_at = max(
+                filter(None, [conversation.last_message_at, message.sent_at])
+            )
+            conversation.save()
 
 
 def _advance_message_state(*, message: Message, event_type: str, error_code: str | None) -> None:
@@ -234,9 +279,10 @@ def send_message(
 
     The same key with the same text returns the same message; with other text or another
     conversation it is a 409. An ambiguous provider failure leaves the message PENDING with
-    `provider_unavailable`, and only a retry with the same key sends it again, which the
-    provider deduplicates. The conversation waits on the contact only once the send is
-    confirmed."""
+    `provider_unavailable`. Providers without server-side deduplication (such as Meta's Graph
+    API) claim the PENDING row atomically in Postgres before posting and never re-POST after an
+    ambiguous outcome; providers that deduplicate (FakeMessaging) allow a same-key retry. The
+    conversation waits on the contact only once the send is confirmed."""
     message = Message.objects.filter(client_request_key=client_request_key).first()
     retry = message is not None
     if not retry:
@@ -265,8 +311,26 @@ def send_message(
 
 def _deliver(*, message: Message, conversation: Conversation) -> Message:
     identity = conversation.channel_identity
+    provider = providers.messaging()
+    if not getattr(provider, "supports_idempotent_retry", False):
+        if message.error_code == "provider_unreachable":
+            check_reply(conversation=conversation, now=timezone.now())
+            claimed = Message.objects.filter(
+                id=message.id,
+                state=Message.State.PENDING,
+                error_code="provider_unreachable",
+            ).update(error_code="dispatching", sent_at=timezone.now())
+            if claimed:
+                message.refresh_from_db()
+        else:
+            claimed = Message.objects.filter(
+                id=message.id, state=Message.State.PENDING, error_code__isnull=True
+            ).update(error_code="dispatching")
+        if not claimed:
+            message.refresh_from_db()
+            return message
     try:
-        sent = providers.messaging().send_text(
+        sent = provider.send_text(
             account_id=identity.channel_account.external_account_id,
             recipient_id=identity.external_identity_id,
             body=message.body,
@@ -274,9 +338,8 @@ def _deliver(*, message: Message, conversation: Conversation) -> Message:
             last_inbound_at=conversation.last_inbound_at,
         )
     except ProviderUnavailable as error:
-        Message.objects.filter(id=message.id, state=Message.State.PENDING).update(
-            error_code=error.code
-        )
+        code = error.code if getattr(error, "dispatched", True) else "provider_unreachable"
+        Message.objects.filter(id=message.id, state=Message.State.PENDING).update(error_code=code)
         message.refresh_from_db()
         return message
     except ProviderError as error:
@@ -286,6 +349,7 @@ def _deliver(*, message: Message, conversation: Conversation) -> Message:
         message.refresh_from_db()
         return message
     with transaction.atomic():
+        ChannelAccount.objects.select_for_update().get(id=message.channel_account_id)
         Message.objects.filter(id=message.id, state=Message.State.PENDING).update(
             state=Message.State.SENT,
             provider_message_id=sent.provider_message_id,
@@ -303,13 +367,17 @@ def _deliver(*, message: Message, conversation: Conversation) -> Message:
                 message=message, event_type=event.event_type, error_code=event.error_code
             )
         early.update(message=message)
-        conversation = Conversation.objects.select_for_update().get(id=conversation.id)
-        if not conversation.last_inbound_at or conversation.last_inbound_at <= message.sent_at:
-            conversation.waiting_on = Conversation.WaitingOn.CONTACT  # unless they already replied
-        conversation.last_message_at = max(
-            filter(None, [conversation.last_message_at, message.sent_at])
-        )
-        conversation.save()
+        message.refresh_from_db()
+        if message.state in {Message.State.SENT, Message.State.DELIVERED, Message.State.READ}:
+            conversation = Conversation.objects.select_for_update().get(id=conversation.id)
+            if not conversation.last_inbound_at or conversation.last_inbound_at <= message.sent_at:
+                conversation.waiting_on = (
+                    Conversation.WaitingOn.CONTACT
+                )  # unless they already replied
+            conversation.last_message_at = max(
+                filter(None, [conversation.last_message_at, message.sent_at])
+            )
+            conversation.save()
     message.refresh_from_db()
     return message
 
