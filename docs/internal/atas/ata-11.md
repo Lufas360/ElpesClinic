@@ -1,7 +1,7 @@
 # Ata de Reunião n.º 11
 
 **Data:** 24 de novembro de 2026 (dia da prova)
-**Presentes:** Ashira, António, Daniel, David, Gladys, Gonçalo, Isaque, João, Luís
+**Presentes:** Ashira, António, Daniel, David, Gladys, Gonçalo, Isaque, João, Luís, Yel
 
 
 ## Prova
