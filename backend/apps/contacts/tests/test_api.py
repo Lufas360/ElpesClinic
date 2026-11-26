@@ -42,12 +42,22 @@ def test_staff_cannot_set_the_citizen_card(staff_client, contact):
     assert response.status_code == 403
 
 
-def test_staff_can_read_address_but_only_admins_may_edit_it(staff_client, admin_client, contact):
+def test_staff_can_read_address_but_only_admins_may_edit_it(staff, contact):
+    from django.contrib.auth import get_user_model
+    from django.test import Client
+
+    admin = get_user_model().objects.create_user(username="direcao", role="ADMIN")
+    staff_session, admin_session = Client(), Client()
+    staff_session.force_login(staff)
+    admin_session.force_login(admin)
+
     contact.address = "Rua Exemplo, 10"
     contact.save(update_fields=["address"])
 
-    assert staff_client.get(f"/api/v1/contacts/{contact.id}").json()["address"] == "Rua Exemplo, 10"
-    denied = staff_client.patch(
+    assert (
+        staff_session.get(f"/api/v1/contacts/{contact.id}").json()["address"] == "Rua Exemplo, 10"
+    )
+    denied = staff_session.patch(
         f"/api/v1/contacts/{contact.id}",
         {"version": 1, "address": "Rua Nova, 20"},
         content_type="application/json",
@@ -55,7 +65,7 @@ def test_staff_can_read_address_but_only_admins_may_edit_it(staff_client, admin_
     assert denied.status_code == 403
     assert denied.json()["error"]["code"] == "permission_denied"
 
-    allowed = admin_client.patch(
+    allowed = admin_session.patch(
         f"/api/v1/contacts/{contact.id}",
         {"version": 1, "address": "Rua Nova, 20"},
         content_type="application/json",
@@ -63,21 +73,27 @@ def test_staff_can_read_address_but_only_admins_may_edit_it(staff_client, admin_
     assert allowed.status_code == 501
 
 
-def test_only_admins_may_export_contacts_and_export_excludes_citizen_card(
-    client, staff_client, admin_client, contact
-):
+def test_only_admins_may_export_contacts_and_export_excludes_citizen_card(staff, contact):
+    from django.contrib.auth import get_user_model
+    from django.test import Client
+
     from apps.core.models import AuditEvent
+
+    admin = get_user_model().objects.create_user(username="direcao", role="ADMIN")
+    anonymous_client, staff_session, admin_session = Client(), Client(), Client()
+    staff_session.force_login(staff)
+    admin_session.force_login(admin)
 
     contact.citizen_card = "98765432 1 ZZ9"
     contact.save(update_fields=["citizen_card"])
 
-    assert client.post("/api/v1/contacts/export").status_code == 401
-    denied = staff_client.post("/api/v1/contacts/export")
+    assert anonymous_client.post("/api/v1/contacts/export").status_code == 401
+    denied = staff_session.post("/api/v1/contacts/export")
     assert denied.status_code == 403
     assert denied.json()["error"]["code"] == "permission_denied"
     assert not AuditEvent.objects.filter(action=AuditEvent.Action.EXPORT).exists()
 
-    response = admin_client.post("/api/v1/contacts/export")
+    response = admin_session.post("/api/v1/contacts/export")
 
     assert response.status_code == 200
     body = response.json()

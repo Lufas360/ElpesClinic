@@ -17,7 +17,9 @@ class AuditEventQuerySerializer(serializers.Serializer):
 
 class AuditEventSerializer(serializers.ModelSerializer):
     actor = serializers.UUIDField(source="actor_id", allow_null=True, read_only=True)
-    actor_username = serializers.CharField(source="actor.username", default=None, read_only=True)
+    actor_username = serializers.CharField(
+        source="actor.username", default=None, allow_null=True, read_only=True
+    )
 
     class Meta:
         model = AuditEvent

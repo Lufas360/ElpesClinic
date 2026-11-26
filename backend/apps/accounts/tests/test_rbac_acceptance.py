@@ -55,15 +55,21 @@ def test_staff_role_is_blocked_on_every_admin_only_endpoint(staff_client, staff,
         assert response.status_code == 403, f"{method.upper()} {url}"
         assert response.json()["error"]["code"] == "permission_denied"
 
+    assert not AuditEvent.objects.exists()
+
 
 def test_demoting_an_active_admin_immediately_blocks_admin_routes_on_next_request(contact):
-    director, _ = sign_in(username="direcao_principal", role="ADMIN")
+    _, director_client = sign_in(username="direcao_principal", role="ADMIN")
     demoted, demoted_client = sign_in(username="direcao_temp", role="ADMIN")
 
     assert demoted_client.get("/api/v1/audit-events").status_code == 200
     assert demoted_client.get("/api/v1/staff").status_code == 200
 
-    update_staff_user(target=demoted, actor=director, changes={"role": "STAFF"})
+    demote_response = director_client.patch(
+        f"/api/v1/staff/{demoted.id}", {"role": "STAFF"}, content_type="application/json"
+    )
+    assert demote_response.status_code == 200
+    assert demote_response.json()["role"] == "STAFF"
 
     me = demoted_client.get("/api/v1/me")
     assert me.status_code == 200
@@ -118,25 +124,53 @@ def test_revoked_session_cookie_is_rejected_across_every_protected_route_family(
         assert response.json()["error"]["code"] == "not_authenticated"
 
 
-def test_audit_events_endpoint_is_admin_only_paginated_and_filterable(
-    client, staff_client, admin_client, contact
-):
-    assert client.get("/api/v1/audit-events").status_code == 401
-    assert staff_client.get("/api/v1/audit-events").status_code == 403
+def test_audit_events_endpoint_is_admin_only_paginated_and_filterable(staff, contact):
+    from apps.core.services import record_audit
 
-    export = admin_client.post("/api/v1/contacts/export")
-    assert export.status_code == 200
+    admin = get_user_model().objects.create_user(username="direcao", role="ADMIN")
+    anonymous_client, staff_session, admin_session = Client(), Client(), Client()
+    staff_session.force_login(staff)
+    admin_session.force_login(admin)
 
-    response = admin_client.get("/api/v1/audit-events", {"action": AuditEvent.Action.EXPORT})
-    assert response.status_code == 200
-    page = response.json()
-    assert page["count"] == 1
-    row = page["results"][0]
+    assert anonymous_client.get("/api/v1/audit-events").status_code == 401
+    assert staff_session.get("/api/v1/audit-events").status_code == 403
+
+    # Seed distinct events (system actor=None, staff actor, admin EXPORT) for filter/page tests.
+    record_audit(actor=None, action=AuditEvent.Action.CREATE, entity=contact)
+    record_audit(actor=staff, action=AuditEvent.Action.UPDATE, entity=contact)
+    assert admin_session.post("/api/v1/contacts/export").status_code == 200
+
+    all_page_1 = admin_session.get("/api/v1/audit-events", {"page": "1", "page_size": "2"})
+    assert all_page_1.status_code == 200
+    assert all_page_1.json()["count"] == 3
+    assert len(all_page_1.json()["results"]) == 2
+    assert all_page_1.json()["next"] is not None
+
+    all_page_2 = admin_session.get("/api/v1/audit-events", {"page": "2", "page_size": "2"})
+    assert all_page_2.status_code == 200
+    assert len(all_page_2.json()["results"]) == 1
+
+    by_action = admin_session.get("/api/v1/audit-events", {"action": AuditEvent.Action.EXPORT})
+    assert by_action.status_code == 200
+    assert by_action.json()["count"] == 1
+    row = by_action.json()["results"][0]
     assert row["action"] == "EXPORT"
     assert row["actor_username"] == "direcao"
     assert row["changes"]["includes_citizen_card"] == [None, False]
 
-    invalid_filter = admin_client.get("/api/v1/audit-events", {"action": "NOPE"})
+    by_actor = admin_session.get("/api/v1/audit-events", {"actor": str(staff.id)})
+    assert by_actor.status_code == 200
+    assert by_actor.json()["count"] == 1
+    assert by_actor.json()["results"][0]["actor"] == str(staff.id)
+
+    by_entity = admin_session.get("/api/v1/audit-events", {"entity_type": "contacts.contact"})
+    assert by_entity.status_code == 200
+    assert by_entity.json()["count"] == 2
+    system_rows = [item for item in by_entity.json()["results"] if item["actor"] is None]
+    assert len(system_rows) == 1
+    assert system_rows[0]["actor_username"] is None
+
+    invalid_filter = admin_session.get("/api/v1/audit-events", {"action": "NOPE"})
     assert invalid_filter.status_code == 400
     assert "action" in invalid_filter.json()["error"]["details"]
 

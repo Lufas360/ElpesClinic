@@ -40,6 +40,18 @@ class StaffUserCreateSerializer(serializers.Serializer):
     role = serializers.ChoiceField(choices=User.Role.choices, default=User.Role.STAFF)
     password = serializers.CharField(write_only=True, trim_whitespace=False, max_length=1024)
 
+    def validate_username(self, value: str) -> str:
+        normalized = User.normalize_username(value)
+        if len(normalized) > 150:
+            raise serializers.ValidationError(
+                "Certifique-se de que este campo não tem mais de 150 caracteres."
+            )
+        try:
+            User.username_validator(normalized)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(list(error.messages)) from error
+        return normalized
+
     def validate(self, attrs):
         candidate = User(
             username=attrs["username"],

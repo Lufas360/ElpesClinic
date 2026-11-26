@@ -104,11 +104,15 @@ class CitizenCardSerializer(serializers.Serializer):
 class ContactExportItemSerializer(serializers.ModelSerializer):
     """Bulk export row: explicitly excludes Cartão de Cidadão by default (RNF-09)."""
 
-    phone = serializers.CharField(read_only=True)
-    email = serializers.CharField(read_only=True)
-    address = serializers.CharField(read_only=True)
-    stage = serializers.CharField(source="journey_card.stage", default=None, read_only=True)
-    campaign = serializers.CharField(source="campaign.label", default=None, read_only=True)
+    phone = serializers.CharField(allow_null=True, read_only=True)
+    email = serializers.CharField(allow_null=True, read_only=True)
+    address = serializers.CharField(allow_null=True, read_only=True)
+    stage = serializers.CharField(
+        source="journey_card.stage", default=None, allow_null=True, read_only=True
+    )
+    campaign = serializers.CharField(
+        source="campaign.label", default=None, allow_null=True, read_only=True
+    )
 
     class Meta:
         model = Contact

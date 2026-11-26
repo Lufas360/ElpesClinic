@@ -4,7 +4,7 @@ from django.contrib.sessions.models import Session
 from django.core.cache import cache
 from django.test import Client
 
-from apps.accounts.api.views import LoginThrottle
+from apps.accounts.api.views import CsrfThrottle, LoginThrottle
 from apps.core.models import AuditEvent
 
 pytestmark = pytest.mark.django_db
@@ -64,18 +64,31 @@ def test_staff_and_admin_can_sign_in_and_reach_me(client, role):
     assert me.json()["id"] == str(user.id)
 
 
-def test_sign_in_rotates_session_key_to_prevent_session_fixation(client):
+def test_sign_in_rotates_and_flushes_anonymous_and_same_user_sessions(client):
     user = create_account(username="rececao_fix")
     session = client.session
     session["prefill"] = "attacker-supplied"
     session.save()
-    before_key = client.cookies["sessionid"].value
+    anonymous_key = client.cookies["sessionid"].value
 
-    response = post_json(client, LOGIN_URL, {"username": user.username, "password": PASSWORD})
+    first = post_json(client, LOGIN_URL, {"username": user.username, "password": PASSWORD})
 
-    assert response.status_code == 200
-    after_key = client.cookies["sessionid"].value
-    assert after_key and after_key != before_key
+    assert first.status_code == 200
+    first_key = client.cookies["sessionid"].value
+    assert first_key and first_key != anonymous_key
+    assert not Session.objects.filter(session_key=anonymous_key).exists()
+    assert "prefill" not in client.session
+
+    # Re-authenticating with an existing valid session cookie for the same user also rotates it.
+    second = post_json(client, LOGIN_URL, {"username": user.username, "password": PASSWORD})
+
+    assert second.status_code == 200
+    second_key = client.cookies["sessionid"].value
+    assert second_key and second_key != first_key
+    assert not Session.objects.filter(session_key=first_key).exists()
+    replay_first = Client()
+    replay_first.cookies["sessionid"] = first_key
+    assert replay_first.get("/api/v1/me").status_code == 401
 
 
 def test_sign_in_refuses_unknown_wrong_unusable_and_inactive_uniformly(client):
@@ -163,6 +176,40 @@ def test_login_is_rate_limited_and_ignores_forged_forwarded_for(client, monkeypa
     assert codes == [401, 401]
     assert forged.status_code == 429
     assert forged.json()["error"]["code"] == "rate_limited"
+
+
+def test_csrf_bootstrap_is_rate_limited(client, monkeypatch):
+    monkeypatch.setattr(CsrfThrottle, "THROTTLE_RATES", {"auth_csrf": "2/minute"})
+
+    codes = [client.get(CSRF_URL).status_code for _ in range(3)]
+
+    assert codes[:2] == [200, 200]
+    assert codes[2] == 429
+
+
+def test_revoke_own_sessions_requires_sign_in_and_csrf():
+    user = create_account(username="revoke_csrf")
+    csrf_client = Client(enforce_csrf_checks=True)
+
+    assert post_json(csrf_client, REVOKE_URL).status_code == 401
+
+    token = csrf_client.get(CSRF_URL).cookies["csrftoken"].value
+    login_response = post_json(
+        csrf_client,
+        LOGIN_URL,
+        {"username": user.username, "password": PASSWORD},
+        HTTP_X_CSRFTOKEN=token,
+    )
+    assert login_response.status_code == 200
+
+    missing_csrf = post_json(csrf_client, REVOKE_URL)
+    assert missing_csrf.status_code == 403
+    assert missing_csrf.json()["error"]["code"] == "permission_denied"
+
+    rotated = login_response.cookies["csrftoken"].value
+    revoked = post_json(csrf_client, REVOKE_URL, HTTP_X_CSRFTOKEN=rotated)
+    assert revoked.status_code == 200
+    assert revoked.json() == {"revoked": True}
 
 
 def test_logout_flushes_session_and_replayed_cookie_is_rejected(client):

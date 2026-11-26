@@ -104,16 +104,45 @@ def test_admin_creates_lists_and_retrieves_individual_staff_accounts(admin_sessi
     )
     assert sign_in.status_code == 200
 
-    listed = admin_session.get(STAFF_URL, {"role": "STAFF", "is_active": "true"})
-    assert listed.status_code == 200
-    assert [row["username"] for row in listed.json()["results"]] == ["rececao_nova"]
+    # Seed an inactive STAFF account so is_active filtering actually excludes non-matching rows.
+    get_user_model().objects.create_user(
+        username="rececao_inativa", role="STAFF", is_active=False, password=PASSWORD
+    )
+
+    listed_active = admin_session.get(STAFF_URL, {"role": "STAFF", "is_active": "true"})
+    assert listed_active.status_code == 200
+    assert [row["username"] for row in listed_active.json()["results"]] == ["rececao_nova"]
+
+    listed_inactive = admin_session.get(STAFF_URL, {"role": "STAFF", "is_active": "false"})
+    assert listed_inactive.status_code == 200
+    assert [row["username"] for row in listed_inactive.json()["results"]] == ["rececao_inativa"]
 
     detail = admin_session.get(f"{STAFF_URL}/{body['id']}")
     assert detail.status_code == 200
     assert detail.json()["id"] == body["id"]
 
 
-def test_admin_create_rejects_weak_password_and_duplicate_username(admin_session):
+def test_admin_can_update_display_name_and_role_via_http_and_audit_records_diff(
+    admin_session, admin_user, staff
+):
+    response = admin_session.patch(
+        f"{STAFF_URL}/{staff.id}",
+        {"display_name": "Equipa Sénior", "role": "ADMIN"},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["display_name"], body["role"]) == ("Equipa Sénior", "ADMIN")
+    event = AuditEvent.objects.get(entity_id=staff.id, action=AuditEvent.Action.UPDATE)
+    assert event.actor == admin_user
+    assert event.changes == {
+        "display_name": ["Equipa Receção", "Equipa Sénior"],
+        "role": ["STAFF", "ADMIN"],
+    }
+
+
+def test_admin_create_rejects_weak_password_and_duplicate_username_including_nfkc(admin_session):
     weak = admin_session.post(
         STAFF_URL,
         {"username": "fraca", "role": "STAFF", "password": "123"},
@@ -122,6 +151,28 @@ def test_admin_create_rejects_weak_password_and_duplicate_username(admin_session
     assert weak.status_code == 400
     assert "password" in weak.json()["error"]["details"]
 
+    # Compatibility-equivalent Unicode username must still trigger password-similarity check
+    # and enforce the 150-character limit after NFKC expansion.
+    fullwidth_similar = admin_session.post(
+        STAFF_URL,
+        {
+            "username": "\uff45\uff51\uff55\uff49\uff50\uff41\uff55\uff4d",
+            "role": "STAFF",
+            "password": "equipaum",
+        },
+        content_type="application/json",
+    )
+    assert fullwidth_similar.status_code == 400
+    assert "password" in fullwidth_similar.json()["error"]["details"]
+
+    ligature_too_long = admin_session.post(
+        STAFF_URL,
+        {"username": "\ufb03" * 60, "role": "STAFF", "password": PASSWORD},
+        content_type="application/json",
+    )
+    assert ligature_too_long.status_code == 400
+    assert "username" in ligature_too_long.json()["error"]["details"]
+
     first = admin_session.post(
         STAFF_URL,
         {"username": "EquipaUm", "role": "STAFF", "password": PASSWORD},
@@ -129,13 +180,14 @@ def test_admin_create_rejects_weak_password_and_duplicate_username(admin_session
     )
     assert first.status_code == 201
 
-    duplicate = admin_session.post(
-        STAFF_URL,
-        {"username": "equipaum", "role": "STAFF", "password": PASSWORD},
-        content_type="application/json",
-    )
-    assert duplicate.status_code == 409
-    assert duplicate.json()["error"]["code"] == "username_taken"
+    for variant in ("equipaum", "\uff45\uff51\uff55\uff49\uff50\uff41\uff55\uff4d"):
+        duplicate = admin_session.post(
+            STAFF_URL,
+            {"username": variant, "role": "STAFF", "password": PASSWORD},
+            content_type="application/json",
+        )
+        assert duplicate.status_code == 409
+        assert duplicate.json()["error"]["code"] == "username_taken"
 
 
 def test_staff_accounts_cannot_be_deleted_over_http(admin_session, staff):
@@ -167,6 +219,15 @@ def test_deactivating_a_staff_account_revokes_its_sessions_permanently(admin_ses
     assert deactivated.json()["is_active"] is False
     assert target_client.get("/api/v1/me").status_code == 401
 
+    deactivation_audit = AuditEvent.objects.get(
+        entity_id=target.id, action=AuditEvent.Action.UPDATE
+    )
+    assert deactivation_audit.actor == admin_user
+    assert deactivation_audit.changes == {
+        "is_active": [True, False],
+        "sessions_revoked": [False, True],
+    }
+
     # Even if reactivated later, the pre-deactivation cookie remains invalid.
     reactivated = admin_session.patch(
         f"{STAFF_URL}/{target.id}", {"is_active": True}, content_type="application/json"
@@ -176,11 +237,13 @@ def test_deactivating_a_staff_account_revokes_its_sessions_permanently(admin_ses
     replay.cookies["sessionid"] = captured_cookie
     assert replay.get("/api/v1/me").status_code == 401
 
-    audit = AuditEvent.objects.filter(
-        entity_id=target.id, action=AuditEvent.Action.UPDATE
-    ).order_by("occurred_at")
-    assert audit.first().changes == {"is_active": [True, False], "sessions_revoked": [False, True]}
-    assert audit.first().actor == admin_user
+    reactivation_audit = (
+        AuditEvent.objects.filter(entity_id=target.id, action=AuditEvent.Action.UPDATE)
+        .exclude(id=deactivation_audit.id)
+        .get()
+    )
+    assert reactivation_audit.actor == admin_user
+    assert reactivation_audit.changes == {"is_active": [False, True]}
 
 
 def test_admin_cannot_deactivate_or_demote_themselves(admin_session, admin_user):

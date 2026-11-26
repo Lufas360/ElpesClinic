@@ -46,7 +46,7 @@ Every other route added by this feature requires a signed-in active staff accoun
 
 ## Checkpoints
 
-Single backend feature branch `tee-7/backend-auth-permissions` with three ordered commits:
+Single backend feature branch `tee-7/backend-auth-permissions` with three ordered commits (explicitly approved by the task author/requester on 26 November 2026 in batch mode because GitButler is not installed on this workstation; each slice remains cleanly separated by commit and can be split into stacked PRs if required at publish time):
 
 1. **Auth & session revocation** (`logic`): this spec, `User.session_nonce` migration + `data-model.md`, CSRF/login/logout/self-revoke endpoints, login throttling, revoked-session tests.
 2. **ADMIN staff accounts management** (`logic`): ADMIN-only `/api/v1/staff` list/create/retrieve/update + `/revoke-sessions`, last-admin and self-lockout guards, deactivation session revocation, audit trail.

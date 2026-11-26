@@ -29,10 +29,13 @@ def _require_admin(actor: User) -> None:
 
 
 def sign_in_staff(*, request, username: str, password: str) -> User:
-    """Authenticate an active staff member into a rotated Django session (RF-21, R-SECURITY)."""
+    """Authenticate an active staff member into a fresh Django session (RF-21, R-SECURITY)."""
     user = authenticate(request=request, username=username, password=password)
     if user is None or not user.is_active or user.role not in ALLOWED_ROLES:
         raise InvalidCredentialsError()
+    # Always flush before login so pre-login anonymous data is wiped and same-user re-login
+    # rotates and deletes the previous session key (session fixation protection).
+    request.session.flush()
     login(request, user)
     return user
 
@@ -71,6 +74,7 @@ def create_staff_user(
 ) -> User:
     """ADMIN creates an individual active staff account; password is never audited (RF-21)."""
     _require_admin(actor)
+    username = User.normalize_username(username)
     if role not in ALLOWED_ROLES:
         raise DomainError({"code": "invalid_role", "message": "Perfil inválido."})
     if not password:
