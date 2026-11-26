@@ -2,17 +2,21 @@ from django.http import HttpResponseRedirect
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 from drf_spectacular.utils import OpenApiParameter, extend_schema
+from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
 from apps.accounts import selectors, services
+from apps.core.api.views import PAGE_PARAMETERS, ListAPIView, paginated
 from apps.core.authentication import enforce_csrf
 from apps.core.errors import DomainError
+from apps.core.permissions import IsClinicAdmin
 from apps.core.request import client_ip
 
 from .serializers import (
+    AdminRevokeSessionsSerializer,
     CsrfSerializer,
     GoogleCalendarChoicesSerializer,
     GoogleCalendarSelectionSerializer,
@@ -22,6 +26,10 @@ from .serializers import (
     LogoutSerializer,
     MeSerializer,
     RevokeSessionsSerializer,
+    StaffListQuerySerializer,
+    StaffUserCreateSerializer,
+    StaffUserSerializer,
+    StaffUserUpdateSerializer,
 )
 
 
@@ -93,6 +101,81 @@ class MeView(APIView):
     @extend_schema(responses=MeSerializer, operation_id="me_retrieve")
     def get(self, request):
         return Response(MeSerializer(request.user).data)
+
+
+class StaffListView(ListAPIView):
+    """ADMIN only: list and create individual staff accounts (RF-21)."""
+
+    permission_classes = [IsClinicAdmin]
+
+    @extend_schema(
+        parameters=[StaffListQuerySerializer, *PAGE_PARAMETERS],
+        responses=paginated(StaffUserSerializer),
+        operation_id="staff_list",
+    )
+    def get(self, request):
+        query = StaffListQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        users = selectors.staff_users(**query.validated_data)
+        return self.paginate(request, users, StaffUserSerializer)
+
+    @extend_schema(
+        request=StaffUserCreateSerializer,
+        responses={201: StaffUserSerializer},
+        operation_id="staff_create",
+    )
+    def post(self, request):
+        data = StaffUserCreateSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        user = services.create_staff_user(
+            actor=request.user, ip_address=client_ip(request), **data.validated_data
+        )
+        return Response(StaffUserSerializer(user).data, status=status.HTTP_201_CREATED)
+
+
+class StaffDetailView(APIView):
+    """ADMIN only: inspect or update a staff account (deactivated, never deleted)."""
+
+    permission_classes = [IsClinicAdmin]
+
+    @extend_schema(responses=StaffUserSerializer, operation_id="staff_retrieve")
+    def get(self, request, user_id):
+        return Response(StaffUserSerializer(selectors.get_staff_user(user_id=user_id)).data)
+
+    @extend_schema(
+        request=StaffUserUpdateSerializer,
+        responses=StaffUserSerializer,
+        operation_id="staff_partial_update",
+    )
+    def patch(self, request, user_id):
+        data = StaffUserUpdateSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        user = services.update_staff_user(
+            target=selectors.get_staff_user(user_id=user_id),
+            actor=request.user,
+            changes=data.validated_data,
+            ip_address=client_ip(request),
+        )
+        return Response(StaffUserSerializer(user).data)
+
+
+class StaffRevokeSessionsView(APIView):
+    """ADMIN only: immediately invalidate all active sessions of a staff account."""
+
+    permission_classes = [IsClinicAdmin]
+
+    @extend_schema(
+        request=None,
+        responses=AdminRevokeSessionsSerializer,
+        operation_id="staff_revoke_sessions",
+    )
+    def post(self, request, user_id):
+        user = services.revoke_user_sessions(
+            target=selectors.get_staff_user(user_id=user_id),
+            actor=request.user,
+            ip_address=client_ip(request),
+        )
+        return Response({"revoked": True, "user_id": user.id})
 
 
 class GoogleConnectionStatusView(APIView):

@@ -5,10 +5,12 @@ import uuid
 
 from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
-from django.db import transaction
+from django.db import IntegrityError, connection, transaction
+from django.db.models import Q
 from django.utils import timezone
+from rest_framework.exceptions import PermissionDenied
 
-from apps.core.errors import DomainError, InvalidCredentialsError
+from apps.core.errors import ConflictError, DomainError, InvalidCredentialsError
 from apps.core.models import AuditEvent
 from apps.core.services import record_audit
 from apps.integrations import google_oauth, providers
@@ -18,6 +20,12 @@ from apps.integrations.google_calendar import CalendarAuthorizationRequired
 from .models import GoogleCalendarConnection, GoogleCalendarSelection, User
 
 ALLOWED_ROLES = frozenset({User.Role.STAFF, User.Role.ADMIN})
+STAFF_UPDATE_FIELDS = frozenset({"display_name", "role", "is_active"})
+
+
+def _require_admin(actor: User) -> None:
+    if not actor or not actor.is_active or not actor.is_clinic_admin:
+        raise PermissionDenied("Só a administração pode gerir contas de equipa.")
 
 
 def sign_in_staff(*, request, username: str, password: str) -> User:
@@ -48,6 +56,168 @@ def revoke_own_sessions(*, request, actor: User, ip_address: str | None = None) 
         ip_address=ip_address,
     )
     logout(request)
+    return user
+
+
+@transaction.atomic
+def create_staff_user(
+    *,
+    actor: User,
+    username: str,
+    password: str,
+    display_name: str = "",
+    role: str = User.Role.STAFF,
+    ip_address: str | None = None,
+) -> User:
+    """ADMIN creates an individual active staff account; password is never audited (RF-21)."""
+    _require_admin(actor)
+    if role not in ALLOWED_ROLES:
+        raise DomainError({"code": "invalid_role", "message": "Perfil inválido."})
+    if not password:
+        raise DomainError({"code": "invalid_password", "message": "A palavra-passe é obrigatória."})
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtext(%s))", [f"accounts.username:{username.lower()}"]
+        )
+    if User.objects.filter(username__iexact=username).exists():
+        raise ConflictError(
+            {
+                "code": "username_taken",
+                "message": "Já existe uma conta com este nome de utilizador.",
+            }
+        )
+    try:
+        user = User.objects.create_user(
+            username=username,
+            display_name=display_name,
+            role=role,
+            password=password,
+            is_active=True,
+        )
+    except IntegrityError as error:
+        raise ConflictError(
+            {
+                "code": "username_taken",
+                "message": "Já existe uma conta com este nome de utilizador.",
+            }
+        ) from error
+    record_audit(
+        actor=actor,
+        action=AuditEvent.Action.CREATE,
+        entity=user,
+        changes={
+            "username": [None, user.username],
+            "display_name": [None, user.display_name],
+            "role": [None, user.role],
+            "is_active": [None, user.is_active],
+        },
+        ip_address=ip_address,
+    )
+    return user
+
+
+@transaction.atomic
+def update_staff_user(
+    *, target: User, actor: User, changes: dict, ip_address: str | None = None
+) -> User:
+    """ADMIN updates display_name, role or active state; deactivation revokes all sessions.
+
+    Refuses self-lockout and removal of the last active ADMIN, serialized with row locks.
+    """
+    _require_admin(actor)
+    unknown = set(changes) - STAFF_UPDATE_FIELDS
+    if unknown:
+        raise ValueError(f"Unsupported staff update fields: {sorted(unknown)}")
+    if "role" in changes and changes["role"] not in ALLOWED_ROLES:
+        raise DomainError({"code": "invalid_role", "message": "Perfil inválido."})
+
+    # Deterministic lock ordering across actor, target, and active ADMINs prevents deadlocks,
+    # blocks races where actor loses privileges mid-flight, and keeps at least one active ADMIN.
+    locked = list(
+        User.objects.select_for_update()
+        .filter(Q(id=target.id) | Q(id=actor.id) | Q(role=User.Role.ADMIN, is_active=True))
+        .order_by("id")
+    )
+    by_id = {row.id: row for row in locked}
+    fresh_actor = by_id.get(actor.id)
+    _require_admin(fresh_actor)
+    user = by_id[target.id]
+    new_display_name = changes.get("display_name", user.display_name)
+    new_role = changes.get("role", user.role)
+    new_active = changes.get("is_active", user.is_active)
+
+    if user.id == actor.id and (not new_active or new_role != User.Role.ADMIN):
+        raise DomainError(
+            {
+                "code": "self_modification_forbidden",
+                "message": "Não pode desativar nem remover o próprio perfil de administração.",
+            }
+        )
+    loses_admin = (
+        user.role == User.Role.ADMIN
+        and user.is_active
+        and (new_role != User.Role.ADMIN or not new_active)
+    )
+    if loses_admin:
+        other_admins = [
+            row
+            for row in locked
+            if row.id != user.id and row.role == User.Role.ADMIN and row.is_active
+        ]
+        if not other_admins:
+            raise DomainError(
+                {
+                    "code": "last_admin_required",
+                    "message": "Tem de existir pelo menos uma conta de administração ativa.",
+                }
+            )
+
+    audit_changes: dict[str, list] = {}
+    update_fields: list[str] = []
+    for field, new_value in (
+        ("display_name", new_display_name),
+        ("role", new_role),
+        ("is_active", new_active),
+    ):
+        old_value = getattr(user, field)
+        if old_value != new_value:
+            setattr(user, field, new_value)
+            update_fields.append(field)
+            audit_changes[field] = [old_value, new_value]
+
+    if not update_fields:
+        return user
+
+    if "is_active" in audit_changes and audit_changes["is_active"] == [True, False]:
+        user.session_nonce = uuid.uuid4()
+        update_fields.append("session_nonce")
+        audit_changes["sessions_revoked"] = [False, True]
+
+    user.save(update_fields=update_fields)
+    record_audit(
+        actor=actor,
+        action=AuditEvent.Action.UPDATE,
+        entity=user,
+        changes=audit_changes,
+        ip_address=ip_address,
+    )
+    return user
+
+
+@transaction.atomic
+def revoke_user_sessions(*, target: User, actor: User, ip_address: str | None = None) -> User:
+    """ADMIN immediately revokes every active session of a target staff account."""
+    _require_admin(actor)
+    user = User.objects.select_for_update().get(id=target.id)
+    user.session_nonce = uuid.uuid4()
+    user.save(update_fields=["session_nonce"])
+    record_audit(
+        actor=actor,
+        action=AuditEvent.Action.UPDATE,
+        entity=user,
+        changes={"sessions_revoked": [False, True]},
+        ip_address=ip_address,
+    )
     return user
 
 
