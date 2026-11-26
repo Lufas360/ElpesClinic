@@ -1,3 +1,4 @@
+from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied
@@ -14,12 +15,15 @@ from .serializers import (
     ConsentSerializer,
     ContactCreateSerializer,
     ContactDetailSerializer,
+    ContactExportSerializer,
     ContactSearchSerializer,
     ContactSummarySerializer,
     ContactUpdateSerializer,
     DuplicateResolveSerializer,
     DuplicateSerializer,
 )
+
+ADMIN_ONLY_CONTACT_FIELDS = frozenset({"citizen_card", "address"})
 
 
 class ContactListView(ListAPIView):
@@ -53,8 +57,8 @@ class ContactDetailView(APIView):
         data.is_valid(raise_exception=True)
         changes = dict(data.validated_data)
         version = changes.pop("version")
-        if "citizen_card" in changes and not request.user.is_clinic_admin:
-            raise PermissionDenied("Só a administração pode alterar o Cartão de Cidadão.")
+        if ADMIN_ONLY_CONTACT_FIELDS.intersection(changes) and not request.user.is_clinic_admin:
+            raise PermissionDenied("Só a administração pode alterar dados restritos do contacto.")
         contact = services.update_contact(
             contact=selectors.get_contact(contact_id=contact_id),
             expected_version=version,
@@ -77,6 +81,18 @@ class CitizenCardView(APIView):
             ip_address=client_ip(request),
         )
         return Response({"citizen_card": value})
+
+
+class ContactExportView(APIView):
+    """ADMIN only, POST not GET: every bulk export writes an EXPORT audit event (RGPD §2, §4.2)."""
+
+    permission_classes = [IsClinicAdmin]
+
+    @extend_schema(request=None, responses=ContactExportSerializer, operation_id="contacts_export")
+    def post(self, request):
+        rows = services.export_contacts(actor=request.user, ip_address=client_ip(request))
+        payload = {"exported_at": timezone.now(), "count": len(rows), "contacts": rows}
+        return Response(ContactExportSerializer(payload).data)
 
 
 class ConsentListView(APIView):

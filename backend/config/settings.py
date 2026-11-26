@@ -155,6 +155,7 @@ SPECTACULAR_SETTINGS = {
         "ConversationStateEnum": "apps.messaging.models.Conversation.State",
         "MessageStateEnum": "apps.messaging.models.Message.State",
         "AppointmentReplyEnum": "apps.messaging.models.Message.AppointmentReply",
+        "AuditActionEnum": "apps.core.models.AuditEvent.Action",
     },
 }
 

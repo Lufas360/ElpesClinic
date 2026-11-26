@@ -8,6 +8,7 @@ from datetime import datetime
 
 from django.db import connection, transaction
 from django.db.models import Q
+from rest_framework.exceptions import PermissionDenied
 
 from apps.accounts.models import User
 from apps.core.crypto import blind_index
@@ -157,3 +158,24 @@ def anonymize_withdrawn_contacts(*, now: datetime) -> int:
     for contact in due:
         anonymize_contact(contact=contact, actor=None)
     return len(due)
+
+
+@transaction.atomic
+def export_contacts(*, actor: User, ip_address: str | None = None) -> list[Contact]:
+    """ADMIN-only contact export excluding Cartão de Cidadão; writes an EXPORT audit event
+    (rgpd-tecnico.md §2 and §4.2, RNF-09)."""
+    if not actor or not actor.is_active or not actor.is_clinic_admin:
+        raise PermissionDenied("Só a administração pode exportar contactos.")
+    rows = list(selectors.exportable_contacts())
+    record_audit(
+        actor=actor,
+        action=AuditEvent.Action.EXPORT,
+        entity=actor,
+        changes={
+            "resource": [None, "contacts"],
+            "count": [None, len(rows)],
+            "includes_citizen_card": [None, False],
+        },
+        ip_address=ip_address,
+    )
+    return rows

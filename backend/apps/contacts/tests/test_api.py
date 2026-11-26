@@ -42,6 +42,64 @@ def test_staff_cannot_set_the_citizen_card(staff_client, contact):
     assert response.status_code == 403
 
 
+def test_staff_can_read_address_but_only_admins_may_edit_it(staff_client, admin_client, contact):
+    contact.address = "Rua Exemplo, 10"
+    contact.save(update_fields=["address"])
+
+    assert staff_client.get(f"/api/v1/contacts/{contact.id}").json()["address"] == "Rua Exemplo, 10"
+    denied = staff_client.patch(
+        f"/api/v1/contacts/{contact.id}",
+        {"version": 1, "address": "Rua Nova, 20"},
+        content_type="application/json",
+    )
+    assert denied.status_code == 403
+    assert denied.json()["error"]["code"] == "permission_denied"
+
+    allowed = admin_client.patch(
+        f"/api/v1/contacts/{contact.id}",
+        {"version": 1, "address": "Rua Nova, 20"},
+        content_type="application/json",
+    )
+    assert allowed.status_code == 501
+
+
+def test_only_admins_may_export_contacts_and_export_excludes_citizen_card(
+    client, staff_client, admin_client, contact
+):
+    from apps.core.models import AuditEvent
+
+    contact.citizen_card = "98765432 1 ZZ9"
+    contact.save(update_fields=["citizen_card"])
+
+    assert client.post("/api/v1/contacts/export").status_code == 401
+    denied = staff_client.post("/api/v1/contacts/export")
+    assert denied.status_code == 403
+    assert denied.json()["error"]["code"] == "permission_denied"
+    assert not AuditEvent.objects.filter(action=AuditEvent.Action.EXPORT).exists()
+
+    response = admin_client.post("/api/v1/contacts/export")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["count"] == 1
+    row = body["contacts"][0]
+    assert (row["id"], row["display_name"], row["phone"], row["stage"]) == (
+        str(contact.id),
+        "Ana Teste",
+        "+351910000001",
+        "NOVO_CONTACTO",
+    )
+    assert "citizen_card" not in row
+    assert "98765432" not in response.content.decode()
+    event = AuditEvent.objects.get(action=AuditEvent.Action.EXPORT)
+    assert event.changes == {
+        "resource": [None, "contacts"],
+        "count": [None, 1],
+        "includes_citizen_card": [None, False],
+    }
+    assert event.ip_address == "127.0.0.1"
+
+
 def test_unknown_contact_is_404(staff_client):
     response = staff_client.get(f"/api/v1/contacts/{uuid.uuid4()}")
 
