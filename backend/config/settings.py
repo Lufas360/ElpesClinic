@@ -129,7 +129,11 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "apps.core.pagination.Pagination",
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "EXCEPTION_HANDLER": "apps.core.errors.exception_handler",
-    "DEFAULT_THROTTLE_RATES": {"leads": env("LEAD_RATE_LIMIT", "20/hour")},
+    "DEFAULT_THROTTLE_RATES": {
+        "leads": env("LEAD_RATE_LIMIT", "20/hour"),
+        "login": env("LOGIN_RATE_LIMIT", "10/minute"),
+        "auth_csrf": env("CSRF_RATE_LIMIT", "120/minute"),
+    },
     # Trusted reverse proxies in front of Django. 0 = use REMOTE_ADDR and ignore X-Forwarded-For,
     # which clients can forge (apps/core/request.py).
     "NUM_PROXIES": int(env("NUM_PROXIES", "0")),

@@ -10,6 +10,23 @@ class MeSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class CsrfSerializer(serializers.Serializer):
+    csrf = serializers.BooleanField()
+
+
+class LoginSerializer(serializers.Serializer):
+    username = serializers.CharField(max_length=150)
+    password = serializers.CharField(write_only=True, trim_whitespace=False, max_length=1024)
+
+
+class LogoutSerializer(serializers.Serializer):
+    signed_out = serializers.BooleanField()
+
+
+class RevokeSessionsSerializer(serializers.Serializer):
+    revoked = serializers.BooleanField()
+
+
 class GoogleConnectionStatusSerializer(serializers.Serializer):
     state = serializers.ChoiceField(
         choices=["DEMO", "DISCONNECTED", "CONNECTED", "RECONNECT_REQUIRED"]

@@ -2,19 +2,88 @@ from django.http import HttpResponseRedirect
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 from drf_spectacular.utils import OpenApiParameter, extend_schema
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
 from apps.accounts import selectors, services
+from apps.core.authentication import enforce_csrf
 from apps.core.errors import DomainError
+from apps.core.request import client_ip
 
 from .serializers import (
+    CsrfSerializer,
     GoogleCalendarChoicesSerializer,
     GoogleCalendarSelectionSerializer,
     GoogleConnectionStatusSerializer,
     GoogleOAuthStartSerializer,
+    LoginSerializer,
+    LogoutSerializer,
     MeSerializer,
+    RevokeSessionsSerializer,
 )
+
+
+class CsrfThrottle(AnonRateThrottle):
+    scope = "auth_csrf"
+
+
+class LoginThrottle(AnonRateThrottle):
+    scope = "login"
+
+
+@method_decorator(ensure_csrf_cookie, name="dispatch")
+class CsrfView(APIView):
+    """Public: issues the CSRF cookie needed before calling POST /api/v1/auth/login."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [CsrfThrottle]
+
+    @extend_schema(responses=CsrfSerializer, operation_id="auth_csrf_retrieve")
+    def get(self, request):
+        return Response({"csrf": True})
+
+
+class LoginView(APIView):
+    """Public: signs an active staff account into a Django session with CSRF and rate limiting."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [LoginThrottle]
+
+    @extend_schema(
+        request=LoginSerializer, responses={200: MeSerializer}, operation_id="auth_login"
+    )
+    def post(self, request):
+        enforce_csrf(request)
+        serializer = LoginSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = services.sign_in_staff(request=request._request, **serializer.validated_data)
+        return Response(MeSerializer(user).data)
+
+
+class LogoutView(APIView):
+    """Flushes the caller's session so its cookie can never be reused."""
+
+    @extend_schema(request=None, responses=LogoutSerializer, operation_id="auth_logout")
+    def post(self, request):
+        services.sign_out_staff(request=request._request)
+        return Response({"signed_out": True})
+
+
+class RevokeOwnSessionsView(APIView):
+    """Invalidates all active sessions of the signed-in staff user across every device."""
+
+    @extend_schema(
+        request=None, responses=RevokeSessionsSerializer, operation_id="auth_sessions_revoke"
+    )
+    def post(self, request):
+        services.revoke_own_sessions(
+            request=request._request, actor=request.user, ip_address=client_ip(request)
+        )
+        return Response({"revoked": True})
 
 
 @method_decorator(ensure_csrf_cookie, name="dispatch")

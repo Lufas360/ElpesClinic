@@ -23,6 +23,7 @@ It revises the TEE-39 model (`docs/engineering/data-model/onda-model.json`) afte
 | `display_name` | Char(150) | |
 | `role` | `Role`: STAFF, ADMIN | default STAFF ([rgpd-tecnico.md](rgpd-tecnico.md) §2) |
 | `is_active` | Bool | inherited; users are deactivated, never deleted |
+| `session_nonce` | UUID | rotates on session revocation or deactivation; mixed into Django's session auth hash so revoked sessions fail immediately |
 
 **GoogleCalendarConnection** (one per staff user; server-side OAuth grant)
 

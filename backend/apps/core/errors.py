@@ -37,6 +37,14 @@ class NotImplementedYet(exceptions.APIException):
     default_detail = "Esta funcionalidade ainda não está disponível."
 
 
+class InvalidCredentialsError(exceptions.APIException):
+    """Uniform sign-in refusal for unknown user, wrong password, or inactive account."""
+
+    status_code = status.HTTP_401_UNAUTHORIZED
+    default_code = "invalid_credentials"
+    default_detail = "Credenciais inválidas."
+
+
 CODES = {
     exceptions.ValidationError: "validation_error",
     exceptions.ParseError: "invalid_request",
@@ -53,6 +61,7 @@ MESSAGES = {
     "validation_error": "Alguns campos não são válidos.",
     "invalid_request": "O pedido não é JSON válido.",
     "not_authenticated": "Inicie sessão para continuar.",
+    "invalid_credentials": "Credenciais inválidas.",
     "permission_denied": "Não tem permissão para esta ação.",
     "not_found": "Não encontrado.",
     "method_not_allowed": "Método não permitido.",

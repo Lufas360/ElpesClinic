@@ -3,6 +3,7 @@ import uuid
 from django.contrib.auth.models import AbstractUser
 from django.db import models
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 
 from apps.core.crypto import EncryptedTextField
 from apps.core.models import BaseModel
@@ -18,10 +19,23 @@ class User(AbstractUser):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     display_name = models.CharField(max_length=150, blank=True)
     role = models.CharField(max_length=10, choices=Role.choices, default=Role.STAFF)
+    session_nonce = models.UUIDField(default=uuid.uuid4)
 
     @property
     def is_clinic_admin(self) -> bool:
         return self.role == self.Role.ADMIN
+
+    def _get_session_auth_hash(self, secret=None):
+        key_salt = "apps.accounts.models.User.get_session_auth_hash"
+        return salted_hmac(
+            key_salt,
+            f"{self.password}:{self.session_nonce}",
+            secret=secret,
+            algorithm="sha256",
+        ).hexdigest()
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Staff accounts are never deleted; deactivate them.")
 
     def __str__(self) -> str:
         return self.display_name or self.username

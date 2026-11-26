@@ -9,6 +9,11 @@ class StaffSessionAuthentication(SessionAuthentication):
         return 'Session realm="api"'
 
 
+def enforce_csrf(request) -> None:
+    """Enforce CSRF on public session-creating endpoints using the shared JSON 403 error."""
+    StaffSessionAuthentication().enforce_csrf(request)
+
+
 class StaffSessionScheme(OpenApiAuthenticationExtension):
     """Documents the session cookie in the OpenAPI contract."""
 

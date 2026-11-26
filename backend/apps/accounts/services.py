@@ -1,13 +1,14 @@
-"""Writes for staff-owned external account connections."""
+"""Writes for staff authentication, accounts, and external connections."""
 
 import secrets
 import uuid
 
 from django.conf import settings
+from django.contrib.auth import authenticate, login, logout
 from django.db import transaction
 from django.utils import timezone
 
-from apps.core.errors import DomainError
+from apps.core.errors import DomainError, InvalidCredentialsError
 from apps.core.models import AuditEvent
 from apps.core.services import record_audit
 from apps.integrations import google_oauth, providers
@@ -15,6 +16,39 @@ from apps.integrations.errors import ProviderError, ProviderUnavailable
 from apps.integrations.google_calendar import CalendarAuthorizationRequired
 
 from .models import GoogleCalendarConnection, GoogleCalendarSelection, User
+
+ALLOWED_ROLES = frozenset({User.Role.STAFF, User.Role.ADMIN})
+
+
+def sign_in_staff(*, request, username: str, password: str) -> User:
+    """Authenticate an active staff member into a rotated Django session (RF-21, R-SECURITY)."""
+    user = authenticate(request=request, username=username, password=password)
+    if user is None or not user.is_active or user.role not in ALLOWED_ROLES:
+        raise InvalidCredentialsError()
+    login(request, user)
+    return user
+
+
+def sign_out_staff(*, request) -> None:
+    """Flush the current staff session so its cookie can never be replayed."""
+    logout(request)
+
+
+@transaction.atomic
+def revoke_own_sessions(*, request, actor: User, ip_address: str | None = None) -> User:
+    """Rotate the caller's session nonce and flush the current session (invalidates all devices)."""
+    user = User.objects.select_for_update().get(id=actor.id)
+    user.session_nonce = uuid.uuid4()
+    user.save(update_fields=["session_nonce"])
+    record_audit(
+        actor=user,
+        action=AuditEvent.Action.UPDATE,
+        entity=user,
+        changes={"sessions_revoked": [False, True]},
+        ip_address=ip_address,
+    )
+    logout(request)
+    return user
 
 
 class GoogleConnectionAuthorizationRequired(CalendarAuthorizationRequired):
