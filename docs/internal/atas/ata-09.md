@@ -6,7 +6,7 @@
 
 ## Ponto de situação
 
-O Ian e o Daniel estão a trabalhar na parte que desbloqueia as restantes funcionalidades. 
+O Yel e o Daniel estão a trabalhar na parte que desbloqueia as restantes funcionalidades. 
 Segundo o Daniel, está tudo encaminhado e só falta a aprovação da Meta.
 
 ## Entrega intermédia
