@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Schemas } from './api/client';
+import { useUnreadCount } from './api/messaging';
 import { useMe } from './api/queries';
 import ConnectedAgenda from './calendar/ConnectedAgenda';
 import HeaderSearch from './header/HeaderSearch';
@@ -149,6 +150,11 @@ function useStaffIdentity() {
 
 export default function App({ renderAgenda }: { renderAgenda?: (query: string) => ReactNode }) {
   const staff = useStaffIdentity();
+  const unread = useUnreadCount();
+  const unreadBadge =
+    !unread.isError && unread.data && unread.data.conversations > 0
+      ? String(unread.data.conversations).padStart(2, '0')
+      : null;
   const [page, setPage] = useState<Page>(getPage);
   const [query, setQuery] = useState('');
 
@@ -179,7 +185,7 @@ export default function App({ renderAgenda }: { renderAgenda?: (query: string) =
             >
               <Icon page={key} />
               <span>{label}</span>
-              {key === 'mensagens' && <span className="nav-count">07</span>}
+              {key === 'mensagens' && unreadBadge && <span className="nav-count">{unreadBadge}</span>}
             </a>
           ))}
         </nav>
