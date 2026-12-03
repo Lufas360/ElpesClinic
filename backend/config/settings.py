@@ -169,6 +169,8 @@ META_VERIFY_TOKEN = os.environ.get("META_VERIFY_TOKEN", "")
 META_ACCESS_TOKEN = os.environ.get("META_ACCESS_TOKEN") or os.environ.get(
     "WHATSAPP_ACCESS_TOKEN", ""
 )
+META_PAGE_ID = os.environ.get("META_PAGE_ID", "")
+META_PAGE_ACCESS_TOKEN = os.environ.get("META_PAGE_ACCESS_TOKEN", "")
 META_GRAPH_VERSION = os.environ.get("META_GRAPH_VERSION", "v22.0")
 
 # Background jobs: a Postgres-backed queue run by `manage.py db_worker` (ADR 0001).

@@ -9,6 +9,7 @@ from uuid import UUID
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import F
+from django.http import Http404
 from django.utils import timezone
 from rest_framework.exceptions import ParseError
 
@@ -26,6 +27,7 @@ from apps.integrations.meta import (
     StatusUpdate,
     verify_signature,
 )
+from apps.scheduling.models import Appointment
 
 from .models import (
     ChannelAccount,
@@ -37,9 +39,12 @@ from .models import (
     WebhookDelivery,
 )
 
-# Webhook sources whose payloads this app parses today; the others stay RECEIVED until their
-# parser lands (Instagram and Messenger: TEE-57, lead forms: TEE-29).
-PARSED_SOURCES = {WebhookDelivery.Source.META_WHATSAPP: Provider.WHATSAPP}
+# Webhook sources whose payloads this app parses today; lead forms stay RECEIVED until TEE-29.
+PARSED_SOURCES = {
+    WebhookDelivery.Source.META_WHATSAPP: Provider.WHATSAPP,
+    WebhookDelivery.Source.META_INSTAGRAM: Provider.INSTAGRAM,
+    WebhookDelivery.Source.META_MESSENGER: Provider.MESSENGER,
+}
 STATUS_RANK = {"PENDING": 0, "SENT": 1, "DELIVERED": 2, "READ": 3}
 
 
@@ -98,13 +103,12 @@ def process_webhook(*, delivery: WebhookDelivery) -> WebhookDelivery:
 
 def _apply(delivery: WebhookDelivery) -> tuple[int, int]:
     """Returns how many events were parsed and how many matched an account."""
+    channel_provider = PARSED_SOURCES[delivery.provider]
     accounts = {
         a.external_account_id: a
-        for a in ChannelAccount.objects.filter(
-            provider=PARSED_SOURCES[delivery.provider], is_active=True
-        )
+        for a in ChannelAccount.objects.filter(provider=channel_provider, is_active=True)
     }
-    events = providers.messaging().parse_webhook(delivery.payload or {})
+    events = providers.messaging().parse_webhook(delivery.payload or {}, provider=channel_provider)
     # Lock referenced accounts in deterministic ID order so overlapping multi-account batches
     # never deadlock during status reconciliation.
     matched_ids = sorted({accounts[e.account_id].id for e in events if e.account_id in accounts})
@@ -172,11 +176,19 @@ def _receive(*, account: ChannelAccount, event: InboundMessage) -> None:
     conversation.save()
 
 
+def _status_event_key(provider_message_id: str, event_type: str) -> str:
+    raw = f"{provider_message_id}:{event_type}"
+    if len(raw) <= 200:
+        return raw
+    digest = hashlib.sha256(provider_message_id.encode("utf-8", "replace")).hexdigest()
+    return f"sha256:{digest}:{event_type}"
+
+
 def _record_status(*, account: ChannelAccount, event: StatusUpdate) -> None:
     """Store the event once and move the message forward only: SENT → DELIVERED → READ, and
     FAILED only before delivery. Events for messages not matched yet are kept unmatched; if the
-    callback carries `request_key` (`biz_opaque_callback_data`), reconcile an ambiguous PENDING
-    send whose response was lost (R-PROVIDER-WRITES)."""
+    callback carries `request_key` (`biz_opaque_callback_data` or Send API `metadata`), reconcile
+    an ambiguous PENDING send whose response was lost (R-PROVIDER-WRITES)."""
     # Serialize provider-ID binding and unmatched-event lookup per account.
     ChannelAccount.objects.select_for_update().get(id=account.id)
     message = Message.objects.filter(
@@ -200,7 +212,7 @@ def _record_status(*, account: ChannelAccount, event: StatusUpdate) -> None:
             reconciled = True
     _, created = MessageEvent.objects.get_or_create(
         channel_account=account,
-        event_key=f"{event.provider_message_id}:{event.event_type}",
+        event_key=_status_event_key(event.provider_message_id, event.event_type),
         defaults={
             "message": message,
             "provider_message_id": event.provider_message_id,
@@ -336,6 +348,7 @@ def _deliver(*, message: Message, conversation: Conversation) -> Message:
             body=message.body,
             request_key=message.client_request_key,
             last_inbound_at=conversation.last_inbound_at,
+            provider=identity.channel_account.provider,
         )
     except ProviderUnavailable as error:
         code = error.code if getattr(error, "dispatched", True) else "provider_unreachable"
@@ -483,11 +496,53 @@ def mark_read(*, conversation: Conversation, actor: User) -> Conversation:
     return conversation
 
 
+@transaction.atomic
 def classify_reply(
     *, message: Message, appointment_id: UUID, reply: Message.AppointmentReply, actor: User
 ) -> Message:
-    """Staff tag a reply as a confirmation or change request (RF-14). Never edits the agenda."""
-    raise NotImplementedError("TEE-57")
+    """Staff tag an inbound reply as a confirmation or change request (RF-14).
+    Only shared clinic appointments may be linked in the shared inbox (R-SECURITY).
+    Never edits the appointment state or journey stage (R-STATE-STAGE)."""
+    message = (
+        Message.objects.select_for_update()
+        .select_related("conversation__channel_identity")
+        .get(id=message.id)
+    )
+    if message.direction != Message.Direction.INBOUND:
+        raise DomainError(
+            {
+                "code": "not_inbound",
+                "message": "Só é possível classificar mensagens recebidas do contacto.",
+            }
+        )
+    appointment = Appointment.objects.filter(id=appointment_id, calendar__isnull=False).first()
+    if appointment is None:
+        raise Http404("Consulta não encontrada.")
+    linked_contact_id = message.conversation.channel_identity.contact_id
+    if linked_contact_id is not None and appointment.contact_id != linked_contact_id:
+        raise DomainError(
+            {
+                "code": "contact_mismatch",
+                "message": "A consulta pertence a outro contacto.",
+            }
+        )
+    before = (
+        str(message.appointment_id) if message.appointment_id else None,
+        message.appointment_reply,
+    )
+    message.appointment = appointment
+    message.appointment_reply = reply
+    message.save(update_fields=["appointment", "appointment_reply", "updated_at"])
+    record_audit(
+        actor=actor,
+        action=AuditEvent.Action.UPDATE,
+        entity=message,
+        changes={
+            "appointment": [before[0], str(appointment.id)],
+            "appointment_reply": [before[1], message.appointment_reply],
+        },
+    )
+    return message
 
 
 PAYLOAD_RETENTION = timedelta(days=30)
