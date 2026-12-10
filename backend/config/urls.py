@@ -5,6 +5,7 @@ from apps.core.views import ContractDocsView, ContractView, health
 
 # Every domain app adds its api/urls.py here, under /api/v1/ (R-ARCH-API).
 api_v1 = [
+    path("", include("apps.core.api.urls")),
     path("", include("apps.accounts.api.urls")),
     path("", include("apps.contacts.api.urls")),
     path("", include("apps.journey.api.urls")),
