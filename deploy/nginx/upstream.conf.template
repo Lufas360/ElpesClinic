@@ -1,0 +1,2 @@
+# Atomically rewritten by deploy-blue-green.sh / rollback.sh before `nginx -t && nginx -s reload`.
+set $elpes_upstream http://web-__SLOT__:8080;
