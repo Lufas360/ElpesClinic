@@ -1,0 +1,64 @@
+# Shared persistent staging infrastructure: PostgreSQL 17 + Edge Nginx TLS 1.3 reverse proxy.
+# Blue and Green application slots attach to ${ELPES_NETWORK} without exposing public ports.
+
+name: ${ELPES_INFRA_PROJECT:-elpes-staging-infra}
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    # Least privilege: Postgres receives only DB credentials, never app encryption/OAuth secrets.
+    environment:
+      POSTGRES_DB: ${DB_NAME:-elpes_staging}
+      POSTGRES_USER: ${DB_USER:-elpes_staging}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    volumes:
+      - elpes_staging_pgdata:/var/lib/postgresql/data
+    networks:
+      staging-net:
+        aliases:
+          - db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *default-logging
+
+  proxy:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    environment:
+      NGINX_ENVSUBST_FILTER: "^ELPES_"
+      ELPES_SERVER_NAME: ${ELPES_SERVER_NAME:?Set ELPES_SERVER_NAME}
+    ports:
+      - "${ELPES_HTTP_BIND:-80}:80"
+      - "${ELPES_HTTPS_BIND:-443}:443"
+    volumes:
+      - ${ELPES_EDGE_TEMPLATE:-./nginx/edge.conf.template}:/etc/nginx/templates/default.conf.template:ro
+      - ${ELPES_UPSTREAM_DIR:-./state/upstreams}:/etc/nginx/upstreams:ro
+      - ${ELPES_CERTS_DIR:-/etc/letsencrypt}:/etc/letsencrypt:ro
+      - ${ELPES_CERTBOT_WEBROOT:-/var/www/certbot}:/var/www/certbot:ro
+    networks:
+      - staging-net
+    healthcheck:
+      test: ["CMD-SHELL", "nginx -t >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    logging: *default-logging
+
+networks:
+  staging-net:
+    name: ${ELPES_NETWORK:-elpes-staging-net}
+    driver: bridge
+
+volumes:
+  elpes_staging_pgdata:
+    name: ${ELPES_PG_VOLUME:-elpes_staging_pgdata}
