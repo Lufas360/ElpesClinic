@@ -11,6 +11,7 @@ server {
 
     server_tokens off;
     client_max_body_size 2m;
+    set $elpes_upstream "-";
 
     add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
     add_header X-Content-Type-Options "nosniff" always;

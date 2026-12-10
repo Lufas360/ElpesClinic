@@ -125,12 +125,16 @@ export function validateStagingEnv(vars, { allowLocalHttp = false } = {}) {
   return errors;
 }
 
-export function verifyNginxEdgePolicy(edgeConf) {
-  const errors = [];
-  const activeLines = edgeConf
+function stripComments(text) {
+  return text
     .split(/\r?\n/)
     .filter((line) => !/^\s*#/.test(line))
     .join('\n');
+}
+
+export function verifyNginxEdgePolicy(edgeConf) {
+  const errors = [];
+  const activeLines = stripComments(edgeConf);
   if (!/ssl_protocols\s+TLSv1\.3\s*;/.test(activeLines)) {
     errors.push('Edge Nginx must enforce TLSv1.3 only (rgpd-tecnico.md §1.1).');
   }
@@ -143,8 +147,20 @@ export function verifyNginxEdgePolicy(edgeConf) {
   if (!/TLS_AES_256_GCM_SHA384/.test(activeLines) || !/TLS_CHACHA20_POLY1305_SHA256/.test(activeLines)) {
     errors.push('Edge Nginx must pin AEAD GCM/Poly1305 TLS 1.3 cipher suites.');
   }
-  if (!/return\s+301\s+https:\/\/\$host\$request_uri;/.test(activeLines)) {
-    errors.push('Edge Nginx must redirect HTTP traffic to HTTPS.');
+  if (/return\s+301\s+https:\/\/\$host\b/.test(activeLines)) {
+    errors.push('Edge Nginx must not redirect using unvalidated $host header (open redirect).');
+  }
+  if (!/return\s+301\s+https:\/\/\$\{ELPES_SERVER_NAME\}\$request_uri;/.test(activeLines)) {
+    errors.push('Edge Nginx must redirect HTTP traffic to canonical https://${ELPES_SERVER_NAME}$request_uri.');
+  }
+  if (!/listen\s+80\s+default_server;/.test(activeLines) || !/return\s+444;/.test(activeLines)) {
+    errors.push('Edge Nginx must drop unmatched HTTP Host headers with a default_server returning 444.');
+  }
+  if (!/listen\s+443\s+ssl\s+default_server;/.test(activeLines) || !/ssl_reject_handshake\s+on;/.test(activeLines)) {
+    errors.push('Edge Nginx must reject unmatched HTTPS SNI/Host handshakes with ssl_reject_handshake on.');
+  }
+  if (!/set\s+\$elpes_upstream\s+"-";/.test(activeLines)) {
+    errors.push('Edge Nginx must initialize $elpes_upstream before logging port-80/default requests.');
   }
   if (!/\.well-known\/acme-challenge\//.test(activeLines)) {
     errors.push('Edge Nginx must expose ACME HTTP-01 challenge path for TLS certificate renewal.');
@@ -170,10 +186,7 @@ export function verifyNginxEdgePolicy(edgeConf) {
 
 export function verifySlotWebPolicy(slotConf) {
   const errors = [];
-  const activeLines = slotConf
-    .split(/\r?\n/)
-    .filter((line) => !/^\s*#/.test(line))
-    .join('\n');
+  const activeLines = stripComments(slotConf);
   for (const required of ['location /api/', 'location /admin/', 'location = /healthz', 'X-Elpes-Slot', 'server_tokens off;']) {
     if (!activeLines.includes(required)) {
       errors.push(`Slot Nginx config missing required directive: ${required}`);
@@ -188,6 +201,9 @@ export function verifySlotWebPolicy(slotConf) {
 
 export function verifyCdWorkflowPolicy(workflowText) {
   const errors = [];
+  if (!/^permissions:\s*\n {2}contents:\s*read\b/m.test(workflowText) || /write-all/.test(workflowText)) {
+    errors.push('CD workflow must declare least-privilege top-level permissions (contents: read).');
+  }
   if (!/cancel-in-progress:\s*false/.test(workflowText)) {
     errors.push('CD workflow must set concurrency cancel-in-progress: false to protect active cutovers.');
   }
@@ -196,6 +212,27 @@ export function verifyCdWorkflowPolicy(workflowText) {
   }
   if (!/name:\s*staging/.test(workflowText)) {
     errors.push('CD workflow must target the isolated GitHub Environment "staging".');
+  }
+  if (/environment:\s*\n(?: {6}.*\n)*? {6}url:\s*\$\{\{\s*secrets\./m.test(workflowText)) {
+    errors.push('CD workflow must not reference secrets.* inside jobs.<id>.environment.url (use vars.*).');
+  }
+  const buildJob = workflowText.match(/^ {2}build-and-push:[\s\S]*?(?=^ {2}deploy-staging:)/m)?.[0] || '';
+  if (!/needs:\s*gate\b/.test(buildJob)) {
+    errors.push('build-and-push job must declare needs: gate.');
+  }
+  const ociSourceMatches = buildJob.match(/org\.opencontainers\.image\.source=/g) || [];
+  if (ociSourceMatches.length < 2) {
+    errors.push('build-and-push must attach org.opencontainers.image.source OCI label to both api and web images.');
+  }
+  const deployJob = workflowText.match(/^ {2}deploy-staging:[\s\S]*?(?=^ {2}rollback-staging:)/m)?.[0] || '';
+  if (!/needs:\s*\[\s*gate\s*,\s*build-and-push\s*\]/.test(deployJob)) {
+    errors.push('deploy-staging job must declare needs: [gate, build-and-push].');
+  }
+  if (!/if:\s*\$\{\{\s*always\(\)\s*&&\s*!cancelled\(\)\s*&&/.test(deployJob)) {
+    errors.push('deploy-staging if condition must include always() && !cancelled() so SHA redeploys run when build-and-push is skipped.');
+  }
+  if (!/bash -c 'set -euo pipefail;/.test(deployJob)) {
+    errors.push('deploy-staging remote sync must wrap set -euo pipefail inside bash -c.');
   }
   if (!/npm run gate/.test(workflowText)) {
     errors.push('CD workflow must execute npm run gate before building or deploying.');
@@ -208,6 +245,39 @@ export function verifyCdWorkflowPolicy(workflowText) {
   }
   if (!/\^\[a-f0-9\]\{7,40\}\$/.test(workflowText)) {
     errors.push('CD workflow must validate immutable commit SHA image tags.');
+  }
+  return errors;
+}
+
+export function verifyOpsWorkflowPolicy(opsText) {
+  const errors = [];
+  if (!/^permissions:\s*\n {2}contents:\s*read\b/m.test(opsText) || /write-all/.test(opsText)) {
+    errors.push('ops-verify workflow must declare least-privilege permissions (contents: read).');
+  }
+  if (!/bash -n deploy\/scripts\/\*\.sh/.test(opsText)) {
+    errors.push('ops-verify workflow must syntax-check deploy shell scripts.');
+  }
+  if (!/node --test scripts\/deploy\/blue-green\.test\.mjs/.test(opsText)) {
+    errors.push('ops-verify workflow must run scripts/deploy/blue-green.test.mjs.');
+  }
+  if (!/smoke-blue-green-local\.sh/.test(opsText)) {
+    errors.push('ops-verify workflow must run live Docker smoke-blue-green-local.sh.');
+  }
+  return errors;
+}
+
+export function verifyDockerignorePolicy(dockerignoreText) {
+  const errors = [];
+  const entries = new Set(
+    stripComments(dockerignoreText)
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean),
+  );
+  for (const required of ['**/.env', '**/.env.*', '**/*.env', '.git', '.gates', 'node_modules', 'backend/.venv']) {
+    if (!entries.has(required)) {
+      errors.push(`.dockerignore must exclude ${required} to prevent secrets or local artifacts entering build contexts.`);
+    }
   }
   return errors;
 }

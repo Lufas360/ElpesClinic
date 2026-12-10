@@ -44,7 +44,7 @@ services:
       - ${ELPES_EDGE_TEMPLATE:-./nginx/edge.conf.template}:/etc/nginx/templates/default.conf.template:ro
       - ${ELPES_UPSTREAM_DIR:-./state/upstreams}:/etc/nginx/upstreams:ro
       - ${ELPES_CERTS_DIR:-/etc/letsencrypt}:/etc/letsencrypt:ro
-      - ${ELPES_CERTBOT_WEBROOT:-/var/www/certbot}:/var/www/certbot:ro
+      - ${ELPES_CERTBOT_WEBROOT:-/srv/elpes-staging/certbot}:/var/www/certbot:ro
     networks:
       - staging-net
     healthcheck:

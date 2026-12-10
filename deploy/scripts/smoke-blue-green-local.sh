@@ -71,20 +71,73 @@ echo "▸ Building production API and Web images"
 docker build -f "$DEPLOY_DIR/docker/api.Dockerfile" -t "$API_IMAGE" "$REPO_ROOT"
 docker build -f "$DEPLOY_DIR/docker/web.Dockerfile" -t "$WEB_IMAGE" "$REPO_ROOT"
 
+host_path() {
+  if command -v cygpath >/dev/null 2>&1; then
+    cygpath -m "$1"
+  else
+    printf '%s' "$1"
+  fi
+}
+
+echo "▸ Validating production TLS 1.3 edge.conf.template with nginx -t"
+TLS_TEST_DIR="$WORK_DIR/tls-test"
+mkdir -p "$TLS_TEST_DIR/letsencrypt/live/staging.local.invalid" "$TLS_TEST_DIR/upstreams" "$TLS_TEST_DIR/certbot"
+sed 's/__SLOT__/blue/g' "$DEPLOY_DIR/nginx/upstream.conf.template" > "$TLS_TEST_DIR/upstreams/active.conf"
+if command -v openssl >/dev/null 2>&1; then
+  MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+    -subj "/CN=staging.local.invalid" \
+    -keyout "$(host_path "$TLS_TEST_DIR/letsencrypt/live/staging.local.invalid/privkey.pem")" \
+    -out "$(host_path "$TLS_TEST_DIR/letsencrypt/live/staging.local.invalid/fullchain.pem")" 2>/dev/null
+else
+  MSYS_NO_PATHCONV=1 docker run --rm --user 0 --entrypoint python -v "$(host_path "$TLS_TEST_DIR/letsencrypt/live/staging.local.invalid"):/out" "$API_IMAGE" -c '
+import datetime
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
+key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "staging.local.invalid")])
+now = datetime.datetime.now(datetime.timezone.utc)
+cert = (
+    x509.CertificateBuilder()
+    .subject_name(subject).issuer_name(issuer).public_key(key.public_key())
+    .serial_number(x509.random_serial_number())
+    .not_valid_before(now).not_valid_after(now + datetime.timedelta(days=1))
+    .sign(key, hashes.SHA256())
+)
+open("/out/privkey.pem", "wb").write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL, serialization.NoEncryption()))
+open("/out/fullchain.pem", "wb").write(cert.public_bytes(serialization.Encoding.PEM))
+'
+fi
+MSYS_NO_PATHCONV=1 docker run --rm \
+  -e NGINX_ENVSUBST_FILTER="^ELPES_" \
+  -e ELPES_SERVER_NAME="staging.local.invalid" \
+  -v "$(host_path "$DEPLOY_DIR/nginx/edge.conf.template"):/etc/nginx/templates/default.conf.template:ro" \
+  -v "$(host_path "$TLS_TEST_DIR/upstreams"):/etc/nginx/upstreams:ro" \
+  -v "$(host_path "$TLS_TEST_DIR/letsencrypt"):/etc/letsencrypt:ro" \
+  -v "$(host_path "$TLS_TEST_DIR/certbot"):/var/www/certbot:ro" \
+  nginx:1.27-alpine sh -c '/docker-entrypoint.d/20-envsubst-on-templates.sh && nginx -t'
+echo "✓ Production TLS 1.3 edge.conf.template passed nginx -t"
+
 assert_edge_slot() {
   local expected="$1"
-  local headers body code
+  local headers body spa_headers code spa_code
   headers="$(mktemp)"
   body="$(mktemp)"
+  spa_headers="$(mktemp)"
   code="$(curl -sS -D "$headers" -o "$body" -w '%{http_code}' -H "Host: staging.local.invalid" "http://127.0.0.1:${HTTP_PORT}/api/health")"
-  if [[ "$code" != "200" ]] || ! grep -Eq '"status":[[:space:]]*"ok"' "$body" || ! grep -qi "X-Elpes-Slot: ${expected}" "$headers"; then
-    echo "ERROR: Expected slot '${expected}' with HTTP 200 ok, got HTTP ${code}" >&2
-    cat "$headers" "$body" >&2
-    rm -f "$headers" "$body"
+  spa_code="$(curl -sS -D "$spa_headers" -o /dev/null -w '%{http_code}' -H "Host: staging.local.invalid" "http://127.0.0.1:${HTTP_PORT}/")"
+  if [[ "$code" != "200" ]] || [[ "$spa_code" != "200" ]] \
+    || ! grep -Eq '"status":[[:space:]]*"ok"' "$body" \
+    || ! grep -qi "X-Elpes-Slot: ${expected}" "$headers" \
+    || ! grep -qi "X-Elpes-Slot: ${expected}" "$spa_headers"; then
+    echo "ERROR: Expected slot '${expected}' with HTTP 200 on /api/health and /, got ${code} and ${spa_code}" >&2
+    cat "$headers" "$body" "$spa_headers" >&2
+    rm -f "$headers" "$body" "$spa_headers"
     exit 1
   fi
-  rm -f "$headers" "$body"
-  echo "✓ Edge /api/health verified on slot '${expected}'"
+  rm -f "$headers" "$body" "$spa_headers"
+  echo "✓ Edge /api/health and SPA / verified on slot '${expected}'"
 }
 
 assert_single_worker() {

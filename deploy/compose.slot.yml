@@ -25,7 +25,7 @@ services:
           - api-${ELPES_SLOT:?Set ELPES_SLOT (blue or green)}
     read_only: true
     tmpfs:
-      - /tmp:size=64m
+      - /tmp:rw,noexec,nosuid,size=64m,mode=1777
     security_opt:
       - no-new-privileges:true
     cap_drop:

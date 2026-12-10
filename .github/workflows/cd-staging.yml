@@ -108,6 +108,9 @@ jobs:
           load: true
           push: false
           tags: ${{ steps.meta.outputs.api_image }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=elpes-api
           cache-to: type=gha,mode=max,scope=elpes-api
       - name: Verify API image runs non-root and loads WSGI
@@ -127,6 +130,9 @@ jobs:
           load: true
           push: false
           tags: ${{ steps.meta.outputs.web_image }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=elpes-web
           cache-to: type=gha,mode=max,scope=elpes-web
       - name: Verify Web image runs non-root and contains SPA + Django staticfiles
@@ -144,12 +150,12 @@ jobs:
   deploy-staging:
     name: Blue/Green deploy to staging
     needs: [gate, build-and-push]
-    if: ${{ needs.gate.result == 'success' && (needs.build-and-push.result == 'success' || needs.build-and-push.result == 'skipped') && (github.event_name == 'push' || inputs.action == 'deploy') }}
+    if: ${{ always() && !cancelled() && needs.gate.result == 'success' && (needs.build-and-push.result == 'success' || needs.build-and-push.result == 'skipped') && (github.event_name == 'push' || inputs.action == 'deploy') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
       name: staging
-      url: ${{ secrets.STAGING_PUBLIC_URL }}
+      url: ${{ vars.STAGING_PUBLIC_URL }}
     permissions:
       contents: read
       packages: read
@@ -159,7 +165,7 @@ jobs:
       STAGING_SSH_USER: ${{ secrets.STAGING_SSH_USER }}
       STAGING_SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
       STAGING_SSH_KNOWN_HOSTS: ${{ secrets.STAGING_SSH_KNOWN_HOSTS }}
-      STAGING_PUBLIC_URL: ${{ secrets.STAGING_PUBLIC_URL }}
+      STAGING_PUBLIC_URL: ${{ vars.STAGING_PUBLIC_URL }}
       GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
       INPUT_IMAGE_TAG: ${{ inputs.image_tag }}
       BUILT_IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
@@ -222,7 +228,7 @@ jobs:
 
           # Atomically replace /srv/elpes-staging/deploy so removed files never linger on the VM.
           tar -czf - -C deploy . | ssh "${SSH_OPTS[@]}" "${STAGING_SSH_USER}@${STAGING_HOST}" \
-            "set -euo pipefail; rm -rf /srv/elpes-staging/deploy.next && mkdir -p /srv/elpes-staging/deploy.next && tar -xzf - -C /srv/elpes-staging/deploy.next && chmod +x /srv/elpes-staging/deploy.next/scripts/*.sh && rm -rf /srv/elpes-staging/deploy.prev && if [ -d /srv/elpes-staging/deploy ]; then mv /srv/elpes-staging/deploy /srv/elpes-staging/deploy.prev; fi && mv /srv/elpes-staging/deploy.next /srv/elpes-staging/deploy && rm -rf /srv/elpes-staging/deploy.prev"
+            "bash -c 'set -euo pipefail; rm -rf /srv/elpes-staging/deploy.next && mkdir -p /srv/elpes-staging/deploy.next && tar -xzf - -C /srv/elpes-staging/deploy.next && chmod +x /srv/elpes-staging/deploy.next/scripts/*.sh && rm -rf /srv/elpes-staging/deploy.prev && if [ -d /srv/elpes-staging/deploy ]; then mv /srv/elpes-staging/deploy /srv/elpes-staging/deploy.prev; fi && mv /srv/elpes-staging/deploy.next /srv/elpes-staging/deploy && rm -rf /srv/elpes-staging/deploy.prev'"
 
           printf '%s' "$REGISTRY_TOKEN" | ssh "${SSH_OPTS[@]}" "${STAGING_SSH_USER}@${STAGING_HOST}" \
             "docker login ghcr.io -u '${REGISTRY_USER}' --password-stdin"
@@ -239,6 +245,7 @@ jobs:
           body="$(curl -fsS --max-time 10 "${STAGING_PUBLIC_URL%/}/api/health")"
           printf '%s' "$body" | grep -Eq '"status":[[:space:]]*"ok"'
           printf '%s' "$body" | grep -Eq '"database":[[:space:]]*"ok"'
+          curl -fsS --max-time 10 -o /dev/null "${STAGING_PUBLIC_URL%/}/"
       - name: Clean up SSH credentials
         if: always()
         run: rm -rf "$RUNNER_TEMP/ssh"
@@ -250,7 +257,7 @@ jobs:
     timeout-minutes: 10
     environment:
       name: staging
-      url: ${{ secrets.STAGING_PUBLIC_URL }}
+      url: ${{ vars.STAGING_PUBLIC_URL }}
     permissions:
       contents: read
     env:
@@ -259,7 +266,7 @@ jobs:
       STAGING_SSH_USER: ${{ secrets.STAGING_SSH_USER }}
       STAGING_SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
       STAGING_SSH_KNOWN_HOSTS: ${{ secrets.STAGING_SSH_KNOWN_HOSTS }}
-      STAGING_PUBLIC_URL: ${{ secrets.STAGING_PUBLIC_URL }}
+      STAGING_PUBLIC_URL: ${{ vars.STAGING_PUBLIC_URL }}
     steps:
       - name: Verify staging SSH secrets
         run: |
@@ -289,6 +296,7 @@ jobs:
           body="$(curl -fsS --max-time 10 "${STAGING_PUBLIC_URL%/}/api/health")"
           printf '%s' "$body" | grep -Eq '"status":[[:space:]]*"ok"'
           printf '%s' "$body" | grep -Eq '"database":[[:space:]]*"ok"'
+          curl -fsS --max-time 10 -o /dev/null "${STAGING_PUBLIC_URL%/}/"
       - name: Clean up SSH credentials
         if: always()
         run: rm -rf "$RUNNER_TEMP/ssh"

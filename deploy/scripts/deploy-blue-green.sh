@@ -22,6 +22,7 @@ EDGE_URL="${ELPES_EDGE_URL:-}"
 SKIP_PULL="${ELPES_SKIP_PULL:-0}"
 LOCAL_HTTP="${ELPES_LOCAL_HTTP:-0}"
 HEALTH_TIMEOUT="${ELPES_HEALTH_TIMEOUT:-45}"
+EDGE_HEALTH_TIMEOUT="${ELPES_EDGE_HEALTH_TIMEOUT:-20}"
 INFRA_PROJECT="${ELPES_INFRA_PROJECT:-elpes-staging-infra}"
 SLOT_PREFIX="${ELPES_SLOT_PREFIX:-elpes-staging}"
 
@@ -54,6 +55,9 @@ cleanup_lock() {
   rmdir "$LOCK_DIR" 2>/dev/null || true
 }
 trap cleanup_lock EXIT
+trap 'cleanup_lock; exit 130' INT
+trap 'cleanup_lock; exit 143' TERM
+trap 'cleanup_lock; exit 129' HUP
 
 if [[ "$LOCAL_HTTP" == "1" ]]; then
   export ELPES_ALLOW_LOCAL_HTTP=1
@@ -161,14 +165,17 @@ check_slot_health() {
   while (( SECONDS < deadline )); do
     local health_out=""
     local spa_out=""
-    health_out="$(slot_compose "$slot" "$API_IMAGE" "$WEB_IMAGE" exec -T -e "HEALTH_HOST=${SERVER_NAME}" web sh -c \
-      'wget -q -S -O - --header="Host: ${HEALTH_HOST}" --header="X-Forwarded-Proto: https" http://127.0.0.1:8080/api/health 2>&1' || true)"
-    spa_out="$(slot_compose "$slot" "$API_IMAGE" "$WEB_IMAGE" exec -T -e "HEALTH_HOST=${SERVER_NAME}" web sh -c \
-      'wget -q -S -O /dev/null --header="Host: ${HEALTH_HOST}" --header="X-Forwarded-Proto: https" http://127.0.0.1:8080/ 2>&1' || true)"
-    if printf '%s' "$health_out" | grep -Eq '"status":[[:space:]]*"ok"' \
-      && printf '%s' "$health_out" | grep -Eq '"database":[[:space:]]*"ok"' \
-      && printf '%s' "$spa_out" | grep -qi "X-Elpes-Slot: ${slot}"; then
-      return 0
+    if health_out="$(slot_compose "$slot" "$API_IMAGE" "$WEB_IMAGE" exec -T -e "HEALTH_HOST=${SERVER_NAME}" web sh -c \
+        'wget -q -S -O - --header="Host: ${HEALTH_HOST}" --header="X-Forwarded-Proto: https" http://127.0.0.1:8080/api/health 2>&1')" \
+      && spa_out="$(slot_compose "$slot" "$API_IMAGE" "$WEB_IMAGE" exec -T -e "HEALTH_HOST=${SERVER_NAME}" web sh -c \
+        'wget -q -S -O /dev/null --header="Host: ${HEALTH_HOST}" --header="X-Forwarded-Proto: https" http://127.0.0.1:8080/ 2>&1')"; then
+      if printf '%s\n' "$health_out" | grep -Eq 'HTTP/1\.[01] 200([[:space:]]|$)' \
+        && printf '%s\n' "$health_out" | grep -Eq '"status":[[:space:]]*"ok"' \
+        && printf '%s\n' "$health_out" | grep -Eq '"database":[[:space:]]*"ok"' \
+        && printf '%s\n' "$spa_out" | grep -Eq 'HTTP/1\.[01] 200([[:space:]]|$)' \
+        && printf '%s\n' "$spa_out" | grep -qi "X-Elpes-Slot: ${slot}"; then
+        return 0
+      fi
     fi
     sleep 2
   done
@@ -177,21 +184,26 @@ check_slot_health() {
 
 check_edge_health() {
   local expected_slot="$1"
-  local deadline=$((SECONDS + 20))
+  local deadline=$((SECONDS + EDGE_HEALTH_TIMEOUT))
   while (( SECONDS < deadline )); do
-    local headers_file body_file status_code
+    local headers_file body_file spa_headers_file status_code spa_status_code
     headers_file="$(mktemp)"
     body_file="$(mktemp)"
+    spa_headers_file="$(mktemp)"
     status_code="$(curl -sS -m 5 -D "$headers_file" -o "$body_file" -w '%{http_code}' \
       -H "Host: ${SERVER_NAME}" "${EDGE_URL}/api/health" 2>/dev/null || echo "000")"
+    spa_status_code="$(curl -sS -m 5 -D "$spa_headers_file" -o /dev/null -w '%{http_code}' \
+      -H "Host: ${SERVER_NAME}" "${EDGE_URL}/" 2>/dev/null || echo "000")"
     if [[ "$status_code" == "200" ]] \
+      && [[ "$spa_status_code" == "200" ]] \
       && grep -Eq '"status":[[:space:]]*"ok"' "$body_file" \
       && grep -Eq '"database":[[:space:]]*"ok"' "$body_file" \
-      && grep -qi "X-Elpes-Slot: ${expected_slot}" "$headers_file"; then
-      rm -f "$headers_file" "$body_file"
+      && grep -qi "X-Elpes-Slot: ${expected_slot}" "$headers_file" \
+      && grep -qi "X-Elpes-Slot: ${expected_slot}" "$spa_headers_file"; then
+      rm -f "$headers_file" "$body_file" "$spa_headers_file"
       return 0
     fi
-    rm -f "$headers_file" "$body_file"
+    rm -f "$headers_file" "$body_file" "$spa_headers_file"
     sleep 1
   done
   return 1
@@ -204,7 +216,11 @@ echo "▸ Running Django migrations with new image before slot cutover"
 slot_compose "$TARGET_SLOT" "$API_IMAGE" "$WEB_IMAGE" run --rm --no-deps api python manage.py migrate --noinput
 
 echo "▸ Starting inactive slot '$TARGET_SLOT' (api + web)"
-slot_compose "$TARGET_SLOT" "$API_IMAGE" "$WEB_IMAGE" up -d --force-recreate --remove-orphans api web
+if ! slot_compose "$TARGET_SLOT" "$API_IMAGE" "$WEB_IMAGE" up -d --force-recreate --remove-orphans api web; then
+  echo "ERROR: Target slot '$TARGET_SLOT' failed to start healthy containers. Stopping failed slot without cutover." >&2
+  slot_compose "$TARGET_SLOT" "$API_IMAGE" "$WEB_IMAGE" stop api web >/dev/null 2>&1 || true
+  exit 1
+fi
 
 echo "▸ Verifying '$TARGET_SLOT' readiness before traffic switch"
 if ! check_slot_health "$TARGET_SLOT"; then
@@ -251,6 +267,7 @@ if ! check_edge_health "$TARGET_SLOT"; then
       infra_compose exec -T proxy nginx -s reload || true
     fi
   fi
+  rm -f "$BACKUP_UPSTREAM" 2>/dev/null || true
   slot_compose "$TARGET_SLOT" "$API_IMAGE" "$WEB_IMAGE" stop api web >/dev/null 2>&1 || true
   exit 1
 fi

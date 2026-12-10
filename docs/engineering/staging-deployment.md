@@ -20,7 +20,7 @@ flowchart LR
 
 - **Isolation:** Only `proxy` binds ports `80`/`443`. PostgreSQL (`db`), `api-*`, `web-*`, and `worker-*` stay on internal Docker networks. Each slot has its own `slot-internal` bridge so `web-blue` can never reach `api-green`.
 - **Single active background worker:** `manage.py db_worker` runs under Compose profile `worker` so only the active slot consumes `django_tasks_db` jobs; cutover and rollback stop the previous worker gracefully (`stop_grace_period: 30s`) before starting the new one.
-- **RGPD & TLS (`rgpd-tecnico.md` §1.1, §4.1):** Edge Nginx redirects HTTP→HTTPS (allowing `/.well-known/acme-challenge/`), enforces TLS 1.3 with GCM/Poly1305 ciphers and `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`, overwrites `X-Forwarded-For` with `$remote_addr` (`NUM_PROXIES=1`), and logs only `$request_method $uri` (omitting query strings so PII and OAuth/webhook tokens never enter logs). Gunicorn similarly logs `%(U)s` without query parameters. All containers use Docker `json-file` log rotation (`10m` × `5`).
+- **RGPD & TLS (`rgpd-tecnico.md` §1.1, §4.1):** Edge Nginx rejects unknown `Host` headers (`return 444` on port 80, `ssl_reject_handshake on` on port 443), redirects HTTP→canonical HTTPS `${ELPES_SERVER_NAME}` (allowing `/.well-known/acme-challenge/` from `/srv/elpes-staging/certbot`), enforces TLS 1.3 with GCM/Poly1305 ciphers and `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`, overwrites `X-Forwarded-For` with `$remote_addr` (`NUM_PROXIES=1`), and logs only `$request_method $uri` (omitting query strings so PII and OAuth/webhook tokens never enter logs). Gunicorn similarly logs `%(U)s` without query parameters. All containers use Docker `json-file` log rotation (`10m` × `5`).
 
 ## Host suitability checklist (`OPS-01` handoff)
 
@@ -35,14 +35,17 @@ Existing shared website hosting (e.g., WordPress/cPanel) is **not** automaticall
 
 No secrets are committed to Git. Secrets live in two isolated locations:
 
-1. **Staging VM (`/srv/elpes-staging/staging.env`, `chmod 600`):** created from [`deploy/staging.env.example`](../../deploy/staging.env.example). Holds `SECRET_KEY`, `DB_PASSWORD`, `DB_ENCRYPTION_KEY`, `DB_BLIND_INDEX_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `ELPES_SERVER_NAME`, and provider credentials (`GOOGLE_*`, `META_*`). `deploy/scripts/validate-env.sh` enforces production parity and refuses weak/placeholder/duplicate keys before any container starts.
+1. **Staging VM (`/srv/elpes-staging/staging.env`, owned by the dedicated non-root deploy user, `chmod 600`):** created by `deploy/scripts/bootstrap-host.sh /srv/elpes-staging <deploy-user>` from [`deploy/staging.env.example`](../../deploy/staging.env.example). Holds `SECRET_KEY`, `DB_PASSWORD`, `DB_ENCRYPTION_KEY`, `DB_BLIND_INDEX_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `ELPES_SERVER_NAME`, and provider credentials (`GOOGLE_*`, `META_*`). `deploy/scripts/validate-env.sh` enforces `0600`/`0400` permissions, production parity, and refuses weak/placeholder/duplicate keys before any container starts.
 2. **GitHub Actions Environment `staging`:**
-   - `STAGING_HOST` — staging VM hostname or IP
-   - `STAGING_PORT` — SSH port (optional, defaults to `22`)
-   - `STAGING_SSH_USER` — non-root deploy user
-   - `STAGING_SSH_KEY` — dedicated ED25519 private key for CI
-   - `STAGING_SSH_KNOWN_HOSTS` — pinned SSH host public key (`ssh-keyscan -t ed25519 <host>`); CI uses `StrictHostKeyChecking=yes` (never `no`)
-   - `STAGING_PUBLIC_URL` — public HTTPS URL (e.g., `https://staging.<domain>`)
+   - **Secrets:**
+     - `STAGING_HOST` — staging VM hostname or IP
+     - `STAGING_PORT` — SSH port (optional, defaults to `22`)
+     - `STAGING_SSH_USER` — dedicated non-root deploy user (owner of `/srv/elpes-staging`, member of `docker` group)
+     - `STAGING_SSH_KEY` — dedicated ED25519 private key for CI
+     - `STAGING_SSH_KNOWN_HOSTS` — pinned SSH host public key (`ssh-keyscan -t ed25519 <host>`); CI uses `StrictHostKeyChecking=yes` (never `no`)
+     - `GHCR_READ_TOKEN` — optional read-only `read:packages` token if pulling images from another repo/account (by default, images carry `org.opencontainers.image.source` so the repo-scoped `GITHUB_TOKEN` can pull private GHCR packages directly)
+   - **Variables:**
+     - `STAGING_PUBLIC_URL` — public HTTPS URL (e.g., `https://staging.<domain>`), used by GitHub Environment `url` and post-deploy `/api/health` + `/` verification
 
 ## HTTPS callbacks
 
