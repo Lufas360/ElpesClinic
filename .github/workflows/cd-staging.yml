@@ -1,0 +1,294 @@
+# Full CI/CD pipeline for isolated staging with Blue/Green cutover and rollback (TEE-36 / OPS-02).
+name: CD Staging (Blue/Green)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Deployment action
+        required: true
+        default: deploy
+        type: choice
+        options:
+          - deploy
+          - rollback
+      image_tag:
+        description: Optional immutable GHCR commit SHA tag to redeploy (leave empty to build current ref)
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+# Never cancel an active Blue/Green cutover or rollback mid-flight.
+concurrency:
+  group: cd-staging
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: G1 behavior gate
+    if: ${{ github.event_name == 'push' || inputs.action == 'deploy' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: elpes
+          POSTGRES_USER: elpes
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U elpes -d elpes" --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      APP_ENV: test
+      DB_NAME: elpes
+      DB_USER: elpes
+      DB_PASSWORD: ci-only
+      DB_HOST: localhost
+      DB_PORT: "5432"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: astral-sh/setup-uv@v6
+        with:
+          working-directory: backend
+          enable-cache: true
+      - name: Generate throwaway CI keys
+        run: |
+          {
+            echo "SECRET_KEY=$(openssl rand -base64 48)"
+            echo "DB_ENCRYPTION_KEY=$(openssl rand -base64 32)"
+            echo "DB_BLIND_INDEX_KEY=$(openssl rand -base64 32)"
+          } >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: npm run gate
+
+  build-and-push:
+    name: Build & publish GHCR images
+    needs: gate
+    if: ${{ github.event_name == 'push' || (inputs.action == 'deploy' && inputs.image_tag == '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+      api_image: ${{ steps.meta.outputs.api_image }}
+      web_image: ${{ steps.meta.outputs.web_image }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        name: Compute immutable SHA image references
+        run: |
+          REPO_LOWER="$(printf '%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          TAG="${GITHUB_SHA}"
+          echo "image_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "api_image=ghcr.io/${REPO_LOWER}-api:${TAG}" >> "$GITHUB_OUTPUT"
+          echo "web_image=ghcr.io/${REPO_LOWER}-web:${TAG}" >> "$GITHUB_OUTPUT"
+      - name: Build & smoke-test API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/api.Dockerfile
+          load: true
+          push: false
+          tags: ${{ steps.meta.outputs.api_image }}
+          cache-from: type=gha,scope=elpes-api
+          cache-to: type=gha,mode=max,scope=elpes-api
+      - name: Verify API image runs non-root and loads WSGI
+        run: |
+          docker run --rm --entrypoint sh "${{ steps.meta.outputs.api_image }}" -c '
+            test "$(id -u)" -ne 0
+            APP_ENV=test SECRET_KEY=smoke-test-only DB_PASSWORD=smoke-test-only \
+              DB_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
+              DB_BLIND_INDEX_KEY=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB= \
+              python -c "import gunicorn, config.wsgi"
+          '
+      - name: Build & smoke-test Web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/web.Dockerfile
+          load: true
+          push: false
+          tags: ${{ steps.meta.outputs.web_image }}
+          cache-from: type=gha,scope=elpes-web
+          cache-to: type=gha,mode=max,scope=elpes-web
+      - name: Verify Web image runs non-root and contains SPA + Django staticfiles
+        run: |
+          docker run --rm --entrypoint sh "${{ steps.meta.outputs.web_image }}" -c '
+            test "$(id -u)" -ne 0
+            test -f /usr/share/nginx/html/index.html
+            test -d /usr/share/nginx/staticfiles/admin
+          '
+      - name: Push immutable SHA-tagged images to GHCR
+        run: |
+          docker push "${{ steps.meta.outputs.api_image }}"
+          docker push "${{ steps.meta.outputs.web_image }}"
+
+  deploy-staging:
+    name: Blue/Green deploy to staging
+    needs: [gate, build-and-push]
+    if: ${{ needs.gate.result == 'success' && (needs.build-and-push.result == 'success' || needs.build-and-push.result == 'skipped') && (github.event_name == 'push' || inputs.action == 'deploy') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: staging
+      url: ${{ secrets.STAGING_PUBLIC_URL }}
+    permissions:
+      contents: read
+      packages: read
+    env:
+      STAGING_HOST: ${{ secrets.STAGING_HOST }}
+      STAGING_PORT: ${{ secrets.STAGING_PORT }}
+      STAGING_SSH_USER: ${{ secrets.STAGING_SSH_USER }}
+      STAGING_SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+      STAGING_SSH_KNOWN_HOSTS: ${{ secrets.STAGING_SSH_KNOWN_HOSTS }}
+      STAGING_PUBLIC_URL: ${{ secrets.STAGING_PUBLIC_URL }}
+      GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+      INPUT_IMAGE_TAG: ${{ inputs.image_tag }}
+      BUILT_IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: target
+        name: Validate target image tag and staging host configuration
+        run: |
+          TAG="${INPUT_IMAGE_TAG:-$BUILT_IMAGE_TAG}"
+          if [[ ! "$TAG" =~ ^[a-f0-9]{7,40}$ ]]; then
+            echo "ERROR: image_tag must be a valid commit SHA (7-40 lowercase hex characters)." >&2
+            exit 1
+          fi
+          REPO_LOWER="$(printf '%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          echo "api_image=ghcr.io/${REPO_LOWER}-api:${TAG}" >> "$GITHUB_OUTPUT"
+          echo "web_image=ghcr.io/${REPO_LOWER}-web:${TAG}" >> "$GITHUB_OUTPUT"
+
+          if [[ -z "${STAGING_HOST}" ]]; then
+            if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "### Staging deploy skipped (host not yet provisioned)" >> "$GITHUB_STEP_SUMMARY"
+              echo "Images \`${TAG}\` passed G1 and were published to GHCR. Configure \`STAGING_HOST\`, \`STAGING_SSH_USER\`, \`STAGING_SSH_KEY\`, and \`STAGING_SSH_KNOWN_HOSTS\` in GitHub Environment \`staging\` once OPS-01 approves the host." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "ERROR: STAGING_HOST secret is required in GitHub Environment 'staging'." >&2
+            exit 1
+          fi
+
+          for req in STAGING_SSH_USER STAGING_SSH_KEY STAGING_SSH_KNOWN_HOSTS; do
+            if [[ -z "${!req}" ]]; then
+              echo "ERROR: Required secret ${req} is missing in GitHub Environment 'staging'." >&2
+              exit 1
+            fi
+          done
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+      - name: Configure pinned SSH client
+        if: steps.target.outputs.skip == 'false'
+        run: |
+          mkdir -p "$RUNNER_TEMP/ssh"
+          chmod 700 "$RUNNER_TEMP/ssh"
+          printf '%s\n' "$STAGING_SSH_KEY" > "$RUNNER_TEMP/ssh/id_ed25519"
+          chmod 600 "$RUNNER_TEMP/ssh/id_ed25519"
+          printf '%s\n' "$STAGING_SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/ssh/known_hosts"
+          chmod 600 "$RUNNER_TEMP/ssh/known_hosts"
+      - name: Sync deploy manifests and execute Blue/Green cutover
+        if: steps.target.outputs.skip == 'false'
+        env:
+          API_IMAGE: ${{ steps.target.outputs.api_image }}
+          WEB_IMAGE: ${{ steps.target.outputs.web_image }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GHCR_READ_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          PORT="${STAGING_PORT:-22}"
+          SSH_OPTS=(-i "$RUNNER_TEMP/ssh/id_ed25519" -p "$PORT" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" -o BatchMode=yes)
+
+          if [[ ! "$REGISTRY_USER" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "ERROR: Invalid GHCR registry username." >&2
+            exit 1
+          fi
+
+          # Atomically replace /srv/elpes-staging/deploy so removed files never linger on the VM.
+          tar -czf - -C deploy . | ssh "${SSH_OPTS[@]}" "${STAGING_SSH_USER}@${STAGING_HOST}" \
+            "set -euo pipefail; rm -rf /srv/elpes-staging/deploy.next && mkdir -p /srv/elpes-staging/deploy.next && tar -xzf - -C /srv/elpes-staging/deploy.next && chmod +x /srv/elpes-staging/deploy.next/scripts/*.sh && rm -rf /srv/elpes-staging/deploy.prev && if [ -d /srv/elpes-staging/deploy ]; then mv /srv/elpes-staging/deploy /srv/elpes-staging/deploy.prev; fi && mv /srv/elpes-staging/deploy.next /srv/elpes-staging/deploy && rm -rf /srv/elpes-staging/deploy.prev"
+
+          printf '%s' "$REGISTRY_TOKEN" | ssh "${SSH_OPTS[@]}" "${STAGING_SSH_USER}@${STAGING_HOST}" \
+            "docker login ghcr.io -u '${REGISTRY_USER}' --password-stdin"
+
+          deploy_rc=0
+          ssh "${SSH_OPTS[@]}" "${STAGING_SSH_USER}@${STAGING_HOST}" \
+            "/srv/elpes-staging/deploy/scripts/deploy-blue-green.sh --env-file /srv/elpes-staging/staging.env --state-dir /srv/elpes-staging/state --api-image '${API_IMAGE}' --web-image '${WEB_IMAGE}'" || deploy_rc=$?
+
+          ssh "${SSH_OPTS[@]}" "${STAGING_SSH_USER}@${STAGING_HOST}" "docker logout ghcr.io >/dev/null 2>&1 || true"
+          exit "$deploy_rc"
+      - name: Verify public HTTPS health probe after cutover
+        if: steps.target.outputs.skip == 'false' && env.STAGING_PUBLIC_URL != ''
+        run: |
+          body="$(curl -fsS --max-time 10 "${STAGING_PUBLIC_URL%/}/api/health")"
+          printf '%s' "$body" | grep -Eq '"status":[[:space:]]*"ok"'
+          printf '%s' "$body" | grep -Eq '"database":[[:space:]]*"ok"'
+      - name: Clean up SSH credentials
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ssh"
+
+  rollback-staging:
+    name: Rollback staging to previous slot
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'rollback' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: staging
+      url: ${{ secrets.STAGING_PUBLIC_URL }}
+    permissions:
+      contents: read
+    env:
+      STAGING_HOST: ${{ secrets.STAGING_HOST }}
+      STAGING_PORT: ${{ secrets.STAGING_PORT }}
+      STAGING_SSH_USER: ${{ secrets.STAGING_SSH_USER }}
+      STAGING_SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+      STAGING_SSH_KNOWN_HOSTS: ${{ secrets.STAGING_SSH_KNOWN_HOSTS }}
+      STAGING_PUBLIC_URL: ${{ secrets.STAGING_PUBLIC_URL }}
+    steps:
+      - name: Verify staging SSH secrets
+        run: |
+          for req in STAGING_HOST STAGING_SSH_USER STAGING_SSH_KEY STAGING_SSH_KNOWN_HOSTS; do
+            if [[ -z "${!req}" ]]; then
+              echo "ERROR: Required secret ${req} is missing in GitHub Environment 'staging'." >&2
+              exit 1
+            fi
+          done
+      - name: Configure pinned SSH client
+        run: |
+          mkdir -p "$RUNNER_TEMP/ssh"
+          chmod 700 "$RUNNER_TEMP/ssh"
+          printf '%s\n' "$STAGING_SSH_KEY" > "$RUNNER_TEMP/ssh/id_ed25519"
+          chmod 600 "$RUNNER_TEMP/ssh/id_ed25519"
+          printf '%s\n' "$STAGING_SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/ssh/known_hosts"
+          chmod 600 "$RUNNER_TEMP/ssh/known_hosts"
+      - name: Execute Blue/Green rollback on staging host
+        run: |
+          PORT="${STAGING_PORT:-22}"
+          SSH_OPTS=(-i "$RUNNER_TEMP/ssh/id_ed25519" -p "$PORT" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" -o BatchMode=yes)
+          ssh "${SSH_OPTS[@]}" "${STAGING_SSH_USER}@${STAGING_HOST}" \
+            "/srv/elpes-staging/deploy/scripts/rollback.sh --env-file /srv/elpes-staging/staging.env --state-dir /srv/elpes-staging/state"
+      - name: Verify public HTTPS health probe after rollback
+        if: env.STAGING_PUBLIC_URL != ''
+        run: |
+          body="$(curl -fsS --max-time 10 "${STAGING_PUBLIC_URL%/}/api/health")"
+          printf '%s' "$body" | grep -Eq '"status":[[:space:]]*"ok"'
+          printf '%s' "$body" | grep -Eq '"database":[[:space:]]*"ok"'
+      - name: Clean up SSH credentials
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ssh"
