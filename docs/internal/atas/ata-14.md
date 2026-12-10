@@ -13,6 +13,7 @@ Esta cadeira não tem entregas na próxima semana.
 
 ## Entre reuniões (GitHub e Linear, desde 3 de dezembro)
 
+* A reunião marcada na ata 13 para segunda feira, 7 de dezembro, às 20h, não aconteceu.
 * Reunião sobre segurança e custos do servidor, com o António e o João, registada no Linear a 5 de dezembro (TEE-74): espaço e CPU de que o servidor precisa, segurança necessária e forma de poupar custos.
 * 10 de dezembro, no GitHub:
   * as Mensagens avançaram: o cliente do WhatsApp, os webhooks do Instagram e do Messenger e o contador de mensagens por ler entraram na main (PRs #66 a #68);
