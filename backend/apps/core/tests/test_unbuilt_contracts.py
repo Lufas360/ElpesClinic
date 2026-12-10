@@ -30,7 +30,6 @@ UNBUILT = [
     "apps.journey.services.create_follow_up",
     "apps.journey.services.move_card",
     "apps.journey.services.set_service_of_interest",
-    "apps.messaging.services.classify_reply",
     "apps.scheduling.services.dispatch_notification",
 ]
 

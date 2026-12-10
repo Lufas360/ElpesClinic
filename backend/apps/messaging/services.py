@@ -9,6 +9,7 @@ from uuid import UUID
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import F
+from django.http import Http404
 from django.utils import timezone
 from rest_framework.exceptions import ParseError
 
@@ -26,6 +27,7 @@ from apps.integrations.meta import (
     StatusUpdate,
     verify_signature,
 )
+from apps.scheduling.models import Appointment
 
 from .models import (
     ChannelAccount,
@@ -37,9 +39,12 @@ from .models import (
     WebhookDelivery,
 )
 
-# Webhook sources whose payloads this app parses today; the others stay RECEIVED until their
-# parser lands (Instagram and Messenger: TEE-57, lead forms: TEE-29).
-PARSED_SOURCES = {WebhookDelivery.Source.META_WHATSAPP: Provider.WHATSAPP}
+# Webhook sources whose payloads this app parses today; lead forms stay RECEIVED until TEE-29.
+PARSED_SOURCES = {
+    WebhookDelivery.Source.META_WHATSAPP: Provider.WHATSAPP,
+    WebhookDelivery.Source.META_INSTAGRAM: Provider.INSTAGRAM,
+    WebhookDelivery.Source.META_MESSENGER: Provider.MESSENGER,
+}
 STATUS_RANK = {"PENDING": 0, "SENT": 1, "DELIVERED": 2, "READ": 3}
 
 
@@ -98,13 +103,17 @@ def process_webhook(*, delivery: WebhookDelivery) -> WebhookDelivery:
 
 def _apply(delivery: WebhookDelivery) -> tuple[int, int]:
     """Returns how many events were parsed and how many matched an account."""
+    channel_provider = PARSED_SOURCES[delivery.provider]
     accounts = {
         a.external_account_id: a
-        for a in ChannelAccount.objects.filter(
-            provider=PARSED_SOURCES[delivery.provider], is_active=True
-        )
+        for a in ChannelAccount.objects.filter(provider=channel_provider, is_active=True)
     }
-    events = providers.messaging().parse_webhook(delivery.payload or {})
+    events = providers.messaging().parse_webhook(delivery.payload or {}, provider=channel_provider)
+    # Lock referenced accounts in deterministic ID order so overlapping multi-account batches
+    # never deadlock during status reconciliation.
+    matched_ids = sorted({accounts[e.account_id].id for e in events if e.account_id in accounts})
+    if matched_ids:
+        list(ChannelAccount.objects.select_for_update().filter(id__in=matched_ids).order_by("id"))
     applied = 0
     for event in events:
         account = accounts.get(event.account_id)
@@ -167,17 +176,67 @@ def _receive(*, account: ChannelAccount, event: InboundMessage) -> None:
     conversation.save()
 
 
+def _status_event_key(provider_message_id: str, event_type: str) -> str:
+    raw = f"{provider_message_id}:{event_type}"
+    if len(raw) <= 200:
+        return raw
+    digest = hashlib.sha256(provider_message_id.encode("utf-8", "replace")).hexdigest()
+    return f"sha256:{digest}:{event_type}"
+
+
 def _record_status(*, account: ChannelAccount, event: StatusUpdate) -> None:
     """Store the event once and move the message forward only: SENT → DELIVERED → READ, and
-    FAILED only before delivery. Events for messages not matched yet are kept unmatched."""
+    FAILED only before delivery. Events for messages not matched yet are kept unmatched; if the
+    callback carries `request_key` (`biz_opaque_callback_data` or Send API `metadata`), reconcile
+    an ambiguous PENDING send whose response was lost (R-PROVIDER-WRITES)."""
+    # Serialize provider-ID binding and unmatched-event lookup per account.
+    ChannelAccount.objects.select_for_update().get(id=account.id)
+    if event.watermark is not None and event.sender_id is not None and event.event_type == "READ":
+        messages = Message.objects.filter(
+            channel_account=account,
+            conversation__channel_identity__external_identity_id=event.sender_id,
+            direction=Message.Direction.OUTBOUND,
+            state__in=[Message.State.SENT, Message.State.DELIVERED],
+            sent_at__lte=event.watermark,
+            provider_message_id__isnull=False,
+        )
+        for msg in messages:
+            _, created = MessageEvent.objects.get_or_create(
+                channel_account=account,
+                event_key=_status_event_key(msg.provider_message_id, Message.State.READ),
+                defaults={
+                    "message": msg,
+                    "provider_message_id": msg.provider_message_id,
+                    "event_type": Message.State.READ,
+                    "error_code": None,
+                    "occurred_at": event.occurred_at,
+                },
+            )
+            if created:
+                _advance_message_state(message=msg, event_type=Message.State.READ, error_code=None)
+        return
     message = Message.objects.filter(
         channel_account=account,
         provider_message_id=event.provider_message_id,
         direction=Message.Direction.OUTBOUND,
     ).first()
+    reconciled = False
+    if message is None and event.request_key is not None:
+        message = Message.objects.filter(
+            channel_account=account,
+            client_request_key=event.request_key,
+            direction=Message.Direction.OUTBOUND,
+            provider_message_id__isnull=True,
+        ).first()
+        if message is not None:
+            Message.objects.filter(id=message.id, provider_message_id__isnull=True).update(
+                provider_message_id=event.provider_message_id
+            )
+            message.refresh_from_db()
+            reconciled = True
     _, created = MessageEvent.objects.get_or_create(
         channel_account=account,
-        event_key=f"{event.provider_message_id}:{event.event_type}",
+        event_key=_status_event_key(event.provider_message_id, event.event_type),
         defaults={
             "message": message,
             "provider_message_id": event.provider_message_id,
@@ -186,10 +245,32 @@ def _record_status(*, account: ChannelAccount, event: StatusUpdate) -> None:
             "occurred_at": event.occurred_at,
         },
     )
+    if reconciled and message:
+        early = MessageEvent.objects.filter(
+            channel_account=account,
+            provider_message_id=event.provider_message_id,
+            message__isnull=True,
+        )
+        for prior in early.order_by("occurred_at"):
+            _advance_message_state(
+                message=message, event_type=prior.event_type, error_code=prior.error_code
+            )
+        early.update(message=message)
     if created and message:
         _advance_message_state(
             message=message, event_type=event.event_type, error_code=event.error_code
         )
+    if reconciled and message:
+        message.refresh_from_db()
+        if message.state in {Message.State.SENT, Message.State.DELIVERED, Message.State.READ}:
+            Message.objects.filter(id=message.id).update(error_code=None)
+            conversation = Conversation.objects.select_for_update().get(id=message.conversation_id)
+            if not conversation.last_inbound_at or conversation.last_inbound_at <= message.sent_at:
+                conversation.waiting_on = Conversation.WaitingOn.CONTACT
+            conversation.last_message_at = max(
+                filter(None, [conversation.last_message_at, message.sent_at])
+            )
+            conversation.save()
 
 
 def _advance_message_state(*, message: Message, event_type: str, error_code: str | None) -> None:
@@ -234,9 +315,10 @@ def send_message(
 
     The same key with the same text returns the same message; with other text or another
     conversation it is a 409. An ambiguous provider failure leaves the message PENDING with
-    `provider_unavailable`, and only a retry with the same key sends it again, which the
-    provider deduplicates. The conversation waits on the contact only once the send is
-    confirmed."""
+    `provider_unavailable`. Providers without server-side deduplication (such as Meta's Graph
+    API) claim the PENDING row atomically in Postgres before posting and never re-POST after an
+    ambiguous outcome; providers that deduplicate (FakeMessaging) allow a same-key retry. The
+    conversation waits on the contact only once the send is confirmed."""
     message = Message.objects.filter(client_request_key=client_request_key).first()
     retry = message is not None
     if not retry:
@@ -265,18 +347,38 @@ def send_message(
 
 def _deliver(*, message: Message, conversation: Conversation) -> Message:
     identity = conversation.channel_identity
+    provider = providers.messaging()
+    if not getattr(provider, "supports_idempotent_retry", False):
+        if message.error_code == "provider_unreachable":
+            check_reply(conversation=conversation, now=timezone.now())
+            claimed = Message.objects.filter(
+                id=message.id,
+                state=Message.State.PENDING,
+                error_code="provider_unreachable",
+            ).update(error_code="dispatching", sent_at=timezone.now())
+            if claimed:
+                message.refresh_from_db()
+        else:
+            claimed = Message.objects.filter(
+                id=message.id, state=Message.State.PENDING, error_code__isnull=True
+            ).update(error_code="dispatching", sent_at=timezone.now())
+            if claimed:
+                message.refresh_from_db()
+        if not claimed:
+            message.refresh_from_db()
+            return message
     try:
-        sent = providers.messaging().send_text(
+        sent = provider.send_text(
             account_id=identity.channel_account.external_account_id,
             recipient_id=identity.external_identity_id,
             body=message.body,
             request_key=message.client_request_key,
             last_inbound_at=conversation.last_inbound_at,
+            provider=identity.channel_account.provider,
         )
     except ProviderUnavailable as error:
-        Message.objects.filter(id=message.id, state=Message.State.PENDING).update(
-            error_code=error.code
-        )
+        code = error.code if getattr(error, "dispatched", True) else "provider_unreachable"
+        Message.objects.filter(id=message.id, state=Message.State.PENDING).update(error_code=code)
         message.refresh_from_db()
         return message
     except ProviderError as error:
@@ -286,6 +388,7 @@ def _deliver(*, message: Message, conversation: Conversation) -> Message:
         message.refresh_from_db()
         return message
     with transaction.atomic():
+        ChannelAccount.objects.select_for_update().get(id=message.channel_account_id)
         Message.objects.filter(id=message.id, state=Message.State.PENDING).update(
             state=Message.State.SENT,
             provider_message_id=sent.provider_message_id,
@@ -303,13 +406,17 @@ def _deliver(*, message: Message, conversation: Conversation) -> Message:
                 message=message, event_type=event.event_type, error_code=event.error_code
             )
         early.update(message=message)
-        conversation = Conversation.objects.select_for_update().get(id=conversation.id)
-        if not conversation.last_inbound_at or conversation.last_inbound_at <= message.sent_at:
-            conversation.waiting_on = Conversation.WaitingOn.CONTACT  # unless they already replied
-        conversation.last_message_at = max(
-            filter(None, [conversation.last_message_at, message.sent_at])
-        )
-        conversation.save()
+        message.refresh_from_db()
+        if message.state in {Message.State.SENT, Message.State.DELIVERED, Message.State.READ}:
+            conversation = Conversation.objects.select_for_update().get(id=conversation.id)
+            if not conversation.last_inbound_at or conversation.last_inbound_at <= message.sent_at:
+                conversation.waiting_on = (
+                    Conversation.WaitingOn.CONTACT
+                )  # unless they already replied
+            conversation.last_message_at = max(
+                filter(None, [conversation.last_message_at, message.sent_at])
+            )
+            conversation.save()
     message.refresh_from_db()
     return message
 
@@ -415,11 +522,53 @@ def mark_read(*, conversation: Conversation, actor: User) -> Conversation:
     return conversation
 
 
+@transaction.atomic
 def classify_reply(
     *, message: Message, appointment_id: UUID, reply: Message.AppointmentReply, actor: User
 ) -> Message:
-    """Staff tag a reply as a confirmation or change request (RF-14). Never edits the agenda."""
-    raise NotImplementedError("TEE-57")
+    """Staff tag an inbound reply as a confirmation or change request (RF-14).
+    Only shared clinic appointments may be linked in the shared inbox (R-SECURITY).
+    Never edits the appointment state or journey stage (R-STATE-STAGE)."""
+    message = (
+        Message.objects.select_for_update()
+        .select_related("conversation__channel_identity")
+        .get(id=message.id)
+    )
+    if message.direction != Message.Direction.INBOUND:
+        raise DomainError(
+            {
+                "code": "not_inbound",
+                "message": "Só é possível classificar mensagens recebidas do contacto.",
+            }
+        )
+    appointment = Appointment.objects.filter(id=appointment_id, calendar__isnull=False).first()
+    if appointment is None:
+        raise Http404("Consulta não encontrada.")
+    linked_contact_id = message.conversation.channel_identity.contact_id
+    if linked_contact_id is not None and appointment.contact_id != linked_contact_id:
+        raise DomainError(
+            {
+                "code": "contact_mismatch",
+                "message": "A consulta pertence a outro contacto.",
+            }
+        )
+    before = (
+        str(message.appointment_id) if message.appointment_id else None,
+        message.appointment_reply,
+    )
+    message.appointment = appointment
+    message.appointment_reply = reply
+    message.save(update_fields=["appointment", "appointment_reply", "updated_at"])
+    record_audit(
+        actor=actor,
+        action=AuditEvent.Action.UPDATE,
+        entity=message,
+        changes={
+            "appointment": [before[0], str(appointment.id)],
+            "appointment_reply": [before[1], message.appointment_reply],
+        },
+    )
+    return message
 
 
 PAYLOAD_RETENTION = timedelta(days=30)
