@@ -38,7 +38,6 @@ def test_unknown_stage_is_rejected(staff_client, contact):
     [
         ("get", "/api/v1/journey/board", None),
         ("post", "/api/v1/journey/cards/{card}/move", {"to_stage": "PENDENCIA", "version": 1}),
-        ("get", "/api/v1/follow-ups", None),
         ("post", "/api/v1/contacts/{contact}/notes", {"body": "Ligar amanhã"}),
     ],
 )

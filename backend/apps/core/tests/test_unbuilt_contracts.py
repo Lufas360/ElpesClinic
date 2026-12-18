@@ -16,21 +16,17 @@ UNBUILT = [
     "apps.campaigns.selectors.submissions_to_review",
     "apps.campaigns.services.process_meta_lead",
     "apps.contacts.selectors.open_duplicates",
-    "apps.contacts.selectors.search_contacts",
     "apps.contacts.services.anonymize_contact",
     "apps.contacts.services.resolve_duplicate",
     "apps.contacts.services.reveal_citizen_card",
     "apps.contacts.services.update_contact",
     "apps.journey.selectors.board",
     "apps.journey.selectors.card_history",
-    "apps.journey.selectors.due_follow_ups",
     "apps.journey.services.add_note",
     "apps.journey.services.assign_owner",
     "apps.journey.services.complete_follow_up",
-    "apps.journey.services.create_follow_up",
     "apps.journey.services.move_card",
     "apps.journey.services.set_service_of_interest",
-    "apps.scheduling.services.dispatch_notification",
 ]
 
 

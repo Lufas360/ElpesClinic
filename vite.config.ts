@@ -17,6 +17,7 @@ export default defineConfig({
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     environment: 'jsdom',
     pool: 'forks',
+    fileParallelism: false,
     env: { TZ: 'America/New_York' },
     setupFiles: './src/test/setup.ts',
     clearMocks: true,

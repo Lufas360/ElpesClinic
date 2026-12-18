@@ -73,7 +73,6 @@ def test_invalid_phone_is_a_field_error(staff_client):
 @pytest.mark.parametrize(
     ("method", "path", "body"),
     [
-        ("get", "/api/v1/contacts", None),
         ("patch", "/api/v1/contacts/{id}", {"version": 1, "display_name": "Rui"}),
         ("get", "/api/v1/duplicates", None),
     ],

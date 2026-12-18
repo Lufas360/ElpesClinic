@@ -18,7 +18,7 @@ const CHECKS = [
   'uv run --frozen ruff format --check .',
   'uv run --frozen python manage.py check --fail-level WARNING',
   'uv run --frozen python manage.py makemigrations --check --dry-run',
-  'uv run --frozen pytest -q',
+  'uv run --frozen python -m pytest -q',
 ];
 
 test('runs every backend check in order against the local database', posixOnly, () => {

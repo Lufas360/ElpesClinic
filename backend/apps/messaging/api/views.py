@@ -16,12 +16,18 @@ from apps.messaging import selectors, services
 from apps.messaging.models import WebhookDelivery
 
 from .serializers import (
+    AssignmentSerializer,
     ClassifySerializer,
     ConversationSerializer,
     IdentitySerializer,
     InboxQuerySerializer,
     LinkSerializer,
+    MarkReadSerializer,
     MessageSerializer,
+    NotificationAttentionPageSerializer,
+    NotificationAttentionQuerySerializer,
+    NotificationAttentionSerializer,
+    NotificationRecheckSerializer,
     SendSerializer,
     UnreadSerializer,
 )
@@ -45,6 +51,36 @@ class UnreadView(APIView):
     @extend_schema(responses=UnreadSerializer)
     def get(self, request):
         return Response({"conversations": selectors.unread_count()})
+
+
+class NotificationAttentionView(ListAPIView):
+    @extend_schema(
+        parameters=[NotificationAttentionQuerySerializer, *PAGE_PARAMETERS],
+        responses=NotificationAttentionPageSerializer,
+        operation_id="notification_attention_list",
+    )
+    def get(self, request):
+        query = NotificationAttentionQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        rows = selectors.notification_attention(user=request.user, **query.validated_data)
+        response = self.paginate(request, rows, NotificationAttentionSerializer)
+        response.data.update(selectors.notification_attention_counts(user=request.user))
+        return response
+
+
+class NotificationFollowUpView(APIView):
+    @extend_schema(
+        request={
+            "application/json": {"type": "object", "properties": {}, "additionalProperties": False}
+        },
+        responses=NotificationAttentionSerializer,
+    )
+    def post(self, request, job_id):
+        data = NotificationRecheckSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        services.recheck_notification_follow_up(job_id=job_id, actor=request.user)
+        row = selectors.get_notification_for_recheck(job_id=job_id, user=request.user)
+        return Response(NotificationAttentionSerializer(row, context={"request": request}).data)
 
 
 class ConversationMessagesView(ListAPIView):
@@ -71,14 +107,53 @@ class ConversationMessagesView(ListAPIView):
 
 
 class MarkReadView(APIView):
-    @extend_schema(request=None, responses=ConversationSerializer)
+    @extend_schema(request=MarkReadSerializer, responses=ConversationSerializer)
     def post(self, request, conversation_id):
+        data = MarkReadSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
         services.mark_read(
             conversation=selectors.get_conversation(conversation_id=conversation_id),
+            observed_unread_revision=data.validated_data["unread_revision"],
             actor=request.user,
         )
         conversation = selectors.get_inbox_conversation(conversation_id=conversation_id)
         return Response(ConversationSerializer(conversation).data)
+
+
+class ClaimConversationView(APIView):
+    @extend_schema(request=AssignmentSerializer, responses=ConversationSerializer)
+    def post(self, request, conversation_id):
+        data = AssignmentSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        conversation = services.claim_conversation(
+            conversation=selectors.get_conversation(conversation_id=conversation_id),
+            expected_assignment_version=data.validated_data["assignment_version"],
+            actor=request.user,
+            ip_address=client_ip(request),
+        )
+        return Response(
+            ConversationSerializer(
+                selectors.get_inbox_conversation(conversation_id=conversation.id)
+            ).data
+        )
+
+
+class ReleaseConversationView(APIView):
+    @extend_schema(request=AssignmentSerializer, responses=ConversationSerializer)
+    def post(self, request, conversation_id):
+        data = AssignmentSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        conversation = services.release_conversation(
+            conversation=selectors.get_conversation(conversation_id=conversation_id),
+            expected_assignment_version=data.validated_data["assignment_version"],
+            actor=request.user,
+            ip_address=client_ip(request),
+        )
+        return Response(
+            ConversationSerializer(
+                selectors.get_inbox_conversation(conversation_id=conversation.id)
+            ).data
+        )
 
 
 class IdentityReviewView(ListAPIView):
@@ -127,10 +202,12 @@ class ClassifyReplyView(APIView):
     def post(self, request, message_id):
         data = ClassifySerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        message = services.classify_reply(
+        message = services.handle_appointment_reply(
             message=selectors.get_message(message_id=message_id),
             appointment_id=data.validated_data["appointment"],
             reply=data.validated_data["reply"],
+            follow_up_owner=data.validated_data.get("follow_up_owner"),
+            follow_up_due_at=data.validated_data.get("follow_up_due_at"),
             actor=request.user,
         )
         return Response(MessageSerializer(message).data)

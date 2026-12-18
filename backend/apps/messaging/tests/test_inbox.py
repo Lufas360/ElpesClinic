@@ -174,19 +174,57 @@ def test_history_pages_are_bounded(staff_client, accounts):
 
 
 def test_opening_a_conversation_clears_unread_and_the_badge(staff_client, accounts):
-    thread = conversation(accounts["WHATSAPP"], "1", unread=3)
+    thread = conversation(accounts["WHATSAPP"], "1", unread=3, unread_revision=4)
     conversation(accounts["WHATSAPP"], "2", unread=1)
     conversation(accounts["WHATSAPP"], "3", unread=4, state="ARCHIVED")
     message(thread, body="Pode ser amanhã?")
     assert staff_client.get("/api/v1/conversations/unread").json() == {"conversations": 2}
 
-    response = staff_client.post(f"/api/v1/conversations/{thread.id}/read")
-    again = staff_client.post(f"/api/v1/conversations/{thread.id}/read")
+    response = staff_client.post(
+        f"/api/v1/conversations/{thread.id}/read",
+        {"unread_revision": 4},
+        content_type="application/json",
+    )
+    again = staff_client.post(
+        f"/api/v1/conversations/{thread.id}/read",
+        {"unread_revision": 4},
+        content_type="application/json",
+    )
 
     assert (response.status_code, again.status_code) == (200, 200)
     assert response.json()["unread_count"] == again.json()["unread_count"] == 0
+    assert response.json()["unread_revision"] == again.json()["unread_revision"] == 4
     assert response.json()["last_message"]["preview"] == "Pode ser amanhã?"
     assert staff_client.get("/api/v1/conversations/unread").json() == {"conversations": 1}
+
+
+@pytest.mark.parametrize("revision", [None, -1, "not-a-revision"])
+def test_marking_read_requires_a_nonnegative_observed_revision(staff_client, accounts, revision):
+    thread = conversation(accounts["WHATSAPP"], "1", unread=2, unread_revision=3)
+    body = {} if revision is None else {"unread_revision": revision}
+
+    response = staff_client.post(
+        f"/api/v1/conversations/{thread.id}/read", body, content_type="application/json"
+    )
+
+    thread.refresh_from_db()
+    assert response.status_code == 400
+    assert (thread.unread_count, thread.unread_revision) == (2, 3)
+
+
+def test_a_stale_read_acknowledgement_preserves_new_unread_messages(staff_client, accounts):
+    thread = conversation(accounts["WHATSAPP"], "1", unread=3, unread_revision=8)
+
+    response = staff_client.post(
+        f"/api/v1/conversations/{thread.id}/read",
+        {"unread_revision": 7},
+        content_type="application/json",
+    )
+
+    thread.refresh_from_db()
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "conflict"
+    assert (thread.unread_count, thread.unread_revision) == (3, 8)
 
 
 def test_inbox_reads_require_sign_in(client, accounts):
@@ -198,4 +236,11 @@ def test_inbox_reads_require_sign_in(client, accounts):
         f"/api/v1/conversations/{thread.id}/messages",
     ):
         assert client.get(path).status_code == 401
-    assert client.post(f"/api/v1/conversations/{thread.id}/read").status_code == 401
+    assert (
+        client.post(
+            f"/api/v1/conversations/{thread.id}/read",
+            {"unread_revision": thread.unread_revision},
+            content_type="application/json",
+        ).status_code
+        == 401
+    )

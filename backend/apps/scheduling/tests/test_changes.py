@@ -54,9 +54,7 @@ def test_changes_confirm_provider_version_history_and_supersede_jobs(staff_clien
     row, provider = booked
     event_id = row.google_event_id
     original = (row.starts_at, row.ends_at)
-    job = NotificationJob.objects.create(
-        appointment=row, appointment_version=1, kind="CONFIRMATION", due_at=row.starts_at
-    )
+    job = NotificationJob.objects.get(appointment=row, appointment_version=1, kind="CONFIRMATION")
     stage = row.contact.journey_card.stage
     response = change(staff_client, row, action)
     assert response.status_code == 200
