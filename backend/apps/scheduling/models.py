@@ -199,6 +199,8 @@ class NotificationJob(BaseModel):
 
     class State(models.TextChoices):
         SCHEDULED = "SCHEDULED", "Agendado"
+        SENDING = "SENDING", "Envio em curso"
+        UNKNOWN = "UNKNOWN", "Resultado desconhecido"
         SENT = "SENT", "Enviado"
         CANCELLED = "CANCELLED", "Cancelado"
         SUPERSEDED = "SUPERSEDED", "Substituído"

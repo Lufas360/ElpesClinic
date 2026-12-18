@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Schemas } from './api/client';
-import { useUnreadCount } from './api/messaging';
-import { useMe } from './api/queries';
+import { useMe, useUnreadConversations } from './api/queries';
 import ConnectedAgenda from './calendar/ConnectedAgenda';
 import HeaderSearch from './header/HeaderSearch';
 import ThemeToggle from './header/ThemeToggle';
+import { ConversationList } from './messaging/ConversationList';
+import NotificationAttention from './messaging/NotificationAttention';
 
 const pages = [
   ['dashboard', 'Dashboard'],
@@ -27,7 +28,11 @@ const iconPaths = {
 } satisfies Record<Page, string>;
 
 function Icon({ page }: { page: Page }) {
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d={iconPaths[page]} /></svg>;
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+      <path d={iconPaths[page]} />
+    </svg>
+  );
 }
 
 function getPage(): Page {
@@ -46,7 +51,9 @@ function Dashboard() {
           </p>
         </div>
         <a className="primary-button" href="#agenda" aria-label="Ver agenda demonstrativa">
-          <span><Icon page="agenda" /> Ver agenda</span>
+          <span>
+            <Icon page="agenda" /> Ver agenda
+          </span>
         </a>
       </div>
 
@@ -58,9 +65,15 @@ function Dashboard() {
           ['Em acompanhamento', '24', '6 ações', ' previstas para hoje'],
         ].map(([label, value, emphasis, note]) => (
           <article className="stat frame" key={label}>
-            <p className="stat-label">{label}<span aria-hidden="true">↗</span></p>
+            <p className="stat-label">
+              {label}
+              <span aria-hidden="true">↗</span>
+            </p>
             <p className="stat-value">{value}</p>
-            <p className="stat-note"><b>{emphasis}</b>{note}</p>
+            <p className="stat-note">
+              <b>{emphasis}</b>
+              {note}
+            </p>
           </article>
         ))}
       </section>
@@ -73,7 +86,9 @@ function Dashboard() {
           </div>
           <article className="appointment">
             <div className="appointment-top">
-              <span className="badge"><i className="status-dot" aria-hidden="true" />Confirmada</span>
+              <span className="badge">
+                <i className="status-dot" aria-hidden="true" />Confirmada
+              </span>
               <span className="eyebrow">HOJE / 24 SET</span>
             </div>
             <div className="appointment-content">
@@ -87,7 +102,9 @@ function Dashboard() {
               </div>
             </div>
             <div className="appointment-footer">
-              <p>Google Calendar <small>Exemplo demonstrativo</small></p>
+              <p>
+                Google Calendar <small>Exemplo demonstrativo</small>
+              </p>
               <a className="secondary-button" href="#agenda">
                 <span>Ver consulta ↗</span>
               </a>
@@ -126,6 +143,22 @@ function Dashboard() {
   );
 }
 
+function Messages() {
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <p className="eyebrow">CAIXA DE ENTRADA PARTILHADA</p>
+          <h1>Mensagens</h1>
+          <p className="description">WhatsApp, Instagram e Messenger · Todas as conversas num só lugar.</p>
+        </div>
+      </div>
+      <NotificationAttention />
+      <ConversationList />
+    </>
+  );
+}
+
 const roleLabels: Record<Schemas['RoleEnum'], string> = {
   STAFF: 'Equipa',
   ADMIN: 'Administração',
@@ -150,13 +183,10 @@ function useStaffIdentity() {
 
 export default function App({ renderAgenda }: { renderAgenda?: (query: string) => ReactNode }) {
   const staff = useStaffIdentity();
-  const unread = useUnreadCount();
-  const unreadBadge =
-    !unread.isError && unread.data && unread.data.conversations > 0
-      ? String(unread.data.conversations).padStart(2, '0')
-      : null;
   const [page, setPage] = useState<Page>(getPage);
   const [query, setQuery] = useState('');
+  const { data: unread, isError: unreadError } = useUnreadConversations();
+  const unreadCount = unreadError ? undefined : unread?.conversations;
 
   useEffect(() => {
     const onHashChange = () => setPage(getPage());
@@ -170,7 +200,10 @@ export default function App({ renderAgenda }: { renderAgenda?: (query: string) =
     <div className="app-shell">
       <aside className="sidebar frame">
         <a className="brand" href="#dashboard" aria-label="Elpes Clinic início">
-          <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 13 15 4h27v10H18v7h19v9H18v7h24v7H6Z" fill="currentColor" /><path d="m6 4 8 0-8 8Z" fill="currentColor" opacity=".35" /></svg>
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <path d="M6 13 15 4h27v10H18v7h19v9H18v7h24v7H6Z" fill="currentColor" />
+            <path d="m6 4 8 0-8 8Z" fill="currentColor" opacity=".35" />
+          </svg>
           <span className="brand-wordmark">
             ELPES <small>CLINIC</small>
           </span>
@@ -185,7 +218,9 @@ export default function App({ renderAgenda }: { renderAgenda?: (query: string) =
             >
               <Icon page={key} />
               <span>{label}</span>
-              {key === 'mensagens' && unreadBadge && <span className="nav-count">{unreadBadge}</span>}
+              {key === 'mensagens' && unreadCount !== undefined && unreadCount > 0 && (
+                <span className="nav-count">{String(unreadCount).padStart(2, '0')}</span>
+              )}
             </a>
           ))}
         </nav>
@@ -216,13 +251,26 @@ export default function App({ renderAgenda }: { renderAgenda?: (query: string) =
             <i className="status-dot" /> ELPES CLINIC <b>/</b>{' '}
             {currentPage[1].toUpperCase()}
           </span>
-          <span>{page === 'agenda' && !renderAgenda ? new Intl.DateTimeFormat('pt-PT', { timeZone: 'Europe/Lisbon', weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date()).toLocaleUpperCase('pt-PT') : 'QUINTA-FEIRA, 24 SET 2026'} <b>·</b> LISBOA</span>
+          <span>
+            {page === 'agenda' && !renderAgenda
+              ? new Intl.DateTimeFormat('pt-PT', {
+                  timeZone: 'Europe/Lisbon',
+                  weekday: 'long',
+                  day: 'numeric',
+                  month: 'short',
+                  year: 'numeric',
+                }).format(new Date()).toLocaleUpperCase('pt-PT')
+              : 'QUINTA-FEIRA, 24 SET 2026'}{' '}
+            <b>·</b> LISBOA
+          </span>
         </div>
         <main id="main">
           {page === 'dashboard' ? (
             <Dashboard />
           ) : page === 'agenda' ? (
             renderAgenda ? renderAgenda(query) : <ConnectedAgenda query={query} />
+          ) : page === 'mensagens' ? (
+            <Messages />
           ) : (
             <section className="placeholder frame">
               <p className="eyebrow">ELPES CLINIC / ESPAÇO DA EQUIPA</p>

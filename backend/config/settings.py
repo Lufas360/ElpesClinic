@@ -1,6 +1,7 @@
 """Django settings. Every value comes from the environment (R-SECRETS); see .env.example."""
 
 import base64
+import json
 import os
 from pathlib import Path
 
@@ -150,6 +151,7 @@ SPECTACULAR_SETTINGS = {
         "ProviderEnum": "apps.messaging.models.Provider",
         "ConversationStateEnum": "apps.messaging.models.Conversation.State",
         "MessageStateEnum": "apps.messaging.models.Message.State",
+        "FollowUpStateEnum": "apps.journey.models.FollowUp.State",
         "AppointmentReplyEnum": "apps.messaging.models.Message.AppointmentReply",
     },
 }
@@ -172,6 +174,34 @@ META_ACCESS_TOKEN = os.environ.get("META_ACCESS_TOKEN") or os.environ.get(
 META_PAGE_ID = os.environ.get("META_PAGE_ID", "")
 META_PAGE_ACCESS_TOKEN = os.environ.get("META_PAGE_ACCESS_TOKEN", "")
 META_GRAPH_VERSION = os.environ.get("META_GRAPH_VERSION", "v22.0")
+
+
+def unique_template_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate template configuration key.")
+        result[key] = value
+    return result
+
+
+def reject_template_noninteger_number(_value):
+    raise ValueError("Invalid template configuration value.")
+
+
+try:
+    MESSAGING_LIVE_WHATSAPP_TEMPLATES = json.loads(
+        os.environ.get("MESSAGING_LIVE_WHATSAPP_TEMPLATES", "{}"),
+        object_pairs_hook=unique_template_keys,
+        parse_constant=reject_template_noninteger_number,
+        parse_float=reject_template_noninteger_number,
+    )
+except (ValueError, RecursionError) as error:
+    raise ImproperlyConfigured(
+        "MESSAGING_LIVE_WHATSAPP_TEMPLATES must be a JSON object."
+    ) from error
+if not isinstance(MESSAGING_LIVE_WHATSAPP_TEMPLATES, dict):
+    raise ImproperlyConfigured("MESSAGING_LIVE_WHATSAPP_TEMPLATES must be a JSON object.")
 
 # Background jobs: a Postgres-backed queue run by `manage.py db_worker` (ADR 0001).
 TASKS = {"default": {"BACKEND": "django_tasks_db.DatabaseBackend"}}

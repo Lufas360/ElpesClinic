@@ -46,6 +46,27 @@ A searchable table rather than a gallery as the main view. Columns: name, intere
 
 Conversation list and conversation pane. Preserve the channel and contact context. A reply box must visibly distinguish demo mode from real sending. Production must represent unsupported replies, expired messaging windows, delivery failure, assignment and pending response.
 
+Appointment-reply handling extends the existing standard dialog (mobile bottom sheet),
+without a new overlay design. Select a contact-linked appointment and explicit reply;
+requests additionally show current-member assignment and a Lisbon deadline. The
+preview's contact dialog is the geometry/field/action pattern reference: these new
+task-specific fields and taller content are intentional additions, not an identical
+preview workflow. Retain the same type, fine borders, surface tokens and beveled actions.
+Dirty-form discard uses the existing red marker palette for its beveled outline and
+the normal ink token for readable text, separate from the safe teal continue action.
+Keep the warning text on its own row above a wrapping action group.
+Read-only classification and task metadata use a compact group inside the existing
+message bubble, preserving the task's original reason after a corrected classification.
+
+Contact association reuses this Messaging dialog and discard pattern. Its intentional
+new contents are a labeled search, a scrollable native radio group with contact names
+and phone/email context, pagination, and an explicit association action. Search is a
+filter, not a write. Header association controls use the existing secondary actions;
+no Contacts screen redesign or automatic name/phone matching is implied.
+Unlink uses a separate confirmation in the same shell, with the destructive marker
+and explicit preservation copy. It removes one profile's association, not the
+contact or conversation. Its action remains locked while the outcome is unknown.
+
 ### Campanhas
 
 Landing-page content and intake preview. Publication, approved copy/images, privacy text and CTA require WEB-01. Do not expose implementation details in the public landing page. No public self-booking is implied.

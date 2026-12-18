@@ -1,7 +1,21 @@
 from uuid import UUID
 
-from django.db.models import F, OuterRef, QuerySet, Subquery
+from django.db.models import (
+    BooleanField,
+    Case,
+    Count,
+    F,
+    OuterRef,
+    Q,
+    QuerySet,
+    Subquery,
+    Value,
+    When,
+)
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
+
+from apps.scheduling.models import NotificationJob
 
 from .models import ChannelIdentity, Conversation, Message
 
@@ -29,7 +43,7 @@ def get_inbox_conversation(*, conversation_id: UUID) -> Conversation:
 def _with_last_message(conversations: QuerySet[Conversation]) -> QuerySet[Conversation]:
     last = Message.objects.filter(conversation=OuterRef("pk")).order_by("-sent_at", "-id")
     return conversations.select_related(
-        "channel_identity__channel_account", "channel_identity__contact"
+        "assigned_to", "channel_identity__channel_account", "channel_identity__contact"
     ).annotate(
         **{
             f"last_{field}": Subquery(last.values(field)[:1])
@@ -41,7 +55,9 @@ def _with_last_message(conversations: QuerySet[Conversation]) -> QuerySet[Conver
 def conversation_messages(*, conversation_id: UUID) -> QuerySet[Message]:
     """One conversation's messages, newest first so page 1 is the latest; 404 if unknown."""
     conversation = get_conversation(conversation_id=conversation_id)
-    return conversation.messages.order_by("-sent_at", "-id")
+    return conversation.messages.select_related("follow_up_source__task").order_by(
+        "-sent_at", "-id"
+    )
 
 
 def identities_to_review() -> QuerySet[ChannelIdentity]:
@@ -68,3 +84,64 @@ def get_identity(*, identity_id: UUID) -> ChannelIdentity:
 
 def get_message(*, message_id: UUID) -> Message:
     return get_object_or_404(Message, id=message_id)
+
+
+def _shared_notifications():
+    """Shared clinic work only; do not disclose private or forgotten contact records."""
+    return NotificationJob.objects.filter(
+        appointment__calendar__isnull=False,
+        appointment__contact__anonymized_at__isnull=True,
+        appointment__contact__merged_into__isnull=True,
+    )
+
+
+def _attention_notifications():
+    return _shared_notifications().filter(
+        Q(state="UNKNOWN")
+        | Q(state="FAILED", follow_up_source__task__isnull=True)
+        | Q(follow_up_source__task__state="OPEN")
+        | Q(follow_up_source__isnull=False, follow_up_source__task__isnull=True)
+    )
+
+
+def _personal_attention(*, user):
+    return ~Q(state="UNKNOWN") & Q(
+        follow_up_source__task__owner_id=user.id, follow_up_source__task__owner__is_active=True
+    )
+
+
+def notification_attention(*, user, scope: str = "TEAM") -> QuerySet[NotificationJob]:
+    rows = _attention_notifications()
+    if scope == "MINE":
+        rows = rows.filter(_personal_attention(user=user))
+    return _attention_projection(rows, user=user)
+
+
+def _attention_projection(rows, *, user):
+    return (
+        rows.select_related(
+            "appointment__contact",
+            "follow_up_source__task__owner",
+        )
+        .annotate(
+            attention_due_at=Coalesce("follow_up_source__task__due_at", "follow_up_source__due_at"),
+            attention_mine=Case(
+                When(_personal_attention(user=user), then=Value(True)),
+                default=Value(False),
+                output_field=BooleanField(),
+            ),
+        )
+        .order_by(F("attention_due_at").asc(nulls_last=True), "id")
+    )
+
+
+def notification_attention_counts(*, user) -> dict:
+    return _attention_notifications().aggregate(
+        team_count=Count("id"),
+        mine_count=Count("id", filter=_personal_attention(user=user)),
+    )
+
+
+def get_notification_for_recheck(*, job_id: UUID, user) -> NotificationJob:
+    """Existence/privacy is independent of task eligibility (400), which the command rechecks."""
+    return get_object_or_404(_attention_projection(_shared_notifications(), user=user), id=job_id)

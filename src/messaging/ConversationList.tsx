@@ -1,0 +1,321 @@
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import type { Schemas } from '../api/client';
+import { useConversations, useMe } from '../api/queries';
+import { MessageHistory } from './MessageHistory';
+import ContactLinkDialog, { type ContactLinkContext } from './ContactLinkDialog';
+import ContactUnlinkDialog from './ContactUnlinkDialog';
+import AppointmentReplyDialog, { type AppointmentReplyContext } from './AppointmentReplyDialog';
+import { useReplyAttempts, type ReplyAttempts } from './useReplyAttempts';
+
+type Conversation = Schemas['Conversation'];
+type InboxDialog = { action: 'link' | 'unlink'; context: ContactLinkContext }
+  | { action: 'reply'; context: AppointmentReplyContext };
+
+const providerLabels: Record<string, string> = {
+  WHATSAPP: 'WhatsApp',
+  INSTAGRAM: 'Instagram',
+  MESSENGER: 'Messenger',
+};
+
+const linkStateLabels: Record<string, string> = {
+  LINKED: 'Ligado',
+  UNLINKED: 'Sem contacto',
+  NEEDS_REVIEW: 'Por rever',
+};
+
+const waitingOnLabels: Record<string, string> = {
+  CLINIC: 'Aguarda clínica',
+  CONTACT: 'Aguarda contacto',
+  NONE: 'Sem ação pendente',
+};
+
+const waitingOnCompactLabels: Record<string, string> = {
+  CLINIC: 'Clínica',
+  CONTACT: 'Contacto',
+  NONE: 'Sem ação',
+};
+
+const outboundStateLabels: Record<string, string> = {
+  PENDING: 'A enviar',
+  UNKNOWN: 'Resultado desconhecido',
+  SENT: 'Enviada',
+  DELIVERED: 'Entregue',
+  READ: 'Lida',
+  FAILED: 'Falhou',
+};
+
+function lastMessageStatus(conversation: Conversation) {
+  if (!conversation.last_message) return 'Sem mensagens';
+  const { direction, state } = conversation.last_message;
+  return direction === 'INBOUND' ? 'Recebida' : (outboundStateLabels[state] ?? 'Resultado desconhecido');
+}
+
+function lastActivityTime(value: string | null) {
+  if (!value) return '—';
+  return new Intl.DateTimeFormat('pt-PT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Lisbon' }).format(new Date(value));
+}
+
+function ConversationRow({
+  conversation,
+  selected,
+  staffId,
+  onSelect,
+}: {
+  conversation: Conversation;
+  selected: boolean;
+  staffId: string | undefined;
+  onSelect: () => void;
+}) {
+  const assignment = !conversation.assigned_to
+    ? 'Sem atribuição'
+    : !staffId
+      ? 'A confirmar responsável'
+      : conversation.assigned_to === staffId
+        ? 'Atribuída a si'
+        : 'Atribuída a outro membro';
+  return (
+    <button
+      className={`conversation-row${selected ? ' active' : ''}`}
+      type="button"
+      aria-current={selected ? 'true' : undefined}
+      onClick={onSelect}
+    >
+      <span className="conversation-row-heading">
+        <strong>{conversation.display_name}</strong>
+        {conversation.unread_count > 0 && (
+          <span className="conversation-unread" aria-label={`${conversation.unread_count} mensagens não lidas`}>
+            {conversation.unread_count}
+          </span>
+        )}
+        <time className="conversation-time" dateTime={conversation.last_message_at ?? undefined}>
+          {lastActivityTime(conversation.last_message_at)}
+        </time>
+      </span>
+      <span className="conversation-row-meta">
+        <span>{providerLabels[conversation.provider] ?? 'Canal desconhecido'}</span>
+        <span aria-label={waitingOnLabels[conversation.waiting_on] ?? 'Sem ação pendente'}>
+          {waitingOnCompactLabels[conversation.waiting_on] ?? 'Sem ação'}
+        </span>
+        <span>{linkStateLabels[conversation.link_state] ?? 'Sem contacto'}</span>
+        <span>{assignment}</span>
+        {conversation.last_message && <span>{lastMessageStatus(conversation)}</span>}
+      </span>
+      <span className="conversation-preview">{conversation.last_message?.preview ?? 'Sem mensagens'}</span>
+    </button>
+  );
+}
+
+/** Inbox sidebar backed only by the provider-neutral conversation endpoint. */
+export function ConversationList() {
+  const replyAttempts = useReplyAttempts();
+  const [activeDialog, setActiveDialog] = useState<InboxDialog>();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const inbox = useRef<HTMLElement>(null);
+  function openAssociation(context: ContactLinkContext, button: HTMLButtonElement, action: 'link' | 'unlink') {
+    if (activeDialog) return;
+    trigger.current = button; setActiveDialog({ context, action });
+  }
+  function dismissDialog() {
+    setActiveDialog(undefined);
+    const target = trigger.current?.isConnected && !trigger.current.disabled ? trigger.current
+      : inbox.current?.querySelector<HTMLElement>('.message-history-heading') ?? inbox.current;
+    target?.focus();
+  }
+  return <>
+    {Object.keys(replyAttempts.attempts).length > 0 && <p className="conversation-refresh-status" role="status">Envios por confirmar: {Object.keys(replyAttempts.attempts).length}. Consulte a respetiva conversa antes de tentar outro envio.</p>}
+    <InboxContent inboxRef={inbox} contactLinkActive={Boolean(activeDialog)} replyAttempts={replyAttempts}
+      onContactLink={(context, button) => openAssociation(context, button, 'link')}
+      onContactUnlink={(context, button) => openAssociation(context, button, 'unlink')}
+      appointmentReplyActive={activeDialog?.action === 'reply'}
+      onHandleReply={(context, button) => {
+        if (activeDialog) return;
+        trigger.current = button; setActiveDialog({ action: 'reply', context });
+      }} />
+    {activeDialog?.action === 'link' && <ContactLinkDialog {...activeDialog.context} onDismiss={dismissDialog} />}
+    {activeDialog?.action === 'unlink' && <ContactUnlinkDialog {...activeDialog.context} onDismiss={dismissDialog} />}
+    {activeDialog?.action === 'reply' && <AppointmentReplyDialog {...activeDialog.context} onDismiss={dismissDialog} />}
+  </>;
+}
+
+/** The stable parent owns dialogs even when polling replaces the selected row. */
+function InboxContent({ inboxRef, contactLinkActive, onContactLink, onContactUnlink, onHandleReply, appointmentReplyActive, replyAttempts }: {
+  inboxRef: RefObject<HTMLElement | null>;
+  contactLinkActive: boolean;
+  onContactLink: (context: ContactLinkContext, trigger: HTMLButtonElement) => void;
+  onContactUnlink: (context: ContactLinkContext, trigger: HTMLButtonElement) => void;
+  onHandleReply: (context: AppointmentReplyContext, trigger: HTMLButtonElement) => void;
+  appointmentReplyActive: boolean;
+  replyAttempts: ReplyAttempts;
+}) {
+  const [provider, setProvider] = useState<'' | 'WHATSAPP' | 'INSTAGRAM' | 'MESSENGER'>('');
+  const [state, setState] = useState<'OPEN' | 'ARCHIVED'>('OPEN');
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const { data, dataUpdatedAt, isPending, isError, fetchStatus, refetch } = useConversations({
+    provider: provider || undefined,
+    state,
+    unreadOnly: unreadOnly || undefined,
+    page,
+    pageSize: 20,
+  });
+  const me = useMe();
+  const conversations = data?.results;
+  const [selectedId, setSelectedId] = useState<string>();
+  const [assignmentRefreshVersion, setAssignmentRefreshVersion] = useState(0);
+  const [conversationRefreshVersion, setConversationRefreshVersion] = useState(0);
+  const lastConversationDataUpdate = useRef(dataUpdatedAt);
+
+  async function refreshAssignmentState() {
+    const result = await refetch();
+    if (result.isError) return false;
+    setAssignmentRefreshVersion((version) => version + 1);
+    return true;
+  }
+
+  useEffect(() => {
+    if (!dataUpdatedAt || dataUpdatedAt === lastConversationDataUpdate.current) return;
+    lastConversationDataUpdate.current = dataUpdatedAt;
+    setConversationRefreshVersion((version) => version + 1);
+  }, [dataUpdatedAt]);
+
+  useEffect(() => {
+    if (!conversations?.length) {
+      setSelectedId(undefined);
+      return;
+    }
+    if (!conversations.some((conversation) => conversation.id === selectedId)) {
+      setSelectedId(conversations[0].id);
+    }
+  }, [conversations, selectedId]);
+
+  const hasFilters = Boolean(provider || state === 'ARCHIVED' || unreadOnly);
+  function clearFilters() {
+    setProvider('');
+    setState('OPEN');
+    setUnreadOnly(false);
+    setPage(1);
+  }
+
+  const filters = (
+    <div className="conversation-filters" aria-label="Filtros das conversas">
+      <label>
+        Canal
+        <select
+          value={provider}
+          onChange={(event) => {
+            setProvider(event.target.value as typeof provider);
+            setPage(1);
+          }}
+        >
+          <option value="">Todos os canais</option>
+          <option value="WHATSAPP">WhatsApp</option>
+          <option value="INSTAGRAM">Instagram</option>
+          <option value="MESSENGER">Messenger</option>
+        </select>
+      </label>
+      <label>
+        Estado
+        <select
+          value={state}
+          onChange={(event) => {
+            setState(event.target.value as typeof state);
+            setPage(1);
+          }}
+        >
+          <option value="OPEN">Abertas</option>
+          <option value="ARCHIVED">Arquivadas</option>
+        </select>
+      </label>
+      <label className="conversation-unread-filter">
+        <input
+          type="checkbox"
+          checked={unreadOnly}
+          onChange={(event) => {
+            setUnreadOnly(event.target.checked);
+            setPage(1);
+          }}
+        />
+        Apenas não lidas
+      </label>
+    </div>
+  );
+
+  if (isPending) {
+    return <section ref={inboxRef} tabIndex={-1} className="inbox inbox-status frame" aria-live="polite">A carregar conversas…</section>;
+  }
+
+  if (isError && !conversations?.length) {
+    return (
+      <section ref={inboxRef} tabIndex={-1} className="inbox inbox-status frame" aria-live="polite">
+        <p>Não foi possível carregar as conversas.</p>
+        <button className="secondary-button" type="button" onClick={() => void refreshAssignmentState()}><span>Tentar novamente</span></button>
+      </section>
+    );
+  }
+
+  if (!conversations?.length) {
+    return (
+      <section ref={inboxRef} tabIndex={-1} className="inbox frame" aria-label="Caixa de entrada partilhada">
+        <div className="conversation-list" aria-label="Conversas">
+          {filters}
+          <p className="history-status">{hasFilters ? 'Não existem conversas para estes filtros.' : 'Não existem conversas abertas.'}</p>
+          {hasFilters && <button className="secondary-button" type="button" onClick={clearFilters}><span>Limpar filtros</span></button>}
+        </div>
+        <div className="conversation-stage">
+          <h2>Sem conversa selecionada</h2>
+          <p>{hasFilters ? 'Ajuste os filtros para encontrar uma conversa.' : 'Selecione um estado ou canal para procurar conversas arquivadas.'}</p>
+        </div>
+      </section>
+    );
+  }
+
+  const selected = conversations.find((conversation) => conversation.id === selectedId) ?? conversations[0];
+
+  return (
+    <section ref={inboxRef} tabIndex={-1} className="inbox frame" aria-label="Caixa de entrada partilhada">
+      <div className="conversation-list" aria-label="Conversas">
+        {filters}
+        {me.isError && (
+          <div className="conversation-refresh-status" role="status">
+            <span>Não foi possível confirmar o responsável atual.</span>
+            <button className="secondary-button" type="button" onClick={() => void me.refetch()}><span>Tentar novamente</span></button>
+          </div>
+        )}
+        {isError && (
+          <div className="conversation-refresh-status" role="status">
+            <span>Não foi possível atualizar as conversas. O estado apresentado pode estar desatualizado.</span>
+            <button className="secondary-button" type="button" onClick={() => void refreshAssignmentState()}><span>Tentar novamente</span></button>
+          </div>
+        )}
+        {conversations.map((conversation) => (
+          <ConversationRow
+            conversation={conversation}
+            key={conversation.id}
+            selected={conversation.id === selected.id}
+            staffId={me.data?.id}
+            onSelect={() => setSelectedId(conversation.id)}
+          />
+        ))}
+        <nav className="history-pagination" aria-label="Paginação das conversas">
+          <button className="secondary-button" type="button" disabled={!data?.previous} onClick={() => setPage((value) => Math.max(1, value - 1))}><span>Página anterior</span></button>
+          <span>Página {page}</span>
+          <button className="secondary-button" type="button" disabled={!data?.next} onClick={() => setPage((value) => value + 1)}><span>Página seguinte</span></button>
+        </nav>
+      </div>
+      <MessageHistory
+        conversation={selected}
+        staffId={me.data?.id}
+        assignmentRefreshVersion={assignmentRefreshVersion}
+        conversationRefreshVersion={conversationRefreshVersion}
+        refreshAssignmentState={refreshAssignmentState}
+        onContactLink={onContactLink}
+        onContactUnlink={onContactUnlink}
+        contactLinkActive={contactLinkActive}
+        associationReadReady={!isError && fetchStatus === 'idle'}
+        onHandleReply={onHandleReply}
+        appointmentReplyActive={appointmentReplyActive}
+        replyAttempts={replyAttempts}
+      />
+    </section>
+  );
+}

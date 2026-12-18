@@ -4,7 +4,7 @@ import pytest
 
 from apps.messaging import services
 from apps.messaging.models import WebhookDelivery
-from apps.messaging.tasks import purge_webhook_payloads
+from apps.messaging.tasks import purge_webhook_payloads, reconcile_interrupted_dispatches
 
 pytestmark = pytest.mark.django_db
 NOW = datetime(2026, 9, 24, 9, 0, tzinfo=UTC)  # R-TIME reference date
@@ -38,6 +38,16 @@ def test_the_task_only_delegates_with_the_current_time(monkeypatch):
     monkeypatch.setattr(services, "purge_webhook_payloads", lambda *, now: calls.append(now) or 7)
 
     assert purge_webhook_payloads.call() == 7
+    assert len(calls) == 1 and calls[0].tzinfo is not None
+
+
+def test_interrupted_dispatch_task_only_delegates_with_the_current_time(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        services, "reconcile_interrupted_dispatches", lambda *, now: calls.append(now) or 3
+    )
+
+    assert reconcile_interrupted_dispatches.call() == 3
     assert len(calls) == 1 and calls[0].tzinfo is not None
 
 
