@@ -3,18 +3,24 @@ from uuid import UUID
 from django.db.models import Case, QuerySet, When
 from django.shortcuts import get_object_or_404
 
+from apps.contacts.models import Contact
+from apps.contacts.selectors import last_activity
+
 from .models import ClinicService, FollowUp, JourneyCard, JourneyStage, Note, StageHistory
 
 STAGE_POSITION = Case(
     *(When(stage=stage, then=position) for position, stage in enumerate(JourneyStage.values))
 )
 
+# Cards and tasks show none of this, and reading the citizen card is an audited action (RNF-09).
+UNREAD = ("contact__phone", "contact__email", "contact__address", "contact__citizen_card")
+
 
 def _cards() -> QuerySet[JourneyCard]:
-    """Cards with what they show. Private contact data stays unread: nothing here needs it, and
-    reading the citizen card is an audited action (RNF-09)."""
-    return JourneyCard.objects.select_related("contact", "service_of_interest", "owner").defer(
-        "contact__phone", "contact__email", "contact__address", "contact__citizen_card"
+    return (
+        JourneyCard.objects.select_related("contact", "service_of_interest", "owner")
+        .defer(*UNREAD)
+        .annotate(last_activity=last_activity(contact="contact_id"))
     )
 
 
@@ -42,15 +48,23 @@ def card_history(*, card_id: UUID) -> QuerySet[StageHistory]:
     )
 
 
-def due_follow_ups(*, owner_id: UUID | None = None) -> QuerySet[FollowUp]:
-    """Open follow-ups by due date, for the dashboard (RF-20) and the board."""
-    tasks = FollowUp.objects.filter(
+def _tasks() -> QuerySet[FollowUp]:
+    return FollowUp.objects.select_related("contact", "owner").defer(*UNREAD)
+
+
+def due_follow_ups(
+    *, owner_id: UUID | None = None, contact_id: UUID | None = None
+) -> QuerySet[FollowUp]:
+    """Open follow-ups by due date, for the dashboard (RF-20), the board and one contact."""
+    tasks = _tasks().filter(
         state=FollowUp.State.OPEN,
         contact__anonymized_at__isnull=True,
         contact__merged_into__isnull=True,
     )
     if owner_id is not None:
         tasks = tasks.filter(owner_id=owner_id)
+    if contact_id is not None:
+        tasks = tasks.filter(contact_id=contact_id)
     return tasks.order_by("due_at", "id")
 
 
@@ -63,8 +77,14 @@ def get_card(*, card_id: UUID) -> JourneyCard:
 
 
 def contact_notes(*, contact_id: UUID) -> QuerySet[Note]:
-    return Note.objects.filter(contact_id=contact_id).order_by("-created_at")
+    """One contact's notes, newest first; an unknown contact is a 404, not an empty list."""
+    get_object_or_404(Contact.objects.only("id"), pk=contact_id)
+    return (
+        Note.objects.filter(contact_id=contact_id)
+        .select_related("author")
+        .order_by("-created_at", "-id")
+    )
 
 
 def get_follow_up(*, follow_up_id: UUID) -> FollowUp:
-    return get_object_or_404(FollowUp, id=follow_up_id)
+    return get_object_or_404(_tasks(), id=follow_up_id)

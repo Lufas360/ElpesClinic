@@ -3,7 +3,8 @@
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from django.db.models import Q, QuerySet
+from django.db.models import F, Max, OuterRef, Q, QuerySet, Subquery
+from django.db.models.functions import Greatest
 from django.shortcuts import get_object_or_404
 
 from apps.core.crypto import blind_index
@@ -11,12 +12,60 @@ from apps.core.crypto import blind_index
 from .models import ConsentRecord, Contact, DuplicateCandidate
 from .normalize import normalize_email, normalize_phone
 
+# What happened with a contact, by its path from Contact.
+ACTIVITY = (
+    Max("last_activity_at"),  # when the contact was created; a website lead creates its own
+    Max("channel_identities__conversation__last_message_at"),
+    # Booked, moved, cancelled or attended here. Time passing and an export are nobody's action.
+    Max(
+        "appointments__history__occurred_at",
+        filter=Q(
+            appointments__history__event_type__in=(
+                "CREATED",
+                "RESCHEDULED",
+                "CANCELLED",
+                "ATTENDANCE_RECORDED",
+            )
+        ),
+    ),
+    # Moved or cancelled in Google while it was still ahead. A sync also writes a row when it
+    # finds an event again that is over or was already cancelled.
+    Max(
+        "appointments__history__occurred_at",
+        filter=Q(
+            appointments__history__event_type="UPDATED_FROM_GOOGLE",
+            appointments__history__state="CONFIRMED",
+            appointments__history__occurred_at__lt=F("appointments__history__ends_at"),
+        ),
+    ),
+    Max(
+        "appointments__cancelled_at",
+        filter=Q(appointments__cancelled_at__lt=F("appointments__ends_at")),
+    ),
+    Max("consents__recorded_at"),
+    Max("journey_card__history__occurred_at"),
+    Max("follow_ups__created_at"),
+    Max("follow_ups__completed_at"),
+    Max("notes__created_at"),
+)
+
+
+def last_activity(*, contact: str = "pk") -> Greatest:
+    """When something last happened with a contact: a message in a linked conversation, a change
+    to an appointment, a step on the board, a task opened or closed, a note or a consent decision.
+    Derived when read, so every page and the retention rule agree. `contact` names the contact's
+    id on the outer query."""
+    row = Contact.objects.filter(pk=OuterRef(contact)).order_by().values("pk")
+    return Greatest(*(Subquery(row.annotate(at=latest).values("at")) for latest in ACTIVITY))
+
 
 def search_contacts(*, query: str = "", include_archived: bool = False) -> QuerySet[Contact]:
     """Contacts screen: by name (trigram), or exact phone/email via blind index (RF-04)."""
-    contacts = Contact.objects.filter(
-        anonymized_at__isnull=True, merged_into__isnull=True
-    ).select_related("journey_card")
+    contacts = (
+        Contact.objects.filter(anonymized_at__isnull=True, merged_into__isnull=True)
+        .select_related("journey_card")
+        .annotate(last_activity=last_activity())
+    )
     if not include_archived:
         contacts = contacts.filter(archived_at__isnull=True)
     query = query.strip()
@@ -45,10 +94,13 @@ WITHDRAWN_RETENTION = timedelta(days=365)
 
 def withdrawn_contacts_due_for_anonymization(*, now: datetime) -> QuerySet[Contact]:
     """Contacts in DESISTIU with no activity for 12 months, not yet anonymized (RGPD §3.1)."""
-    return Contact.objects.filter(
-        anonymized_at__isnull=True,
-        journey_card__stage="DESISTIU",
-        last_activity_at__lt=now - WITHDRAWN_RETENTION,
+    limit = now - WITHDRAWN_RETENTION
+    return (
+        Contact.objects.filter(
+            anonymized_at__isnull=True, journey_card__stage="DESISTIU", last_activity_at__lt=limit
+        )
+        .annotate(last_activity=last_activity())
+        .filter(last_activity__lt=limit)
     )
 
 
@@ -58,7 +110,8 @@ def open_duplicates() -> QuerySet[DuplicateCandidate]:
 
 def get_contact(*, contact_id: UUID) -> Contact:
     """One contact or 404."""
-    return get_object_or_404(Contact.objects.select_related("campaign"), id=contact_id)
+    contacts = Contact.objects.select_related("campaign").annotate(last_activity=last_activity())
+    return get_object_or_404(contacts, id=contact_id)
 
 
 def contact_consents(*, contact_id: UUID) -> QuerySet[ConsentRecord]:

@@ -26,7 +26,7 @@ class CardSerializer(serializers.ModelSerializer):
     contact_source = serializers.ChoiceField(
         source="contact.source", choices=LeadSource.choices, read_only=True
     )
-    last_activity_at = serializers.DateTimeField(source="contact.last_activity_at", read_only=True)
+    last_activity_at = serializers.DateTimeField(source="last_activity", read_only=True)
     service_of_interest = ClinicServiceSerializer(read_only=True, allow_null=True)
     owner_name = serializers.CharField(source="owner", allow_null=True, read_only=True)
 
@@ -83,8 +83,9 @@ class BoardQuerySerializer(serializers.Serializer):
     service = serializers.UUIDField(required=False)
 
 
-class OwnerQuerySerializer(serializers.Serializer):
+class FollowUpQuerySerializer(serializers.Serializer):
     owner = serializers.UUIDField(required=False)
+    contact = serializers.UUIDField(required=False)
 
 
 class StageHistorySerializer(serializers.ModelSerializer):
@@ -107,7 +108,7 @@ class StageHistorySerializer(serializers.ModelSerializer):
 
 class NoteSerializer(serializers.ModelSerializer):
     body = serializers.CharField(max_length=5000)  # encrypted: declared to be shown (crypto.py)
-    author_name = serializers.CharField(source="author.display_name", read_only=True)
+    author_name = serializers.CharField(source="author", read_only=True)
 
     class Meta:
         model = Note
@@ -133,17 +134,21 @@ class FollowUpContactField(serializers.PrimaryKeyRelatedField):
 
 
 class FollowUpSerializer(serializers.ModelSerializer):
-    contact = FollowUpContactField(queryset=Contact.objects.all())
+    contact = FollowUpContactField(queryset=Contact.objects.only("id"))
+    contact_name = serializers.CharField(source="contact.display_name", read_only=True)
     due_at = FollowUpDueField()
+    owner_name = serializers.CharField(source="owner", read_only=True)
 
     class Meta:
         model = FollowUp
         fields = [
             "id",
             "contact",
+            "contact_name",
             "title",
             "due_at",
             "owner",
+            "owner_name",
             "waiting_on",
             "state",
             "completed_at",

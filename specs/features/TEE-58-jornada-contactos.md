@@ -43,7 +43,7 @@ The preview still shows six stages. The app uses the seven in RF-06; updating th
 | 15 | A card being moved while the same contact is booked for a first consultation | Both run at once | Neither blocks the other for good. A move that waited for the booking is told that the card changed. A booking that waited for the move still takes the card to 1ª consulta marcada, unless the move took it to Faltou, Realizada or Desistiu, and the history keeps both steps | 1 |
 | 16 | An open task | Staff close it, twice or from two places | It is done once; a stale version of a changed task gets 409 | 2 |
 | 17 | A contact | Staff add a note | It is stored encrypted, shown newest first, and never copied to the audit log | 2 |
-| 18 | A contact with old activity | A message, booking, note, task or move happens | "Última atividade" is the latest of them | 2 |
+| 18 | A contact with old activity | A message, a note, a task, a move, a consent decision or a change to an appointment happens, here or in Google | "Última atividade" is the latest of them. A change made in Google counts if it is synced while the appointment is still ahead. Time passing, an export and a sync that finds an old or cancelled event again don't count | 2 |
 | 19 | A withdrawn contact, 13 months on the board, who wrote last week | The retention rule runs | The contact is not due for anonymization | 2 |
 | 20 | A contact two people have open | Both save | The second gets 409 and nothing is lost | 3 |
 | 21 | An edit that adds a phone another contact has | Staff save | It is saved, and a possible duplicate is flagged | 3 |
@@ -69,4 +69,4 @@ The preview still shows six stages. The app uses the seven in RF-06; updating th
 - What moves a card besides staff on the board stays as decided: recording attendance at the first consultation, the only automatic step (RF-11), and booking that consultation, which `book_appointment` records as a manual step of whoever booked it. Rebooking after a no-show does not move the card; staff move it (data-model.md, question 1).
 - Who may correct a stage is still open (requirements.md §6). Until then any signed-in staff member can.
 - Correcting the reason of a card that is already in Desistiu means moving it out and back.
-- Erasing personal data (`anonymize_contact`) is TEE-48. It must also clear the reasons staff type when they move a card. `StageHistory` refuses every update today: its trigger needs the exception that consent proof already has (`append_only_except_cleared`), and `reason` has to accept NULL for that exception to apply.
+- Erasing personal data (`anonymize_contact`) is TEE-48. It must also clear what staff write: notes, task titles and the reasons for moving a card. `StageHistory` refuses every update today: its trigger needs the exception that consent proof already has (`append_only_except_cleared`), and `reason` has to accept NULL for that exception to apply.

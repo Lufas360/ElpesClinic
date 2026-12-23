@@ -34,6 +34,7 @@ class ContactSummarySerializer(serializers.ModelSerializer):
     phone = serializers.CharField(read_only=True)
     email = serializers.CharField(read_only=True)
     stage = serializers.CharField(source="journey_card.stage", read_only=True)
+    last_activity_at = serializers.DateTimeField(source="last_activity", read_only=True)
 
     class Meta:
         model = Contact
@@ -47,6 +48,7 @@ class ContactDetailSerializer(serializers.ModelSerializer):
     email = serializers.CharField(read_only=True)
     address = serializers.CharField(read_only=True)
     has_citizen_card = serializers.SerializerMethodField()
+    last_activity_at = serializers.DateTimeField(source="last_activity", read_only=True)
     campaign = serializers.CharField(source="campaign.label", default=None, read_only=True)
 
     class Meta:

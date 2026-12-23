@@ -63,7 +63,7 @@ It revises the TEE-39 model (`docs/engineering/data-model/onda-model.json`) afte
 | `source` | `LeadSource`: LANDING_PAGE, WEBSITE_FORM, META_LEAD_FORM, WHATSAPP, INSTAGRAM, MESSENGER, MANUAL, GT_IMPORT | first touch (RF-03) |
 | `campaign` | FK Campaign, null | first touch |
 | `entered_at` | DateTime | entry date; differs from `created_at` for imports (RF-23) |
-| `last_activity_at` | DateTime | drives retention (RGPD §3.1) |
+| `last_activity_at` | DateTime | when the contact was created. What pages show as "Última atividade", and retention (RGPD §3.1), is the latest of this and what happened with them: messages in linked conversations, appointments booked, moved, cancelled or attended (also in Google, if the change is synced while they are still ahead), stage history, tasks, notes and consent decisions (`contacts.selectors.last_activity`). An appointment that expires or is exported, and a sync that finds an old or cancelled event again, are not activity |
 | `merged_into` | FK self, null | manual merges only (RF-04) |
 | `archived_at`, `anonymized_at` | DateTime, null | |
 | `created_by` | FK User, null | |

@@ -20,8 +20,6 @@ UNBUILT = [
     "apps.contacts.services.resolve_duplicate",
     "apps.contacts.services.reveal_citizen_card",
     "apps.contacts.services.update_contact",
-    "apps.journey.services.add_note",
-    "apps.journey.services.complete_follow_up",
 ]
 
 

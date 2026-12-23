@@ -33,20 +33,6 @@ def test_unknown_stage_is_rejected(staff_client, contact):
     assert response.status_code == 400
 
 
-@pytest.mark.parametrize(
-    ("method", "path", "body"),
-    [
-        ("post", "/api/v1/contacts/{contact}/notes", {"body": "Ligar amanhã"}),
-    ],
-)
-def test_unbuilt_journey_operations_answer_501(staff_client, contact, method, path, body):
-    url = path.format(card=contact.journey_card.id, contact=contact.id)
-
-    assert (
-        getattr(staff_client, method)(url, body, content_type="application/json").status_code == 501
-    )
-
-
 def test_journey_requires_sign_in(client):
     assert client.get("/api/v1/journey/board").status_code == 401
 

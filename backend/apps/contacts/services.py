@@ -62,7 +62,7 @@ def create_contact(
     )
     record_audit(actor=actor, action=AuditEvent.Action.CREATE, entity=contact)
     detect_duplicates(contact=contact)
-    return contact
+    return selectors.get_contact(contact_id=contact.id)
 
 
 def update_contact(

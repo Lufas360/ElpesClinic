@@ -64,3 +64,17 @@ def after_commit_of_next_save(model, work):
         yield
     finally:
         post_save.disconnect(saved, sender=model)
+
+
+def at_once(*works):
+    """Run each of `works` on its own connection, starting together; returns their results."""
+    barrier = threading.Barrier(len(works))
+
+    def together(work):
+        barrier.wait(timeout=5)
+        return work()
+
+    runs = [in_thread(lambda work=work: together(work)) for work in works]
+    for thread, _, _ in runs:
+        finish(thread)
+    return [outcome[0] for _, _, outcome in runs]
