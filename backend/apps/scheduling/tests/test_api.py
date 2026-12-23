@@ -200,7 +200,7 @@ def test_appointment_changes_validate_their_input(staff_client, appointment, act
     assert field in response.json()["error"]["details"]
 
 
-def test_contact_appointments_are_scoped_and_ordered(appointment):
+def test_contact_appointments_are_scoped_and_ordered(appointment, staff):
     from apps.scheduling.selectors import contact_appointments
 
     earlier = Appointment.objects.get(id=appointment.id)
@@ -215,8 +215,9 @@ def test_contact_appointments_are_scoped_and_ordered(appointment):
     unrelated.contact = other
     unrelated.client_request_key = uuid.uuid4()
     unrelated.save()
-    assert list(contact_appointments(contact_id=appointment.contact_id)) == [earlier, appointment]
-    assert list(contact_appointments(contact_id=uuid.uuid4())) == []
+    shown = contact_appointments(contact_id=appointment.contact_id, user=staff)
+    assert list(shown) == [earlier, appointment]
+    assert not contact_appointments(contact_id=uuid.uuid4(), user=staff).exists()
 
 
 @pytest.mark.parametrize(

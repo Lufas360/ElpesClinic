@@ -14,8 +14,10 @@ from django.utils import timezone
 from rest_framework.exceptions import NotFound, ParseError, PermissionDenied, ValidationError
 
 from apps.accounts.models import User
-from apps.contacts.models import ConsentRecord, Contact
+from apps.contacts.models import ConsentRecord, Contact, LeadSource
+from apps.contacts.normalize import normalize_phone
 from apps.contacts.selectors import find_by_phone, get_contact, has_opted_out, has_reminder_opt_out
+from apps.contacts.services import create_contact
 from apps.core.errors import ConflictError, DomainError
 from apps.core.models import AuditEvent
 from apps.core.services import record_audit
@@ -702,7 +704,7 @@ def classify_identity(*, identity: ChannelIdentity) -> ChannelIdentity:
         return identity
     if identity.channel_account.provider != Provider.WHATSAPP:
         return identity
-    if find_by_phone(phone=f"+{identity.external_identity_id.lstrip('+')}").exists():
+    if find_by_phone(phone=_whatsapp_number(identity)).exists():
         ChannelIdentity.objects.filter(id=identity.id, version=identity.version).update(
             link_state=ChannelIdentity.LinkState.NEEDS_REVIEW,
             version=F("version") + 1,
@@ -740,6 +742,40 @@ def link_identity(
 
 
 @transaction.atomic
+def create_contact_for_identity(
+    *,
+    identity: ChannelIdentity,
+    display_name: str,
+    expected_version: int,
+    actor: User,
+    ip_address: str | None = None,
+) -> ChannelIdentity:
+    """Staff create the person behind a conversation and link it, in one step: when the
+    conversation changed meanwhile, no contact is left behind. The channel is the source, and a
+    WhatsApp identity is also the person's number. Someone who has it already is only flagged
+    (RF-04). A conversation that has a contact keeps it; `link_identity` corrects a wrong one."""
+    provider = identity.channel_account.provider
+    phone = normalize_phone(_whatsapp_number(identity)) if provider == Provider.WHATSAPP else None
+    contact = create_contact(
+        display_name=display_name, source=LeadSource(provider), phone=phone, actor=actor
+    )
+    return _set_link(
+        identity=identity,
+        expected_version=expected_version,
+        contact=contact,
+        state=ChannelIdentity.LinkState.LINKED,
+        action=AuditEvent.Action.LINK,
+        actor=actor,
+        ip_address=ip_address,
+        relink=False,
+    )
+
+
+def _whatsapp_number(identity: ChannelIdentity) -> str:
+    return f"+{identity.external_identity_id.lstrip('+')}"
+
+
+@transaction.atomic
 def unlink_identity(
     *,
     identity: ChannelIdentity,
@@ -760,13 +796,19 @@ def unlink_identity(
     )
 
 
-def _set_link(*, identity, expected_version, contact, state, action, actor, ip_address):
+def _set_link(
+    *, identity, expected_version, contact, state, action, actor, ip_address, relink=True
+):
     # Lock the row and compare its version, so the audited "before" is the state replaced.
     identity = ChannelIdentity.objects.select_for_update().get(id=identity.id)
     if identity.version != expected_version:
         raise ConflictError()
     if contact is None and identity.link_state != ChannelIdentity.LinkState.LINKED:
         raise DomainError({"code": "not_linked", "message": "Esta identidade não está ligada."})
+    if not relink and identity.link_state == ChannelIdentity.LinkState.LINKED:
+        raise DomainError(
+            {"code": "already_linked", "message": "Esta conversa já tem um contacto associado."}
+        )
     if (
         contact
         and Message.objects.filter(
@@ -1262,6 +1304,7 @@ def _lock_notification(*, job_id):
     appointment = (
         Appointment.objects.select_for_update(of=("self",), no_key=True)
         .select_related("calendar", "contact")
+        .defer("contact__citizen_card")
         .get(id=appointment_id)
     )
     job = NotificationJob.objects.select_for_update().get(id=job_id)
@@ -1688,6 +1731,7 @@ def queue_booking_confirmation(
     appointment = (
         Appointment.objects.select_for_update(of=("self",), no_key=True)
         .select_related("calendar", "contact")
+        .defer("contact__citizen_card")
         .get(id=appointment_id)
     )
     now = timezone.now()
@@ -1743,6 +1787,7 @@ def queue_booking_reminder(
     appointment = (
         Appointment.objects.select_for_update(of=("self",), no_key=True)
         .select_related("calendar", "contact")
+        .defer("contact__citizen_card")
         .get(id=appointment_id)
     )
     now = timezone.now()

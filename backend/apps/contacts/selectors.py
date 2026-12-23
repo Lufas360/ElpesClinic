@@ -7,9 +7,11 @@ from django.db.models import F, Max, OuterRef, Q, QuerySet, Subquery
 from django.db.models.functions import Greatest
 from django.shortcuts import get_object_or_404
 
+from apps.accounts.models import User
 from apps.core.crypto import blind_index
+from apps.core.snapshot import snapshot
 
-from .models import ConsentRecord, Contact, DuplicateCandidate
+from .models import ConsentRecord, Contact, DuplicateCandidate, LeadSource
 from .normalize import normalize_email, normalize_phone
 
 # What happened with a contact, by its path from Contact.
@@ -59,13 +61,23 @@ def last_activity(*, contact: str = "pk") -> Greatest:
     return Greatest(*(Subquery(row.annotate(at=latest).values("at")) for latest in ACTIVITY))
 
 
-def search_contacts(*, query: str = "", include_archived: bool = False) -> QuerySet[Contact]:
+def private_contact_fields(*, path: str) -> list[str]:
+    """Columns to `.defer()` where only a contact's name is shown: personal data, and the citizen
+    card, whose every reading is audited (RNF-09). `path` leads to the contact."""
+    return [f"{path}__{field}" for field in ("phone", "email", "address", "citizen_card")]
+
+
+def search_contacts(
+    *, query: str = "", source: LeadSource | None = None, include_archived: bool = False
+) -> QuerySet[Contact]:
     """Contacts screen: by name (trigram), or exact phone/email via blind index (RF-04)."""
     contacts = (
         Contact.objects.filter(anonymized_at__isnull=True, merged_into__isnull=True)
-        .select_related("journey_card")
+        .select_related("journey_card__service_of_interest")
         .annotate(last_activity=last_activity())
     )
+    if source:
+        contacts = contacts.filter(source=source)
     if not include_archived:
         contacts = contacts.filter(archived_at__isnull=True)
     query = query.strip()
@@ -104,14 +116,42 @@ def withdrawn_contacts_due_for_anonymization(*, now: datetime) -> QuerySet[Conta
     )
 
 
+def shared_identifiers(*, first: Contact, second: Contact) -> list[str]:
+    """What two contacts have in common, as reasons to think they are one person (RF-04)."""
+    return [
+        reason
+        for reason, field in (("PHONE", "phone_index"), ("EMAIL", "email_index"))
+        if getattr(first, field) and getattr(first, field) == getattr(second, field)
+    ]
+
+
 def open_duplicates() -> QuerySet[DuplicateCandidate]:
     raise NotImplementedError("TEE-58")
 
 
 def get_contact(*, contact_id: UUID) -> Contact:
-    """One contact or 404."""
-    contacts = Contact.objects.select_related("campaign").annotate(last_activity=last_activity())
+    """One contact or 404. Says whether a citizen card is stored without reading it (RNF-09)."""
+    contacts = Contact.objects.select_related("campaign").annotate(
+        last_activity=last_activity(), has_citizen_card=Q(citizen_card__isnull=False)
+    )
     return get_object_or_404(contacts, id=contact_id)
+
+
+def get_record(*, contact_id: UUID, user: User) -> dict:
+    """What every page knows about one contact, all from the same moment, so that no part
+    contradicts another."""
+    from apps.journey.selectors import get_contact_card
+    from apps.messaging.selectors import contact_conversations
+    from apps.scheduling.selectors import contact_appointments
+
+    with snapshot():
+        contact = get_contact(contact_id=contact_id)
+        return {
+            "contact": contact,
+            "card": get_contact_card(contact_id=contact.id),
+            "conversations": list(contact_conversations(contact_id=contact.id)),
+            "appointments": list(contact_appointments(contact_id=contact.id, user=user)),
+        }
 
 
 def contact_consents(*, contact_id: UUID) -> QuerySet[ConsentRecord]:

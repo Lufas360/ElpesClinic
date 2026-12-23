@@ -19,6 +19,7 @@ from .serializers import (
     AssignmentSerializer,
     ClassifySerializer,
     ConversationSerializer,
+    IdentityContactSerializer,
     IdentitySerializer,
     InboxQuerySerializer,
     LinkSerializer,
@@ -181,6 +182,21 @@ class LinkIdentityView(APIView):
             ip_address=client_ip(request),
         )
         return Response(IdentitySerializer(identity).data)
+
+
+class IdentityContactView(APIView):
+    @extend_schema(request=IdentityContactSerializer, responses={201: IdentitySerializer})
+    def post(self, request, identity_id):
+        data = IdentityContactSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        identity = services.create_contact_for_identity(
+            identity=selectors.get_identity(identity_id=identity_id),
+            display_name=data.validated_data["display_name"],
+            expected_version=data.validated_data["version"],
+            actor=request.user,
+            ip_address=client_ip(request),
+        )
+        return Response(IdentitySerializer(identity).data, status=status.HTTP_201_CREATED)
 
 
 class UnlinkIdentityView(APIView):

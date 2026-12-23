@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from apps.accounts.models import GoogleCalendarConnection, User
 from apps.contacts.models import ANONYMIZED_NAME, Contact
+from apps.contacts.tests.private import citizen_card_unread
 from apps.core.models import AuditEvent
 from apps.integrations import providers
 from apps.integrations.errors import ProviderRejected, ProviderUnavailable
@@ -282,3 +283,16 @@ def test_unknown_with_historical_owned_task_stays_team_only(failed_source, clien
     assert not data["results"][0]["mine"]
     assert data["results"][0]["reason"] == "UNKNOWN_OUTCOME"
     assert client.get(URL, {"scope": "MINE"}).json()["results"] == []
+
+
+def test_neither_attention_nor_the_work_behind_it_reads_a_citizen_card(staff_client, failed_source):
+    """RNF-09"""
+    job, _, _, appointment, _ = failed_source
+    with citizen_card_unread():
+        assert staff_client.get(URL).json()["count"] == 1
+        assert recheck(staff_client, job).status_code == 200
+        services.dispatch_notification(job=job)
+        services.queue_booking_confirmation(appointment_id=appointment.id)
+        services.queue_booking_reminder(
+            appointment_id=appointment.id, booked_at=appointment.created_at
+        )

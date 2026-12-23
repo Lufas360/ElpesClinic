@@ -1,6 +1,7 @@
 """Run work on a second database connection, to test what happens when two people act at once.
 Use with `@pytest.mark.django_db(transaction=True)`."""
 
+import itertools
 import queue
 import threading
 import time
@@ -64,6 +65,22 @@ def after_commit_of_next_save(model, work):
         yield
     finally:
         post_save.disconnect(saved, sender=model)
+
+
+@contextmanager
+def after_statement(number, work):
+    """In this block, run `work` right after this connection's statement with that number, counting
+    from one. Yields a list with its result, empty when there were fewer statements."""
+    statements, results = itertools.count(1), []
+
+    def run(execute, *args):
+        answer = execute(*args)
+        if next(statements) == number:
+            results.append(work())
+        return answer
+
+    with connection.execute_wrapper(run):
+        yield results
 
 
 def at_once(*works):

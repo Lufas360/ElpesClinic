@@ -11,6 +11,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.accounts.models import User
 from apps.contacts.models import Contact
+from apps.contacts.services import require_available
 from apps.core.errors import ConflictError, DomainError
 from apps.core.models import AuditEvent
 from apps.core.services import record_audit
@@ -29,18 +30,13 @@ def _lock_contact(contact_id: UUID) -> Contact:
     )
 
 
-def _require_available(contact: Contact) -> None:
-    if contact.archived_at or contact.anonymized_at or contact.merged_into_id:
-        raise DomainError({"code": "contact_unavailable", "message": "Contacto indisponível."})
-
-
 def _lock_card(card: JourneyCard, expected_version: int) -> JourneyCard:
     """Refuses a card that left the board and a version someone else already changed. Callers
     answer with `selectors.get_card` before the lock goes, so nobody else's change is in their
     answer."""
     contact = _lock_contact(card.contact_id)
     current = JourneyCard.objects.select_for_update().get(pk=card.pk)
-    _require_available(contact)
+    require_available(contact=contact)
     if current.version != expected_version:
         raise ConflictError()
     return current
@@ -178,7 +174,7 @@ def add_note(*, contact_id: UUID, body: str, author: User) -> Note:
     if not body:
         raise ValidationError({"body": "Escreva a nota."})
     contact = _lock_contact(contact_id)
-    _require_available(contact)
+    require_available(contact=contact)
     note = Note.objects.create(contact=contact, author=author, body=body)
     record_audit(actor=author, action=AuditEvent.Action.CREATE, entity=note)
     return note
@@ -234,7 +230,7 @@ def _create_follow_up(
     if timezone.is_naive(due_at):
         raise ValidationError({"due_at": "Indique a data com fuso horário."})
     contact = _lock_contact(contact_id)
-    _require_available(contact)
+    require_available(contact=contact)
     if owner is None or not _lock_active(owner):
         raise DomainError({"code": "owner_unavailable", "message": "Responsável indisponível."})
     if actor is not None and not User.objects.filter(pk=actor.pk, is_active=True).exists():

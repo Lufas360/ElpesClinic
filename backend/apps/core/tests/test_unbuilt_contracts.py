@@ -18,8 +18,6 @@ UNBUILT = [
     "apps.contacts.selectors.open_duplicates",
     "apps.contacts.services.anonymize_contact",
     "apps.contacts.services.resolve_duplicate",
-    "apps.contacts.services.reveal_citizen_card",
-    "apps.contacts.services.update_contact",
 ]
 
 

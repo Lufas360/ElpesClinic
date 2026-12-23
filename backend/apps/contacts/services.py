@@ -8,9 +8,11 @@ from datetime import datetime
 
 from django.db import connection, transaction
 from django.db.models import Q
+from rest_framework.exceptions import PermissionDenied
 
 from apps.accounts.models import User
-from apps.core.crypto import blind_index
+from apps.core.crypto import REDACTED, blind_index
+from apps.core.errors import ConflictError, DomainError
 from apps.core.models import AuditEvent
 from apps.core.services import record_audit
 from apps.journey.models import ClinicService, JourneyCard, StageHistory
@@ -65,16 +67,68 @@ def create_contact(
     return selectors.get_contact(contact_id=contact.id)
 
 
+@transaction.atomic
 def update_contact(
     *, contact: Contact, expected_version: int, actor: User, changes: dict
 ) -> Contact:
-    """Compare-and-swap update of contact fields; 409 on a stale version. Audited (RF-22)."""
-    raise NotImplementedError("TEE-58")
+    """Compare-and-swap update of contact fields; 409 on a stale version. The audit names the
+    fields that changed, never their values: it outlives an erased contact (RF-22). A phone or
+    email someone else has is saved and only flagged (RF-04). Only ADMIN changes the address and
+    the citizen card (rgpd-tecnico.md §2, RNF-09)."""
+    if {"address", "citizen_card"} & set(changes) and not actor.is_clinic_admin:
+        raise PermissionDenied("Só a administração pode alterar a morada e o Cartão de Cidadão.")
+    if {"phone", "email"} & set(changes):
+        # Also what the contact has already: a flag names everything a pair shares, and someone
+        # may be giving the other contact just that.
+        indexes = [contact.phone_index, contact.email_index]
+        for field in ("phone", "email"):
+            if changes.get(field):
+                indexes.append(blind_index(changes[field], purpose=field))
+        _lock_identifiers([index for index in indexes if index])
+    contact = Contact.objects.select_for_update(no_key=True).get(pk=contact.pk)
+    require_available(contact=contact)
+    if contact.version != expected_version:
+        raise ConflictError()
+    # The stored citizen card is never read, so a new number always counts as a change (RNF-09).
+    changed = [
+        field
+        for field, value in changes.items()
+        if field == "citizen_card" or getattr(contact, field) != value
+    ]
+    if changed:
+        for field in changed:
+            setattr(contact, field, changes[field])
+        contact.version += 1
+        contact.save(update_fields=[*changed, "version", "updated_at"])
+        record_audit(
+            actor=actor,
+            action=AuditEvent.Action.UPDATE,
+            entity=contact,
+            changes={field: [REDACTED, REDACTED] for field in changed},
+        )
+    if {"phone", "email"} & set(changed):
+        detect_duplicates(contact=contact)
+    return selectors.get_contact(contact_id=contact.id)
 
 
+def require_available(*, contact: Contact) -> None:
+    """Refuse work on someone who left the contact list: archived, merged or erased."""
+    if contact.archived_at or contact.anonymized_at or contact.merged_into_id:
+        raise DomainError({"code": "contact_unavailable", "message": "Contacto indisponível."})
+
+
+@transaction.atomic
 def reveal_citizen_card(*, contact: Contact, actor: User, ip_address: str | None) -> str | None:
     """ADMIN only (rgpd-tecnico.md §2). Every reveal writes VIEW_SENSITIVE to the audit log."""
-    raise NotImplementedError("TEE-58")
+    if not actor.is_clinic_admin:
+        raise PermissionDenied()
+    record_audit(
+        actor=actor,
+        action=AuditEvent.Action.VIEW_SENSITIVE,
+        entity=contact,
+        ip_address=ip_address,
+    )
+    return Contact.objects.values_list("citizen_card", flat=True).get(pk=contact.pk)
 
 
 @transaction.atomic
@@ -119,29 +173,36 @@ def record_consent(
 
 @transaction.atomic
 def detect_duplicates(*, contact: Contact) -> list[DuplicateCandidate]:
-    """Flag contacts sharing phone or email (RF-04). Never merges. Channel identities are
-    matched by messaging when an identity is linked (TEE-57)."""
-    matches = Q()
+    """Flag contacts sharing phone or email (RF-04). Returns the open pairs of this contact, which
+    say what the two share now: nothing, once an edit sets them apart. A pair staff decided on stays
+    as it was. Never merges. Channel identities are matched by messaging when an identity is linked
+    (TEE-57)."""
+    matches = Q(pk__in=[])
     if contact.phone_index:
         matches |= Q(phone_index=contact.phone_index)
     if contact.email_index:
         matches |= Q(email_index=contact.email_index)
-    if not matches:
-        return []
-    others = Contact.objects.filter(matches, anonymized_at__isnull=True).exclude(id=contact.id)
-    candidates = []
-    for other in others:
-        reasons = [
-            reason
-            for reason, field in (("PHONE", "phone_index"), ("EMAIL", "email_index"))
-            if getattr(contact, field) and getattr(contact, field) == getattr(other, field)
-        ]
-        first, second = sorted([contact, other], key=lambda c: str(c.id))
-        candidate, _ = DuplicateCandidate.objects.get_or_create(
-            contact_a=first, contact_b=second, defaults={"reasons": reasons}
+    others = Contact.objects.filter(matches, anonymized_at__isnull=True)
+    for other_id in others.exclude(id=contact.id).values_list("id", flat=True):
+        first, second = sorted([contact.id, other_id], key=str)
+        DuplicateCandidate.objects.get_or_create(
+            contact_a_id=first, contact_b_id=second, defaults={"reasons": []}
         )
-        candidates.append(candidate)
-    return candidates
+    pairs = (
+        DuplicateCandidate.objects.filter(
+            Q(contact_a=contact) | Q(contact_b=contact), state=DuplicateCandidate.State.OPEN
+        )
+        .select_related("contact_a", "contact_b")
+        .defer(
+            *selectors.private_contact_fields(path="contact_a"),
+            *selectors.private_contact_fields(path="contact_b"),
+        )
+    )
+    for pair in pairs:
+        shared = selectors.shared_identifiers(first=pair.contact_a, second=pair.contact_b)
+        pair.reasons = shared + [why for why in pair.reasons if why not in ("PHONE", "EMAIL")]
+        pair.save(update_fields=["reasons"])
+    return list(pairs)
 
 
 def resolve_duplicate(

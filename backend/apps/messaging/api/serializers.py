@@ -287,6 +287,10 @@ class LinkSerializer(VersionedSerializer):
     contact = serializers.UUIDField()
 
 
+class IdentityContactSerializer(VersionedSerializer):
+    display_name = serializers.CharField(max_length=200)
+
+
 class ReplyDeadlineField(serializers.DateTimeField):
     def enforce_timezone(self, value):
         if timezone.is_naive(value):

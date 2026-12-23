@@ -15,9 +15,12 @@ from django.db.models import (
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 
+from apps.contacts.selectors import private_contact_fields
 from apps.scheduling.models import NotificationJob
 
 from .models import ChannelIdentity, Conversation, Message
+
+LATEST_FIRST = (F("last_message_at").desc(nulls_last=True), "-id")
 
 
 def inbox(
@@ -30,9 +33,13 @@ def inbox(
         conversations = conversations.filter(channel_identity__channel_account__provider=provider)
     if unread_only:
         conversations = conversations.filter(unread_count__gt=0)
-    return _with_last_message(conversations).order_by(
-        F("last_message_at").desc(nulls_last=True), "-id"
-    )
+    return _with_last_message(conversations).order_by(*LATEST_FIRST)
+
+
+def contact_conversations(*, contact_id: UUID) -> QuerySet[Conversation]:
+    """The conversations linked to one contact, shaped and ordered like the inbox."""
+    conversations = Conversation.objects.filter(channel_identity__contact_id=contact_id)
+    return _with_last_message(conversations).order_by(*LATEST_FIRST)
 
 
 def get_inbox_conversation(*, conversation_id: UUID) -> Conversation:
@@ -42,13 +49,17 @@ def get_inbox_conversation(*, conversation_id: UUID) -> Conversation:
 
 def _with_last_message(conversations: QuerySet[Conversation]) -> QuerySet[Conversation]:
     last = Message.objects.filter(conversation=OuterRef("pk")).order_by("-sent_at", "-id")
-    return conversations.select_related(
-        "assigned_to", "channel_identity__channel_account", "channel_identity__contact"
-    ).annotate(
-        **{
-            f"last_{field}": Subquery(last.values(field)[:1])
-            for field in ("body", "kind", "direction", "state")
-        }
+    return (
+        conversations.select_related(
+            "assigned_to", "channel_identity__channel_account", "channel_identity__contact"
+        )
+        .defer(*private_contact_fields(path="channel_identity__contact"))
+        .annotate(
+            **{
+                f"last_{field}": Subquery(last.values(field)[:1])
+                for field in ("body", "kind", "direction", "state")
+            }
+        )
     )
 
 
@@ -123,6 +134,7 @@ def _attention_projection(rows, *, user):
             "appointment__contact",
             "follow_up_source__task__owner",
         )
+        .defer(*private_contact_fields(path="appointment__contact"))
         .annotate(
             attention_due_at=Coalesce("follow_up_source__task__due_at", "follow_up_source__due_at"),
             attention_mine=Case(

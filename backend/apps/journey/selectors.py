@@ -4,7 +4,7 @@ from django.db.models import Case, QuerySet, When
 from django.shortcuts import get_object_or_404
 
 from apps.contacts.models import Contact
-from apps.contacts.selectors import last_activity
+from apps.contacts.selectors import last_activity, private_contact_fields
 
 from .models import ClinicService, FollowUp, JourneyCard, JourneyStage, Note, StageHistory
 
@@ -12,14 +12,13 @@ STAGE_POSITION = Case(
     *(When(stage=stage, then=position) for position, stage in enumerate(JourneyStage.values))
 )
 
-# Cards and tasks show none of this, and reading the citizen card is an audited action (RNF-09).
-UNREAD = ("contact__phone", "contact__email", "contact__address", "contact__citizen_card")
+PRIVATE = private_contact_fields(path="contact")
 
 
 def _cards() -> QuerySet[JourneyCard]:
     return (
         JourneyCard.objects.select_related("contact", "service_of_interest", "owner")
-        .defer(*UNREAD)
+        .defer(*PRIVATE)
         .annotate(last_activity=last_activity(contact="contact_id"))
     )
 
@@ -49,7 +48,7 @@ def card_history(*, card_id: UUID) -> QuerySet[StageHistory]:
 
 
 def _tasks() -> QuerySet[FollowUp]:
-    return FollowUp.objects.select_related("contact", "owner").defer(*UNREAD)
+    return FollowUp.objects.select_related("contact", "owner").defer(*PRIVATE)
 
 
 def due_follow_ups(
@@ -74,6 +73,10 @@ def active_services() -> QuerySet[ClinicService]:
 
 def get_card(*, card_id: UUID) -> JourneyCard:
     return get_object_or_404(_cards(), id=card_id)
+
+
+def get_contact_card(*, contact_id: UUID) -> JourneyCard:
+    return get_object_or_404(_cards(), contact_id=contact_id)
 
 
 def contact_notes(*, contact_id: UUID) -> QuerySet[Note]:
