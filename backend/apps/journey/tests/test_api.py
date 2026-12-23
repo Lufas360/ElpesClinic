@@ -36,8 +36,6 @@ def test_unknown_stage_is_rejected(staff_client, contact):
 @pytest.mark.parametrize(
     ("method", "path", "body"),
     [
-        ("get", "/api/v1/journey/board", None),
-        ("post", "/api/v1/journey/cards/{card}/move", {"to_stage": "PENDENCIA", "version": 1}),
         ("post", "/api/v1/contacts/{contact}/notes", {"body": "Ligar amanhã"}),
     ],
 )
@@ -60,18 +58,6 @@ def test_notes_list_shows_the_decrypted_body_in_a_paginated_page(staff_client, c
 
     assert page["count"] == 1
     assert page["results"][0]["body"] == "Prefere ser contactada à tarde"
-
-
-def test_changing_the_owner_reaches_its_service_and_is_501_until_built(
-    staff_client, contact, staff
-):
-    response = staff_client.patch(
-        f"/api/v1/journey/cards/{contact.journey_card.id}",
-        {"version": 1, "owner": str(staff.id)},
-        content_type="application/json",
-    )
-
-    assert response.status_code == 501
 
 
 @pytest.mark.parametrize(

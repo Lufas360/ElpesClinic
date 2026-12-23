@@ -210,7 +210,7 @@ class Command(BaseCommand):
                 to_stage=step,
                 source="ATTENDANCE" if attendance else "MANUAL",
                 appointment=appointment if attendance else None,
-                actor=None if attendance else actor,
+                actor=actor,
                 reason=WITHDRAWAL_REASON if step == "DESISTIU" else "",
             )
             card.stage, card.version, card.stage_entered_at = step, card.version + 1, timezone.now()

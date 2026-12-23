@@ -14,6 +14,7 @@ from .serializers import (
     GoogleConnectionStatusSerializer,
     GoogleOAuthStartSerializer,
     MeSerializer,
+    StaffMemberSerializer,
 )
 
 
@@ -24,6 +25,14 @@ class MeView(APIView):
     @extend_schema(responses=MeSerializer, operation_id="me_retrieve")
     def get(self, request):
         return Response(MeSerializer(request.user).data)
+
+
+class StaffListView(APIView):
+    """The people a card or a task can be given to."""
+
+    @extend_schema(responses=StaffMemberSerializer(many=True))
+    def get(self, request):
+        return Response(StaffMemberSerializer(selectors.active_staff(), many=True).data)
 
 
 class GoogleConnectionStatusView(APIView):

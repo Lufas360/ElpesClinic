@@ -1,0 +1,66 @@
+"""Run work on a second database connection, to test what happens when two people act at once.
+Use with `@pytest.mark.django_db(transaction=True)`."""
+
+import queue
+import threading
+import time
+from contextlib import contextmanager
+
+from django.db import connection, connections, transaction
+from django.db.models.signals import post_save
+
+
+def in_thread(work):
+    """Run `work` on its own connection. Returns the thread, its database process and the list
+    that gets its result or its error."""
+    outcome, pids = [], queue.Queue()
+
+    def run():
+        connections.close_all()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_backend_pid()")
+                pids.put(cursor.fetchone()[0])
+            outcome.append(work())
+        except Exception as error:  # the test asserts on it
+            outcome.append(error)
+        finally:
+            connections.close_all()
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    return thread, pids.get(timeout=5), outcome
+
+
+def is_blocked(pid):
+    """Wait until the database process `pid` is really waiting for another transaction."""
+    for _ in range(500):
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = %s AND NOT granted)", [pid]
+            )
+            if cursor.fetchone()[0]:
+                return True
+        time.sleep(0.01)
+    return False
+
+
+def finish(thread):
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+
+
+@contextmanager
+def after_commit_of_next_save(model, work):
+    """In this block, run `work(instance)` as soon as the transaction that first saves a `model`
+    has committed."""
+
+    def saved(instance, **_):
+        post_save.disconnect(saved, sender=model)
+        transaction.on_commit(lambda: work(instance))
+
+    post_save.connect(saved, sender=model, weak=False)
+    try:
+        yield
+    finally:
+        post_save.disconnect(saved, sender=model)

@@ -4,20 +4,74 @@ from datetime import datetime
 from uuid import UUID
 
 from django.db import transaction
+from django.db.models import Model
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.accounts.models import User
 from apps.contacts.models import Contact
-from apps.core.errors import DomainError
+from apps.core.errors import ConflictError, DomainError
 from apps.core.models import AuditEvent
 from apps.core.services import record_audit
 from apps.scheduling.models import Appointment
 
+from . import selectors
 from .models import ClinicService, FollowUp, JourneyCard, JourneyStage, Note, StageHistory
 
 
+def _lock_card(card: JourneyCard, expected_version: int) -> JourneyCard:
+    """Lock the contact, then its card: the order booking and attendance use. Refuses a card
+    that left the board and a version someone else already changed. Callers answer with
+    `selectors.get_card` before the lock goes, so nobody else's change is in their answer."""
+    contact = (
+        Contact.objects.select_for_update(no_key=True)
+        .only("archived_at", "anonymized_at", "merged_into")
+        .get(pk=card.contact_id)
+    )
+    current = JourneyCard.objects.select_for_update().get(pk=card.pk)
+    if contact.archived_at or contact.anonymized_at or contact.merged_into_id:
+        raise DomainError({"code": "contact_unavailable", "message": "Contacto indisponível."})
+    if current.version != expected_version:
+        raise ConflictError()
+    return current
+
+
+def _enter_stage(
+    card: JourneyCard,
+    stage: JourneyStage,
+    *,
+    source: StageHistory.Source,
+    actor: User | None,
+    reason: str = "",
+    appointment: Appointment | None = None,
+) -> StageHistory:
+    """Move a locked card and record the step. The audit names the stages, never the reason."""
+    previous = card.stage
+    card.stage, card.stage_entered_at = stage, timezone.now()
+    card.withdrawal_reason = reason if stage == JourneyStage.DESISTIU else ""
+    card.version += 1
+    card.save()
+    history = StageHistory.objects.create(
+        card=card,
+        card_version=card.version,
+        from_stage=previous,
+        to_stage=stage,
+        source=source,
+        appointment=appointment,
+        actor=actor,
+        reason=reason,
+    )
+    record_audit(
+        actor=actor,
+        action=AuditEvent.Action.UPDATE,
+        entity=card,
+        changes={"stage": [previous, stage]},
+    )
+    return history
+
+
+@transaction.atomic
 def move_card(
     *,
     card: JourneyCard,
@@ -27,8 +81,20 @@ def move_card(
     reason: str = "",
 ) -> JourneyCard:
     """Manual move (drag or keyboard, RNF-07). Compare-and-swap; writes StageHistory.
-    Moving to DESISTIU requires `reason` (stored as withdrawal_reason, RF-07)."""
-    raise NotImplementedError("TEE-58")
+    Moving to DESISTIU requires `reason` (stored as withdrawal_reason, RF-07). Appointments
+    never change with it (R-STATE-STAGE)."""
+    reason = reason.strip()
+    if to_stage not in JourneyStage.values:
+        raise ValidationError({"to_stage": "Etapa desconhecida."})
+    if to_stage == JourneyStage.DESISTIU and not reason:
+        raise ValidationError({"reason": "Indique o motivo da desistência."})
+    card = _lock_card(card, expected_version)
+    if card.stage == to_stage:
+        raise DomainError({"code": "same_stage", "message": "O contacto já está nesta etapa."})
+    _enter_stage(
+        card, JourneyStage(to_stage), source=StageHistory.Source.MANUAL, actor=actor, reason=reason
+    )
+    return selectors.get_card(card_id=card.id)
 
 
 @transaction.atomic
@@ -41,41 +107,59 @@ def apply_attendance(*, appointment: Appointment, actor: User | None = None) -> 
     card = JourneyCard.objects.select_for_update().filter(contact_id=appointment.contact_id).first()
     if card is None or card.stage != JourneyStage.PRIMEIRA_CONSULTA_MARCADA:
         return None
-    previous = card.stage
-    card.stage = JourneyStage.REALIZADA if appointment.state == "ATTENDED" else JourneyStage.FALTOU
-    card.stage_entered_at = timezone.now()
-    card.version += 1
-    card.save()
-    history = StageHistory.objects.create(
-        card=card,
-        card_version=card.version,
-        from_stage=previous,
-        to_stage=card.stage,
-        source="ATTENDANCE",
+    return _enter_stage(
+        card,
+        JourneyStage.REALIZADA if appointment.state == "ATTENDED" else JourneyStage.FALTOU,
+        source=StageHistory.Source.ATTENDANCE,
         appointment=appointment,
         actor=actor,
     )
-    record_audit(
-        actor=actor,
-        action=AuditEvent.Action.UPDATE,
-        entity=card,
-        changes={"stage": [previous, card.stage]},
-    )
-    return history
 
 
+def _set_reference(card: JourneyCard, field: str, value: Model | None, actor: User) -> JourneyCard:
+    """Point `field` of a locked card at `value` and audit the ids. Repeating the current value
+    changes nothing."""
+    before, after = getattr(card, f"{field}_id"), value.pk if value else None
+    if before != after:
+        setattr(card, field, value)
+        card.version += 1
+        card.save()
+        record_audit(
+            actor=actor,
+            action=AuditEvent.Action.UPDATE,
+            entity=card,
+            changes={field: [str(before) if before else None, str(after) if after else None]},
+        )
+    return selectors.get_card(card_id=card.id)
+
+
+def _lock_active(row: Model) -> bool:
+    """Whether a staff member or service is still active; retiring it now waits for this change.
+    Taken after the contact, as follow-ups do."""
+    rows = type(row).objects.select_for_update(no_key=True)
+    return rows.filter(pk=row.pk, is_active=True).exists()
+
+
+@transaction.atomic
 def set_service_of_interest(
     *, card: JourneyCard, service: ClinicService | None, expected_version: int, actor: User
 ) -> JourneyCard:
     """A new interest replaces the old one on the same card (RF-05). Compare-and-swap."""
-    raise NotImplementedError("TEE-58")
+    card = _lock_card(card, expected_version)
+    if service and not _lock_active(service):
+        raise DomainError({"code": "service_unavailable", "message": "Serviço indisponível."})
+    return _set_reference(card, "service_of_interest", service, actor)
 
 
+@transaction.atomic
 def assign_owner(
     *, card: JourneyCard, owner: User | None, expected_version: int, actor: User
 ) -> JourneyCard:
     """Set or clear the staff member responsible for the card. Compare-and-swap."""
-    raise NotImplementedError("TEE-58")
+    card = _lock_card(card, expected_version)
+    if owner and not _lock_active(owner):
+        raise DomainError({"code": "owner_unavailable", "message": "Responsável indisponível."})
+    return _set_reference(card, "owner", owner, actor)
 
 
 def add_note(*, contact_id: UUID, body: str, author: User) -> Note:

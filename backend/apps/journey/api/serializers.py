@@ -3,7 +3,7 @@ from rest_framework import serializers
 from rest_framework.exceptions import NotFound
 
 from apps.accounts.models import User
-from apps.contacts.models import Contact
+from apps.contacts.models import Contact, LeadSource
 from apps.core.api.serializers import VersionedSerializer
 from apps.journey.models import (
     ClinicService,
@@ -23,8 +23,12 @@ class ClinicServiceSerializer(serializers.ModelSerializer):
 
 class CardSerializer(serializers.ModelSerializer):
     contact_name = serializers.CharField(source="contact.display_name", read_only=True)
-    service_of_interest = ClinicServiceSerializer(read_only=True)
-    owner_name = serializers.CharField(source="owner.display_name", default=None, read_only=True)
+    contact_source = serializers.ChoiceField(
+        source="contact.source", choices=LeadSource.choices, read_only=True
+    )
+    last_activity_at = serializers.DateTimeField(source="contact.last_activity_at", read_only=True)
+    service_of_interest = ClinicServiceSerializer(read_only=True, allow_null=True)
+    owner_name = serializers.CharField(source="owner", allow_null=True, read_only=True)
 
     class Meta:
         model = JourneyCard
@@ -32,6 +36,8 @@ class CardSerializer(serializers.ModelSerializer):
             "id",
             "contact",
             "contact_name",
+            "contact_source",
+            "last_activity_at",
             "stage",
             "stage_entered_at",
             "service_of_interest",
@@ -40,11 +46,12 @@ class CardSerializer(serializers.ModelSerializer):
             "withdrawal_reason",
             "version",
         ]
+        read_only_fields = fields
 
 
 class MoveCardSerializer(VersionedSerializer):
     to_stage = serializers.ChoiceField(choices=JourneyStage.choices)
-    reason = serializers.CharField(required=False, allow_blank=True, default="")
+    reason = serializers.CharField(required=False, allow_blank=True, default="", max_length=500)
 
     def validate(self, attrs):
         if attrs["to_stage"] == JourneyStage.DESISTIU and not attrs["reason"].strip():
@@ -81,9 +88,21 @@ class OwnerQuerySerializer(serializers.Serializer):
 
 
 class StageHistorySerializer(serializers.ModelSerializer):
+    actor_name = serializers.CharField(source="actor", allow_null=True, read_only=True)
+
     class Meta:
         model = StageHistory
-        fields = ["id", "from_stage", "to_stage", "source", "actor", "reason", "occurred_at"]
+        fields = [
+            "id",
+            "from_stage",
+            "to_stage",
+            "source",
+            "actor",
+            "actor_name",
+            "reason",
+            "occurred_at",
+        ]
+        read_only_fields = fields
 
 
 class NoteSerializer(serializers.ModelSerializer):
