@@ -7,15 +7,15 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
-from django.db import close_old_connections, connection, transaction
+from django.db import close_old_connections, connection
 from django.utils import timezone
 from django_tasks_db.models import DBTaskResult
-from psycopg import sql as postgres_sql
 
 from apps.accounts.models import User
 from apps.contacts.models import ANONYMIZED_NAME, Contact
 from apps.core.errors import ConflictError
 from apps.core.models import AuditEvent
+from apps.core.tests.races import finish, in_thread, is_blocked
 from apps.integrations.errors import ProviderRejected, ProviderUnavailable
 from apps.journey.models import FollowUp
 from apps.messaging import models, services
@@ -518,76 +518,34 @@ def test_old_manual_follow_up_worker_and_new_dispatch_complete_without_deadlock(
 def test_requester_link_and_recovery_contact_upgrade_do_not_deadlock(
     dispatch_source, monkeypatch, staff
 ):
+    """The recovery holds the contact when it reaches the requester, who is linking that contact.
+    The link takes the contact first too, so it waits there and holds nothing the recovery needs."""
     source, _ = fail(dispatch_source, monkeypatch)
     _, identity, _, appointment, _ = source
     services.unlink_identity(identity=identity, expected_version=identity.version, actor=staff)
     identity.refresh_from_db()
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT conname FROM pg_constraint "
-            "WHERE conrelid = 'messaging_channelidentity'::regclass "
-            "AND confrelid = 'contacts_contact'::regclass AND contype = 'f'"
-        )
-        contact_fk = cursor.fetchone()[0]
-    routing, contact_checked, owner_locked = Event(), Event(), Event()
-
-    def worker():
-        close_old_connections()
-        observed = False
-        try:
-            with connection.cursor() as cursor:
-                cursor.execute("SET lock_timeout = '5s'")
-
-            def observe(execute, sql, params, many, context):
-                nonlocal observed
-                first_owner_lock = (
-                    not observed
-                    and 'FROM "accounts_user"' in sql
-                    and ("FOR UPDATE" in sql or "FOR NO KEY UPDATE" in sql)
-                )
-                if first_owner_lock:
-                    observed = True
-                    routing.set()
-                    assert contact_checked.wait(timeout=10)
-                result = execute(sql, params, many, context)
-                if first_owner_lock:
-                    owner_locked.set()
-                return result
-
-            with connection.execute_wrapper(observe):
-                return ensure(source).task_id
-        finally:
-            connection.close()
+    linking = []
 
     def link():
-        close_old_connections()
-        try:
-            assert routing.wait(timeout=10)
-            with transaction.atomic():
-                with connection.cursor() as cursor:
-                    cursor.execute("SET lock_timeout = '5s'")
-                services.link_identity(
-                    identity=identity,
-                    contact_id=appointment.contact_id,
-                    expected_version=identity.version,
-                    actor=staff,
-                )
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        postgres_sql.SQL("SET CONSTRAINTS {} IMMEDIATE").format(
-                            postgres_sql.Identifier(contact_fk)
-                        )
-                    )
-                contact_checked.set()
-                assert owner_locked.wait(timeout=10)
-            return True
-        finally:
-            connection.close()
+        return services.link_identity(
+            identity=identity,
+            contact_id=appointment.contact_id,
+            expected_version=identity.version,
+            actor=staff,
+        )
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        recovering, linking = pool.submit(worker), pool.submit(link)
-        assert recovering.result(timeout=15)
-        assert linking.result(timeout=15)
+    def observe(execute, sql, params, many, context):
+        locks_owner = 'FROM "accounts_user"' in sql and "FOR NO KEY UPDATE" in sql
+        if locks_owner and not linking:
+            linking.append(in_thread(link))
+            assert is_blocked(linking[0][1])
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(observe):
+        assert ensure(source).task_id
+    ((thread, _, outcome),) = linking
+    finish(thread)
+    assert outcome[0].contact_id == appointment.contact_id
     assert FollowUp.objects.get().owner_id == staff.id
     identity.refresh_from_db()
     assert identity.contact_id == appointment.contact_id and identity.link_state == "LINKED"

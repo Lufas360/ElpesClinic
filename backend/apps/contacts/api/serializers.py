@@ -1,7 +1,9 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import validate_email
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from apps.contacts import selectors
 from apps.contacts.models import ConsentRecord, Contact, DuplicateCandidate, LeadSource
 from apps.contacts.normalize import normalize_email, normalize_phone
 from apps.core.api.serializers import VersionedSerializer
@@ -59,6 +61,7 @@ class ContactSummarySerializer(serializers.ModelSerializer):
             "stage",
             "service_of_interest",
             "last_activity_at",
+            "version",
         ]
 
 
@@ -148,13 +151,34 @@ class ConsentSerializer(serializers.ModelSerializer):
 class DuplicateSerializer(serializers.ModelSerializer):
     contact_a = ContactSummarySerializer(read_only=True)
     contact_b = ContactSummarySerializer(read_only=True)
+    reasons = serializers.SerializerMethodField(help_text="What the two share now")
+    version = serializers.IntegerField(
+        read_only=True, help_text="Grows with every change to either contact or its card"
+    )
 
     class Meta:
         model = DuplicateCandidate
-        fields = ["id", "contact_a", "contact_b", "reasons", "state", "detected_at"]
+        fields = ["id", "contact_a", "contact_b", "reasons", "state", "detected_at", "version"]
+        read_only_fields = fields
+
+    @extend_schema_field(
+        serializers.ListField(
+            child=serializers.ChoiceField(choices=DuplicateCandidate.Reason.choices)
+        )
+    )
+    def get_reasons(self, pair: DuplicateCandidate) -> list[str]:
+        return selectors.shared_identifiers(first=pair.contact_a, second=pair.contact_b)
+
+    def to_representation(self, pair: DuplicateCandidate) -> dict:
+        for side in ("contact_a", "contact_b"):
+            getattr(pair, side).last_activity = getattr(pair, f"{side}_last_activity")
+        return super().to_representation(pair)
 
 
-class DuplicateResolveSerializer(serializers.Serializer):
+class DuplicateResolveSerializer(VersionedSerializer):
     decision = serializers.ChoiceField(
         choices=[DuplicateCandidate.State.NOT_DUPLICATE, DuplicateCandidate.State.MERGED]
+    )
+    keep = serializers.UUIDField(
+        required=False, help_text="The contact that stays; required to merge"
     )

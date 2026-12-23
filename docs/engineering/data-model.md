@@ -63,8 +63,8 @@ It revises the TEE-39 model (`docs/engineering/data-model/onda-model.json`) afte
 | `source` | `LeadSource`: LANDING_PAGE, WEBSITE_FORM, META_LEAD_FORM, WHATSAPP, INSTAGRAM, MESSENGER, MANUAL, GT_IMPORT | first touch (RF-03) |
 | `campaign` | FK Campaign, null | first touch |
 | `entered_at` | DateTime | entry date; differs from `created_at` for imports (RF-23) |
-| `last_activity_at` | DateTime | when the contact was created. What pages show as "Última atividade", and retention (RGPD §3.1), is the latest of this and what happened with them: messages in linked conversations, appointments booked, moved, cancelled or attended (also in Google, if the change is synced while they are still ahead), stage history, tasks, notes and consent decisions (`contacts.selectors.last_activity`). An appointment that expires or is exported, and a sync that finds an old or cancelled event again, are not activity |
-| `merged_into` | FK self, null | manual merges only (RF-04) |
+| `last_activity_at` | DateTime | when the contact was created. What pages show as "Última atividade", and retention (RGPD §3.1), is the latest of this and what happened with them: messages in linked conversations, appointments booked, moved, cancelled or attended (also in Google, if the change is synced while they are still ahead), stage history, tasks, notes and consent decisions (`contacts.selectors.last_activity`). An appointment that expires or is exported, a sync that finds an old or cancelled event again, and a merge are not activity |
+| `merged_into` | FK self, null | manual merges only (RF-04); always the contact that is still in the list, also after a second merge |
 | `archived_at`, `anonymized_at` | DateTime, null | |
 | `created_by` | FK User, null | |
 | `version` | PosInt | |
@@ -92,8 +92,17 @@ Constraints: an anonymized contact has no phone, email, citizen card, address or
 | `contact_a`, `contact_b` | FK Contact | stored ordered, `contact_a < contact_b`; the pair is unique |
 | `reasons` | Array of PHONE, EMAIL, NAME, CHANNEL_IDENTITY | what the two share, up to date until staff decide |
 | `state` | OPEN, NOT_DUPLICATE, MERGED | default OPEN |
+| `kept` | FK Contact, null | who stayed: one of the pair when `state` is MERGED, otherwise null |
 | `decided_by` | FK User, null | |
 | `detected_at`, `decided_at` | DateTime, `decided_at` null | |
+
+Merging (`contacts.services.resolve_duplicate`) can't be undone. Staff choose which contact stays and send the pair's version that their page showed. It adds the versions of both contacts and their cards, so a correction to any of them since then conflicts.
+
+- Appointments, conversations, tasks, notes and lead submissions move to the contact that stays. It gets the details it lacks, and its first touch becomes that of whoever came first.
+- Its card goes as far along the board as either was, with the time they got there, and gets an active owner and service if it has none. Desistiu stays only when it was their latest step; the merge itself (`source = MERGE`) is not a step of theirs.
+- Consents and stage history can't change, so they stay with the other contact and are read together with this one (`contact_consents`, `card_history`, `last_activity`).
+- An id that a page or a link still has reads the contact that stayed (`survivor`, looked up in the statement that reads the rows, because the next merge can come right after it; the record, which takes several, reads them all from one snapshot, `get_record`), and a booking, an import from Google or a new consent decision with it is for that one. Changes to the other one are refused.
+- A merge locks the tables of Google connections and calendars first, so that nobody uses or adds one before it ends, then phones and emails, contacts, appointments and cards. A job or a consent that waited for it looks everything up again, after every merge (`follow_merge`).
 
 ## journey
 
@@ -127,7 +136,7 @@ Indexes: `(stage, stage_entered_at)`, `(owner, stage)`.
 | `card_version` | PosInt | unique with `card` |
 | `from_stage` | `JourneyStage`, null | |
 | `to_stage` | `JourneyStage` | |
-| `source` | MANUAL, LEAD_INTAKE, ATTENDANCE, IMPORT | |
+| `source` | MANUAL, LEAD_INTAKE, ATTENDANCE, IMPORT, MERGE | |
 | `appointment` | FK Appointment, null | required when `source = ATTENDANCE` (RF-11) |
 | `actor` | FK User, null | null for system changes |
 | `reason` | Text | |
@@ -182,7 +191,7 @@ Indexes: `due_at` where OPEN, `(owner, state, due_at)`, `(contact, state)`.
 | `service` | FK ClinicService, null | |
 | `created_by` | FK User | |
 | `state` | `AppointmentState`: CONFIRMED, CANCELLED, ATTENDED, NO_SHOW, EXPIRED | RF-11; default CONFIRMED. Never derived from Google RSVP (R-ATTENDANCE) |
-| `is_first_consultation` | Bool | the appointment whose outcome moves the card (RF-11); at most one per contact that isn't cancelled |
+| `is_first_consultation` | Bool | the appointment whose outcome moves the card (RF-11), marked once Google has it; at most one per contact that isn't cancelled |
 | `starts_at`, `ends_at` | DateTime | `ends_at > starts_at` |
 | `time_zone` | Char(64) | default `Europe/Lisbon` |
 | `client_request_key` | UUID | unique; makes create retries idempotent (R-PROVIDER-WRITES) |
@@ -432,7 +441,7 @@ The background job queue (`django-tasks`) adds its own tables.
 
 ## Open questions (defaults in force until decided)
 
-1. **Which appointment is the first consultation?** Default: the service sets `is_first_consultation` when a card in NOVO_CONTACTO, PENDENCIA or ACOMPANHAMENTO gets an appointment and the contact has no ATTENDED or NO_SHOW appointment; staff can correct it. A replacement after cancellation also qualifies while the card remains PRIMEIRA_CONSULTA_MARCADA, provided no active first consultation or recorded outcome exists.
+1. **Which appointment is the first consultation?** Default: the service sets `is_first_consultation` when a card in NOVO_CONTACTO, PENDENCIA or ACOMPANHAMENTO gets an appointment and the contact has no ATTENDED or NO_SHOW appointment; staff can correct it. It does so when Google has the appointment, through the booking or a later export: a reservation that Google refused, or hasn't confirmed yet, isn't the first, and the next booking can be. A replacement after cancellation also qualifies while the card remains PRIMEIRA_CONSULTA_MARCADA, provided no active first consultation or recorded outcome exists.
 2. **Does "Confirmado" mean booked or confirmed by the patient?** Default: booked and synced. The patient's reply lives in `Message.appointment_reply`.
 3. **Retention of message bodies** (not listed in RGPD §1.2). Default: kept in plain text and anonymized with the contact.
 4. **Budget level for RF-28.** Default: no campaign tables beyond `Campaign` until the client reconfirms.

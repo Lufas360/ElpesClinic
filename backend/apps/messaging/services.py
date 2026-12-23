@@ -10,13 +10,15 @@ from zoneinfo import ZoneInfo
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import F, Q
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, ParseError, PermissionDenied, ValidationError
 
 from apps.accounts.models import User
+from apps.contacts.merging import ContactMerged, follow_merge
 from apps.contacts.models import ConsentRecord, Contact, LeadSource
 from apps.contacts.normalize import normalize_phone
-from apps.contacts.selectors import find_by_phone, get_contact, has_opted_out, has_reminder_opt_out
+from apps.contacts.selectors import find_by_phone, has_opted_out, has_reminder_opt_out
 from apps.contacts.services import create_contact
 from apps.core.errors import ConflictError, DomainError
 from apps.core.models import AuditEvent
@@ -725,7 +727,8 @@ def link_identity(
 ) -> ChannelIdentity:
     """Staff link (or relink) an identity to a contact (TEE-8). Compare-and-swap on version;
     the conversation and its messages stay where they are. Audited as LINK."""
-    contact = get_contact(contact_id=contact_id)
+    # Locked, so a merge or erasure under way can't leave the conversation with someone gone.
+    contact = get_object_or_404(Contact.objects.select_for_update(no_key=True), id=contact_id)
     if contact.anonymized_at or contact.merged_into_id:
         raise DomainError(
             {"code": "contact_unavailable", "message": "Este contacto já não pode ser ligado."}
@@ -1308,8 +1311,10 @@ def _lock_notification(*, job_id):
         .get(id=appointment_id)
     )
     job = NotificationJob.objects.select_for_update().get(id=job_id)
-    if job.appointment_id != appointment.id or appointment.contact_id != contact_id:
+    if job.appointment_id != appointment.id:
         raise ConflictError()
+    if appointment.contact_id != contact_id:
+        raise ContactMerged()
     return appointment, job
 
 
@@ -1388,6 +1393,7 @@ def _refresh_notification_outcome(job, appointment, *, now):
     return job
 
 
+@follow_merge
 def reconcile_notification_outcome(*, job_id: UUID, now: datetime) -> NotificationJob:
     """Recover expired claims, then reflect their durable outcome; never resend an unknown call."""
     reconcile_interrupted_dispatches(now=now)
@@ -1466,6 +1472,7 @@ def _notification_template(job, identity):
     return selected[0]
 
 
+@follow_merge
 def dispatch_notification(*, job: NotificationJob) -> NotificationJob:
     """Admit a current system notification, commit its claim, then call the provider."""
     now = timezone.now()
@@ -1594,6 +1601,7 @@ def _notification_follow_up_owner(job, appointment):
     return None
 
 
+@follow_merge
 @transaction.atomic
 def ensure_notification_follow_up(*, job_id: UUID) -> NotificationFollowUp | None:
     """Create/recover staff work, never send. Serialize with manual source creation.
@@ -1601,13 +1609,8 @@ def ensure_notification_follow_up(*, job_id: UUID) -> NotificationFollowUp | Non
     Contact precedes appointment/job/source; no Message lock or Message FK write
     here. Manual source and classification writes also take Contact first.
     """
-    contact_id = NotificationJob.objects.values_list("appointment__contact_id", flat=True).get(
-        id=job_id
-    )
-    contact = Contact.objects.select_for_update(no_key=True).get(id=contact_id)
     appointment, job = _lock_notification(job_id=job_id)
-    if appointment.contact_id != contact.id:
-        raise ConflictError()
+    contact = appointment.contact
     if not appointment.calendar_id:
         return None
     source = NotificationFollowUp.objects.select_for_update().filter(job=job).first()

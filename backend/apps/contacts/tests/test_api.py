@@ -64,13 +64,6 @@ def test_invalid_phone_is_a_field_error(staff_client):
     assert "phone" in response.json()["error"]["details"]
 
 
-def test_unbuilt_operations_answer_501(staff_client):
-    response = staff_client.get("/api/v1/duplicates")
-
-    assert response.status_code == 501
-    assert response.json()["error"]["code"] == "not_implemented"
-
-
 def test_consents_list_is_built(staff_client, contact):
     assert staff_client.get(f"/api/v1/contacts/{contact.id}/consents").json() == []
 

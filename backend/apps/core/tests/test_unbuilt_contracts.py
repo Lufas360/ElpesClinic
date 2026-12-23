@@ -15,9 +15,7 @@ UNBUILT = [
     "apps.campaigns.selectors.campaign_summary",
     "apps.campaigns.selectors.submissions_to_review",
     "apps.campaigns.services.process_meta_lead",
-    "apps.contacts.selectors.open_duplicates",
     "apps.contacts.services.anonymize_contact",
-    "apps.contacts.services.resolve_duplicate",
 ]
 
 

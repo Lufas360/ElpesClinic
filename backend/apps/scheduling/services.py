@@ -18,6 +18,7 @@ from django.utils import timezone
 
 from apps.accounts.models import GoogleCalendarConnection, GoogleCalendarSelection, User
 from apps.contacts.models import Contact
+from apps.contacts.selectors import surviving_id
 from apps.contacts.services import create_contact
 from apps.core.crypto import blind_index
 from apps.core.errors import ConflictError, DomainError
@@ -57,8 +58,8 @@ def book_appointment(
     client_request_key: uuid.UUID,
     actor: User,
 ) -> Appointment:
-    """Create, sync to Google, mark the first consultation (data-model.md Q1) and move the card
-    to PRIMEIRA_CONSULTA_MARCADA when it is one. Schedules the confirmation (RF-13)."""
+    """Create, sync to Google and, once Google has it, mark the first consultation (data-model.md
+    Q1) and move the card to PRIMEIRA_CONSULTA_MARCADA. Schedules the confirmation (RF-13)."""
     failure = None
     if bool(contact_id) == bool(contact_name):
         raise DomainError("Escolha um contacto ou indique um novo nome.")
@@ -67,12 +68,17 @@ def book_appointment(
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", [str(client_request_key)])
         previous = Appointment.objects.filter(client_request_key=client_request_key).first()
+        if previous:  # a merge needs this lock too, so the contact doesn't change from here on
+            _lock_change_owner(previous)
+            previous.refresh_from_db()
         if previous and bool(contact_name) != bool(previous.booking_contact_name):
             raise ConflictError("Esta chave de marcação já foi usada com outros dados.")
         if contact_name and previous:
             if previous.booking_contact_name != contact_name:
                 raise ConflictError("Esta chave de marcação já foi usada com outros dados.")
             contact_id = previous.contact_id
+        elif previous:  # sent again after a merge, it is still the same booking
+            contact_id = surviving_id(contact_id=contact_id)
         personal_connection = None
         personal_calendar_id = None
         if previous and previous.personal_connection_id:
@@ -126,7 +132,8 @@ def book_appointment(
         contact = (
             get_object_or_404(
                 Contact.objects.select_for_update(),
-                id=contact_id,
+                # Looked up under the calendar's lock, which a merge takes first (RF-04).
+                id=surviving_id(contact_id=contact_id),
                 archived_at__isnull=True,
                 anonymized_at__isnull=True,
                 merged_into__isnull=True,
@@ -164,25 +171,11 @@ def book_appointment(
             _available_booking(
                 calendar, personal_connection, personal_calendar_id, starts_at, ends_at
             )
-            card = JourneyCard.objects.select_for_update().filter(contact=contact).first()
-            first = (
-                card is not None
-                and card.stage
-                in {"NOVO_CONTACTO", "PENDENCIA", "ACOMPANHAMENTO", "PRIMEIRA_CONSULTA_MARCADA"}
-                and not Appointment.objects.filter(contact=contact)
-                .exclude(state="CANCELLED")
-                .filter(is_first_consultation=True)
-                .exists()
-                and not Appointment.objects.filter(
-                    contact=contact, state__in=["ATTENDED", "NO_SHOW"]
-                ).exists()
-            )
             try:
                 with transaction.atomic():
                     appointment = Appointment.objects.create(
                         **values,
                         google_recurring_event_id="",
-                        is_first_consultation=first,
                         client_request_key=client_request_key,
                         booking_contact_name=contact_name,
                     )
@@ -204,7 +197,7 @@ def book_appointment(
             Calendar.objects.select_for_update().get(id=calendar_id)
         else:
             GoogleCalendarConnection.objects.select_for_update().get(id=personal_connection.id)
-        Contact.objects.select_for_update().get(id=contact_id)
+        _lock_contact(appointment.id)
         appointment = Appointment.objects.select_for_update().get(id=appointment.id)
         if appointment.google_event_id:
             # A later change may be pending/failed. Replaying its original booking must
@@ -255,34 +248,58 @@ def book_appointment(
                 )
             appointment.sync_state, appointment.sync_error = "SYNCED", None
             appointment.last_synced_at = timezone.now()
+            _mark_first_consultation(appointment, actor)
             appointment.save()
             _history(appointment, "CREATED", actor)
             record_audit(actor=actor, action=AuditEvent.Action.CREATE, entity=appointment)
             _queue_confirmation(appointment, actor)
-            # Booking is an explicit staff action; attendance remains its own transition.
-            if appointment.is_first_consultation:
-                card = JourneyCard.objects.select_for_update().filter(contact=contact).first()
-                if card and card.stage in {"NOVO_CONTACTO", "PENDENCIA", "ACOMPANHAMENTO"}:
-                    previous = card.stage
-                    card.stage, card.stage_entered_at = (
-                        JourneyStage.PRIMEIRA_CONSULTA_MARCADA,
-                        timezone.now(),
-                    )
-                    card.version += 1
-                    card.save()
-                    StageHistory.objects.create(
-                        card=card,
-                        card_version=card.version,
-                        from_stage=previous,
-                        to_stage=card.stage,
-                        source="MANUAL",
-                        appointment=appointment,
-                        actor=actor,
-                        reason="Marcação da primeira consulta.",
-                    )
     if failure:
         raise _provider_failure(failure)
     return appointment
+
+
+def _lock_contact(appointment_id) -> None:
+    """Lock whoever an appointment is with now: after a merge, the contact that stayed. The caller
+    holds a calendar or a Google connection, which keeps merges out."""
+    contacts = Contact.objects.select_for_update(of=("self",)).only("id")
+    contacts.get(appointments=appointment_id)
+
+
+def _mark_first_consultation(appointment, actor) -> None:
+    """Google has just taken this booking: if it is the contact's first consultation (data-model.md
+    Q1), mark it and move the card. Decided now and not when it was reserved, because Google may
+    refuse a reservation, and then the next booking is the first. The caller holds the contact and
+    saves the appointment."""
+    card = JourneyCard.objects.select_for_update().filter(contact=appointment.contact_id).first()
+    if card is None or card.stage not in {
+        "NOVO_CONTACTO",
+        "PENDENCIA",
+        "ACOMPANHAMENTO",
+        "PRIMEIRA_CONSULTA_MARCADA",
+    }:
+        return
+    others = Appointment.objects.filter(contact=appointment.contact_id).exclude(id=appointment.id)
+    if others.filter(
+        Q(is_first_consultation=True) & ~Q(state="CANCELLED") | Q(state__in=["ATTENDED", "NO_SHOW"])
+    ).exists():
+        return
+    appointment.is_first_consultation = True
+    # Booking is an explicit staff action; attendance remains its own transition.
+    if card.stage != JourneyStage.PRIMEIRA_CONSULTA_MARCADA:
+        previous = card.stage
+        card.stage, card.stage_entered_at = JourneyStage.PRIMEIRA_CONSULTA_MARCADA, timezone.now()
+        card.version += 1
+        card.save()
+        StageHistory.objects.create(
+            card=card,
+            card_version=card.version,
+            from_stage=previous,
+            to_stage=card.stage,
+            source="MANUAL",
+            appointment=appointment,
+            actor=actor,
+            reason="Marcação da primeira consulta.",
+        )
 
 
 def _draft(appointment, *, include_booker=False):
@@ -575,7 +592,7 @@ def record_attendance(
             GoogleCalendarConnection.objects.select_for_update().get(
                 id=appointment.personal_connection_id
             )
-        Contact.objects.select_for_update().get(id=appointment.contact_id)
+        _lock_contact(appointment.id)
         row = Appointment.objects.select_for_update().get(id=appointment.id)
         if row.state == target and expected_version in {row.version, row.version - 1}:
             return row
@@ -904,6 +921,7 @@ def export_backend_appointment(
     failure = None
     with transaction.atomic():
         Calendar.objects.select_for_update().get(id=target_calendar_id)
+        _lock_contact(appointment_id)
         row = Appointment.objects.select_for_update().get(id=appointment_id)
         if row.version != expected_version or row.pending_change != intent:
             raise ConflictError()
@@ -963,6 +981,8 @@ def export_backend_appointment(
             row.save(update_fields=["sync_state", "sync_error", "updated_at"])
             failure = error
         else:
+            if not row.google_event_id:  # a booking that Google refused before
+                _mark_first_consultation(row, actor)
             row.calendar = target
             row.google_recurring_event_id = event.recurring_event_id
             row.google_event_id, row.google_etag = event.event_id, event.etag
@@ -1017,9 +1037,13 @@ def import_google_event(
 ) -> Appointment:
     """Import only an explicitly selected live clinic event for an existing contact."""
     with transaction.atomic():
+        # Before the calendar, as in a booking: a merge locks both tables in that order, and
+        # PostgreSQL opens this one to save an appointment, even without a personal connection.
+        GoogleCalendarConnection.objects.select_for_update().filter(user=actor).first()
         calendar = get_object_or_404(
             Calendar.objects.select_for_update(), id=calendar_id, is_active=True
         )
+        contact_id = surviving_id(contact_id=contact_id)  # under that lock, as in a booking
         _lock_google_import_event(calendar.google_calendar_id, google_event_id)
         existing = Appointment.objects.filter(
             calendar=calendar, google_event_id=google_event_id
@@ -1090,6 +1114,7 @@ def import_personal_google_event(
             user=actor,
             state=GoogleCalendarConnection.State.CONNECTED,
         )
+        contact_id = surviving_id(contact_id=contact_id)  # under that lock, as in a booking
         selection = get_object_or_404(
             GoogleCalendarSelection.objects.select_for_update(),
             id=calendar_id,

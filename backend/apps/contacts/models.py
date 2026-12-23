@@ -210,6 +210,9 @@ class DuplicateCandidate(UUIDModel):
     contact_b = models.ForeignKey(Contact, on_delete=models.PROTECT, related_name="+")
     reasons = ArrayField(models.CharField(max_length=20, choices=Reason.choices))
     state = models.CharField(max_length=15, choices=State.choices, default=State.OPEN)
+    kept = models.ForeignKey(
+        Contact, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
     decided_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
@@ -222,6 +225,12 @@ class DuplicateCandidate(UUIDModel):
                 name="duplicate_pair_ordered", condition=Q(contact_a__lt=F("contact_b"))
             ),
             models.UniqueConstraint(fields=["contact_a", "contact_b"], name="duplicate_pair_once"),
+            models.CheckConstraint(
+                name="duplicate_merged_keeps_one_of_the_pair",
+                condition=Q(state="MERGED", kept__isnull=False)
+                & (Q(kept=F("contact_a")) | Q(kept=F("contact_b")))
+                | ~Q(state="MERGED") & Q(kept__isnull=True),
+            ),
         ]
         indexes = [
             models.Index(fields=["detected_at"], name="duplicate_open", condition=Q(state="OPEN")),

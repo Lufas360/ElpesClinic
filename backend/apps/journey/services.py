@@ -50,10 +50,13 @@ def _enter_stage(
     actor: User | None,
     reason: str = "",
     appointment: Appointment | None = None,
+    entered_at: datetime | None = None,
 ) -> StageHistory:
-    """Move a locked card and record the step. The audit names the stages, never the reason."""
+    """Move a locked card and record the step. The audit names the stages, never the reason.
+    `entered_at` is for a merged card, which only catches up with where the person already was
+    and may be there itself."""
     previous = card.stage
-    card.stage, card.stage_entered_at = stage, timezone.now()
+    card.stage, card.stage_entered_at = stage, entered_at or timezone.now()
     card.withdrawal_reason = reason if stage == JourneyStage.DESISTIU else ""
     card.version += 1
     card.save()
@@ -67,12 +70,13 @@ def _enter_stage(
         actor=actor,
         reason=reason,
     )
-    record_audit(
-        actor=actor,
-        action=AuditEvent.Action.UPDATE,
-        entity=card,
-        changes={"stage": [previous, stage]},
-    )
+    if previous != stage:
+        record_audit(
+            actor=actor,
+            action=AuditEvent.Action.UPDATE,
+            entity=card,
+            changes={"stage": [previous, stage]},
+        )
     return history
 
 
@@ -136,6 +140,31 @@ def _set_reference(card: JourneyCard, field: str, value: Model | None, actor: Us
             changes={field: [str(before) if before else None, str(after) if after else None]},
         )
     return selectors.get_card(card_id=card.id)
+
+
+def merge_cards(*, kept: Contact, left: Contact, actor: User) -> None:
+    """One person, one card (RF-05): the card of `kept` goes as far along the board as either
+    was, since when they got there, and gets the interest and owner it lacks. Desistiu stays only
+    when it was their latest step. Called by contacts.resolve_duplicate, which holds both contacts;
+    the other card keeps its steps, and `selectors.card_history` shows them too, with the merge."""
+    cards = JourneyCard.objects.select_for_update().filter(contact__in=[kept, left]).order_by("id")
+    card, other = sorted(cards, key=lambda row: row.contact_id == left.id)
+    ahead = max(card, other, key=lambda row: selectors.last_step(card=row))
+    if ahead.stage != JourneyStage.DESISTIU:  # an earlier withdrawal no longer counts
+        order = [JourneyStage.DESISTIU, *JourneyStage.values]
+        ahead = min(card, other, key=lambda row: (-order.index(row.stage), row.stage_entered_at))
+    _enter_stage(
+        card,
+        JourneyStage(ahead.stage),
+        source=StageHistory.Source.MERGE,
+        actor=actor,
+        reason=ahead.withdrawal_reason,
+        entered_at=ahead.stage_entered_at,
+    )
+    for field in ("service_of_interest", "owner"):
+        theirs = getattr(other, field)
+        if theirs and getattr(card, field) is None and _lock_active(theirs):
+            _set_reference(card, field, theirs, actor)
 
 
 def _lock_active(row: Model) -> bool:

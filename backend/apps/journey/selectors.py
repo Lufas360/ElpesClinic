@@ -1,10 +1,12 @@
+from datetime import datetime
 from uuid import UUID
 
-from django.db.models import Case, QuerySet, When
+from django.db.models import Case, Q, QuerySet, Subquery, When
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 
 from apps.contacts.models import Contact
-from apps.contacts.selectors import last_activity, private_contact_fields
+from apps.contacts.selectors import last_activity, private_contact_fields, survivor
 
 from .models import ClinicService, FollowUp, JourneyCard, JourneyStage, Note, StageHistory
 
@@ -39,12 +41,21 @@ def board(*, owner_id: UUID | None = None, service_id: UUID | None = None) -> Qu
 
 
 def card_history(*, card_id: UUID) -> QuerySet[StageHistory]:
-    """Every step of one card, newest first."""
+    """Every step of the person a card is about, newest first. After a merge both cards show the
+    same: the steps of all their contacts."""
+    contact = Coalesce("contact__merged_into", "contact")
+    stayed = Subquery(JourneyCard.objects.filter(pk=card_id).values(stayed=contact))
     return (
-        StageHistory.objects.filter(card_id=card_id)
+        StageHistory.objects.filter(Q(card__contact=stayed) | Q(card__contact__merged_into=stayed))
         .select_related("actor")
-        .order_by("-card_version")
+        .order_by("-occurred_at", "-card_version", "id")
     )
+
+
+def last_step(*, card: JourneyCard) -> datetime:
+    """When the person last moved on the board. A merge moves a card, not the person."""
+    steps = card_history(card_id=card.id).exclude(source=StageHistory.Source.MERGE)
+    return steps.values_list("occurred_at", flat=True).first() or card.stage_entered_at
 
 
 def _tasks() -> QuerySet[FollowUp]:
@@ -63,7 +74,7 @@ def due_follow_ups(
     if owner_id is not None:
         tasks = tasks.filter(owner_id=owner_id)
     if contact_id is not None:
-        tasks = tasks.filter(contact_id=contact_id)
+        tasks = tasks.filter(contact_id=survivor(contact_id=contact_id))
     return tasks.order_by("due_at", "id")
 
 
@@ -82,11 +93,8 @@ def get_contact_card(*, contact_id: UUID) -> JourneyCard:
 def contact_notes(*, contact_id: UUID) -> QuerySet[Note]:
     """One contact's notes, newest first; an unknown contact is a 404, not an empty list."""
     get_object_or_404(Contact.objects.only("id"), pk=contact_id)
-    return (
-        Note.objects.filter(contact_id=contact_id)
-        .select_related("author")
-        .order_by("-created_at", "-id")
-    )
+    notes = Note.objects.filter(contact_id=survivor(contact_id=contact_id))
+    return notes.select_related("author").order_by("-created_at", "-id")
 
 
 def get_follow_up(*, follow_up_id: UUID) -> FollowUp:

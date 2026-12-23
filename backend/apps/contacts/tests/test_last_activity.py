@@ -328,8 +328,9 @@ def test_a_change_made_in_google_counts_once(staff_client, staff, old_contact, g
 @pytest.mark.parametrize("what", ["cancelled here", "over", "over, then deleted", "exported"])
 def test_what_only_a_sync_wrote_is_not_activity(staff_client, staff, old_contact, google, what):
     """Google's side of an appointment that is over or cancelled; nobody talked to the contact."""
-    if what == "exported":
+    if what == "exported":  # again; the first time Google has a booking, it can move the card
         appointment_change(old_contact, staff, LONG_AGO)
+        Appointment.objects.update(google_event_id="fictional-event-that-is-gone")
         appointment = Appointment.objects.get()
         export_backend_appointment(
             appointment_id=appointment.id,

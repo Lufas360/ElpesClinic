@@ -67,6 +67,7 @@ class StageHistory(UUIDModel):
         LEAD_INTAKE = "LEAD_INTAKE", "Entrada de lead"
         ATTENDANCE = "ATTENDANCE", "Presença na consulta"
         IMPORT = "IMPORT", "Importação"
+        MERGE = "MERGE", "Fusão de contactos"
 
     card = models.ForeignKey(JourneyCard, on_delete=models.PROTECT, related_name="history")
     card_version = models.PositiveIntegerField()

@@ -45,9 +45,12 @@ class ContactListView(ListAPIView):
 
 
 class ContactDetailView(APIView):
+    """Reading an old link shows the contact that stayed; only that one can be changed."""
+
     @extend_schema(responses=ContactDetailSerializer)
     def get(self, request, contact_id):
-        return Response(ContactDetailSerializer(selectors.get_contact(contact_id=contact_id)).data)
+        contact = selectors.get_record_contact(contact_id=contact_id)
+        return Response(ContactDetailSerializer(contact).data)
 
     @extend_schema(request=ContactUpdateSerializer, responses=ContactDetailSerializer)
     def patch(self, request, contact_id):
@@ -79,7 +82,7 @@ class CitizenCardView(APIView):
     @extend_schema(request=None, responses=CitizenCardSerializer)
     def post(self, request, contact_id):
         value = services.reveal_citizen_card(
-            contact=selectors.get_contact(contact_id=contact_id),
+            contact=selectors.get_record_contact(contact_id=contact_id),
             actor=request.user,
             ip_address=client_ip(request),
         )
@@ -89,9 +92,8 @@ class CitizenCardView(APIView):
 class ConsentListView(APIView):
     @extend_schema(responses=ConsentSerializer(many=True))
     def get(self, request, contact_id):
-        consents = selectors.contact_consents(
-            contact_id=selectors.get_contact(contact_id=contact_id).id
-        )
+        selectors.get_contact(contact_id=contact_id)  # an unknown one is a 404
+        consents = selectors.contact_consents(contact_id=contact_id)
         return Response(ConsentSerializer(consents, many=True).data)
 
     @extend_schema(request=ConsentSerializer, responses={201: ConsentSerializer})
@@ -121,9 +123,11 @@ class DuplicateResolveView(APIView):
     def post(self, request, duplicate_id):
         data = DuplicateResolveSerializer(data=request.data)
         data.is_valid(raise_exception=True)
+        answer = dict(data.validated_data)
         candidate = services.resolve_duplicate(
             candidate=selectors.get_duplicate(duplicate_id=duplicate_id),
-            decision=data.validated_data["decision"],
+            expected_version=answer.pop("version"),
             actor=request.user,
+            **answer,
         )
         return Response(DuplicateSerializer(candidate).data)
