@@ -57,6 +57,8 @@ export const queryKeys = {
   followUps: ['follow-ups'] as const,
   contacts: (filters: ContactFilters = {}) => ['contacts', contactQuery(filters)] as const,
   contactSearch: (q: string, page: number) => ['contacts', { q, page, page_size: 20 }] as const,
+  board: ['journey-board'] as const,
+  openTasks: ['follow-ups', { page_size: 200 }] as const,
   duplicates: (page: number) => ['duplicates', { page, page_size: 20 }] as const,
   contact: (contactId: string | undefined) => ['contact', contactId] as const,
   contactRecord: (contactId: string) => ['contact-record', contactId] as const,
@@ -158,6 +160,20 @@ export function useContacts(filters: ContactFilters = {}) {
     queryKey: key,
     queryFn: () => readNow(unwrap(api.GET('/api/v1/contacts', { params: { query: key[1] } }))),
     placeholderData: keepShown,
+    ...live,
+  });
+}
+
+/** Everyone in the journey, in the order of the board. */
+export function useBoard() {
+  return useQuery({ queryKey: queryKeys.board, queryFn: () => unwrap(api.GET('/api/v1/journey/board')), ...live });
+}
+
+/** The open tasks of everyone, by due date, so the late ones come first. */
+export function useOpenTasks() {
+  return useQuery({
+    queryKey: queryKeys.openTasks,
+    queryFn: () => unwrap(api.GET('/api/v1/follow-ups', { params: { query: queryKeys.openTasks[1] } })),
     ...live,
   });
 }

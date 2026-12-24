@@ -30,7 +30,7 @@ const destinations = [
   ['dashboard', 'Dashboard', 'Uma visão de cada cuidado.'],
   ['agenda', 'Agenda', 'Calendários'],
   ['mensagens', 'Mensagens', 'Mensagens'],
-  ['jornada', 'Jornada', 'Jornada'],
+  ['jornada', 'Jornada', 'Oportunidades'],
   ['contactos', 'Contactos', 'Contactos'],
   ['campanhas', 'Campanhas', 'Campanhas'],
 ] as const;
@@ -108,7 +108,7 @@ describe('application shell', () => {
     renderApp();
     window.history.replaceState(null, '', '/#jornada');
     fireEvent(window, new HashChangeEvent('hashchange'));
-    expect(screen.getByRole('heading', { level: 1, name: 'Jornada' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Oportunidades' })).toBeInTheDocument();
     window.history.replaceState(null, '', '/#dashboard');
     fireEvent(window, new HashChangeEvent('hashchange'));
     expect(screen.getByRole('heading', { level: 1, name: 'Uma visão de cada cuidado.' })).toBeInTheDocument();

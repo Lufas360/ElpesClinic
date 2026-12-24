@@ -75,11 +75,15 @@ def make_unavailable(contact, how):
 
 
 def test_moving_a_card_records_the_step(staff_client, staff, card):
+    interest = ClinicService.objects.create(code="laser", label="Laser")
+    JourneyCard.objects.filter(id=card.id).update(owner=staff, service_of_interest=interest)
+
     response = move(staff_client, card, "PENDENCIA", reason="  Pediu para ligar amanhã.  ")
 
     assert response.status_code == 200
     body = response.json()
     assert (body["stage"], body["version"], body["withdrawal_reason"]) == ("PENDENCIA", 2, "")
+    assert (body["owner"], body["service_of_interest"]["label"]) == (str(staff.id), "Laser")
     assert body["stage_entered_at"] == "2026-09-24T10:00:00+01:00"
     step = StageHistory.objects.get(card=card)
     assert (step.from_stage, step.to_stage, step.source) == ("NOVO_CONTACTO", "PENDENCIA", "MANUAL")
@@ -197,6 +201,8 @@ def test_moving_a_card_leaves_its_appointment_alone(staff_client, staff, contact
 
 
 def test_the_owner_can_be_set_repeated_and_cleared(staff_client, staff, card):
+    JourneyCard.objects.filter(id=card.id).update(stage="DESISTIU", withdrawal_reason="Adiou.")
+
     assigned = change(staff_client, card, owner=str(staff.id)).json()
     repeated = change(staff_client, card, version=2, owner=str(staff.id)).json()
     cleared = change(staff_client, card, version=2, owner=None).json()
@@ -204,6 +210,9 @@ def test_the_owner_can_be_set_repeated_and_cleared(staff_client, staff, card):
     assert (assigned["owner"], assigned["owner_name"]) == (str(staff.id), "Equipa Receção")
     assert assigned["version"] == repeated["version"] == 2
     assert (cleared["owner"], cleared["owner_name"], cleared["version"]) == (None, None, 3)
+    # Nothing else moves: the board counts the days in a stage from when the card entered it.
+    kept = (cleared["stage"], cleared["withdrawal_reason"], cleared["stage_entered_at"])
+    assert kept == ("DESISTIU", "Adiou.", "2026-09-22T10:00:00+01:00")
     audits = AuditEvent.objects.filter(entity_id=card.id).order_by("occurred_at", "id")
     assert sorted(str(event.changes) for event in audits) == sorted(
         str(changes)
@@ -365,6 +374,24 @@ def test_whoever_is_retired_while_an_assignment_waits_is_not_assigned(contact, s
     assert outcome[0].detail["code"] == f"{field}_unavailable"
     card.refresh_from_db()
     assert (card.owner, card.service_of_interest, card.version) == (None, None, 1)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_card_whose_contact_is_archived_while_the_move_waits_stays(contact, staff):
+    card = contact.journey_card
+
+    with transaction.atomic():
+        Contact.objects.select_for_update().get(id=contact.id)
+        thread, pid, outcome = in_thread(
+            lambda: move_card(card=card, to_stage="PENDENCIA", expected_version=1, actor=staff)
+        )
+        assert is_blocked(pid)
+        Contact.objects.filter(id=contact.id).update(archived_at=timezone.now())
+
+    finish(thread)
+    assert outcome[0].detail["code"] == "contact_unavailable"
+    card.refresh_from_db()
+    assert (card.stage, card.version) == ("NOVO_CONTACTO", 1)
 
 
 @pytest.mark.django_db(transaction=True)

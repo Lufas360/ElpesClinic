@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError, mayNotSee, type Schemas } from '../api/client';
 import { useContacts, useDuplicates, type LeadSource } from '../api/queries';
-import ConnectedBookingForm, { type BookingDraft } from '../calendar/ConnectedBookingForm';
+import ConnectedBookingForm from '../calendar/ConnectedBookingForm';
+import { useBookingDrafts } from '../calendar/useBookingDrafts';
 import { initials } from '../ui/initials';
 import Loaded from '../ui/Loaded';
 import Pagination from '../ui/Pagination';
@@ -32,7 +33,7 @@ export default function ContactsPage({ query, onSearch }: { query: string; onSea
   const [adding, setAdding] = useState(false);
   const [booking, setBooking] = useState<Contact>();
   const [opened, setOpened] = useState<string>();
-  const bookingDrafts = useRef(new Map<string, BookingDraft>());
+  const draftFor = useBookingDrafts();
   const [notice, setNotice] = useState<ReactNode>();
   const everySource = useRef<HTMLButtonElement>(null);
 
@@ -48,12 +49,6 @@ export default function ContactsPage({ query, onSearch }: { query: string; onSea
   // Someone archived or merged the last contacts of the page.
   if (page > 1 && contacts.error instanceof ApiError && contacts.error.status === 404) setPosition({ filters, page: 1 });
 
-  function draftFor({ id }: Contact) {
-    const draft = bookingDrafts.current.get(id) ?? { fields: null, locked: false, name: '' };
-    bookingDrafts.current.set(id, draft);
-    return draft;
-  }
-
   return <section className="work-page" aria-labelledby="contacts-heading">
     <div className="page-heading">
       <div>
@@ -68,6 +63,7 @@ export default function ContactsPage({ query, onSearch }: { query: string; onSea
       <button className={pairing ? undefined : 'active'} type="button" aria-pressed={!pairing} onClick={() => setView('list')}>Todos os contactos</button>
       <button ref={pairsTab} className={pairing ? 'active' : undefined} type="button" aria-pressed={pairing}
         onClick={() => { setNotice(undefined); setView('pairs'); onSearch(''); }}>Possíveis duplicados{pairs.data && !mayNotSee(pairs.error) && ` · ${pairs.data.count}`}</button>
+      <a href="#jornada">Oportunidades</a>
     </div>
     {!pairing && <div className="work-toolbar">
       <div className="toolbar-count">
@@ -110,7 +106,7 @@ export default function ContactsPage({ query, onSearch }: { query: string; onSea
         setSource(undefined); setAdded(contact); setPosition({ filters, page: 1 }); onSearch(contact.display_name);
       }} />}
     {opened && <ContactRecord contactId={opened} onClose={() => setOpened(undefined)} />}
-    {booking && <ConnectedBookingForm key={booking.id} contact={booking} draft={draftFor(booking)} today={lisbonDay()}
+    {booking && <ConnectedBookingForm key={booking.id} contact={booking} draft={draftFor(booking.id)} today={lisbonDay()}
       onDismiss={() => setBooking(undefined)}
       // The search goes with staff to the agenda, which only looks at names.
       onCreated={async (day) => setNotice(<>Consulta marcada para {shownDay(day)}. <a href="#agenda" onClick={() => onSearch('')}>Ver na agenda ↗</a></>)} />}</Refused.Provider>

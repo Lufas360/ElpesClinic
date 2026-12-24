@@ -25,7 +25,6 @@
 .entries span { color: var(--muted); }
 .entries .note-body { color: var(--ink); white-space: pre-wrap; }
 .entries .late { color: var(--ink); }
-.late::before { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #be6c6c; content: ''; }
 
 .booking-form .record-check { display: flex; align-items: center; gap: 10px; min-height: 24px; }
 .booking-form .record-check input { flex: none; width: 18px; height: 18px; accent-color: var(--accent); }

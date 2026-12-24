@@ -82,6 +82,11 @@ The preview still shows six stages. The app uses the seven in RF-06; updating th
 | 54 | A pair that is two people | Staff say so and confirm | The pair leaves the list, and both contacts stay | 7 |
 | 55 | A pair that a colleague corrects or decides meanwhile, or a decision whose answer is lost | Staff decide | The question shows the correction before they decide again, or says that the pair is no longer to decide. After a lost answer the same request can be sent again | 7 |
 | 56 | A conversation without a contact | Staff create one from it | The name starts from the profile and can be changed. The new record opens, and the conversation shows its contact. The contact also opens when only the answer was lost or a colleague was faster | 7 |
+| 57 | Contacts in several stages, one with a late task, one in a stage this page doesn't know | Staff open Jornada | The seven stages in order, each with how many there are. Every card shows name, interest, source, owner and last activity, and says that a task is late. No card is hidden: the unknown stage gets its own column | 8 |
+| 58 | Many cards | Staff search by name or interest, choose a source or an owner, or sort by name | Only matching cards are shown and counted, on the board and as a list, whatever the accents or capitals. Clearing shows everyone again | 8 |
+| 59 | A card | Staff drag it to another stage | It is there at once, and saved once. Dropping it where it was does nothing. If a colleague moved it meanwhile it goes where they put it, and the page says so. After a lost answer the board is read to find out where it is | 8 |
+| 60 | A card | Staff choose "Mover", by keyboard or on a phone, or drag it to Desistiu | A question asks for the stage, and for the reason when they gave up. After the move the focus is on the card, wherever it went. A colleague's reason is never taken for theirs | 8 |
+| 61 | A card | Staff open the contact, book for them, or add a new contact | The same record, booking form and new-contact form as in Contactos open, and the board shows what was saved, whatever it was filtered by | 8 |
 
 ## Checkpoints
 

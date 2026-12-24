@@ -30,6 +30,14 @@ Compact operational overview, counts, upcoming appointment and follow-up queue. 
 
 Top view tabs, pipeline label, count, board/list switch, channel filter and sort. Each stage has a header with its name and count. Cards show the contact, interest, origin and last activity, followed by actions for contact detail, conversation and booking. The board scrolls horizontally. Changing the stage through the contact modal is the current keyboard-friendly alternative to dragging; drag and drop is not implemented in the preview.
 
+The app differs from the preview:
+
+- It has the seven stages of RF-06 and one card per contact, so the button is "Adicionar contacto" and the pipeline label is gone.
+- The card's title is the contact and opens their record, so the preview's "Contacto" line and its first icon give way to "Responsável" and to "Mover". The icon for the conversation waits for links between pages. A late task shows the missed marker and "Tarefa em atraso".
+- The filters are "Origem" (every source, not only channels) and "Responsável". "Limpar filtros" appears after them once a filter or a search is on.
+- Cards move by dragging, and the stage under the card is highlighted. "Mover" opens the shared dialog with the other stages, which is how it works by keyboard and on phones. Desistiu always asks for the reason there.
+- On phones the icons are 44px.
+
 Keep stage and column counts derived from visible records. Production must distinguish a person from their opportunities, including multiple interests for one person; the simple preview fixture model does not implement that domain model.
 
 ### Agenda / Calendários

@@ -1,0 +1,51 @@
+/* The journey board. Geometry from frontend-preview/styles.css. */
+.board-filters { border-top: 1px solid var(--line); padding-top: 12px; }
+.board-filters label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.board-filters select { max-width: 190px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--ink); font: 12px var(--body); }
+.board-filters select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.board-failure { margin: 0 0 16px; }
+
+.pipeline-board { display: flex; align-items: flex-start; gap: 12px; min-height: calc(100vh - 350px); padding-bottom: 20px; overflow-x: auto; }
+.pipeline-board:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.pipeline-column { flex: 1; min-width: 242px; background: var(--surface); }
+.pipeline-column.over { outline: 1px solid var(--accent); outline-offset: -1px; background: var(--wash); }
+.pipeline-column > header { min-height: 65px; margin-bottom: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
+.pipeline-column h3 { display: flex; align-items: center; gap: 7px; font: 600 11px var(--heading); text-transform: uppercase; white-space: nowrap; }
+.pipeline-column header small { display: block; margin-top: 7px; color: var(--muted); font-size: 10px; }
+.stage-dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.stage-dot[data-stage='PENDENCIA'] { background: #aa8546; }
+.stage-dot[data-stage='FALTOU'] { background: #be6c6c; }
+.stage-dot[data-stage='REALIZADA'] { background: #459579; }
+.stage-dot[data-stage='DESISTIU'] { background: #899697; }
+.pipeline-cards { display: flex; flex-direction: column; gap: 9px; }
+.column-empty { padding: 25px 12px; border: 1px dashed var(--line); color: var(--muted); font-size: 11px; text-align: center; }
+
+.opportunity { padding: 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); box-shadow: 0 1px 2px #173c3c06; cursor: grab; }
+.opportunity:hover { border-color: var(--accent); }
+.opportunity[aria-busy='true'] { opacity: .6; cursor: progress; }
+.opportunity dl { margin: 0; }
+.opportunity-name { display: block; width: 100%; margin-bottom: 15px; padding: 0; border: 0; background: none; color: inherit; font: 500 12px/1.5 var(--body); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.opportunity-name:hover { text-decoration: underline; }
+.opportunity-field { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 8px 0; font-size: 10px; }
+.opportunity-field:last-child { min-height: 21px; } /* as with the initials of who is in charge */
+.opportunity-field dt { flex-shrink: 0; width: 62px; color: var(--muted); }
+.opportunity-field dd { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; }
+.opportunity-field dd, .opportunity-field dd > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opportunity .late { margin-top: 10px; font-size: 10px; }
+.opportunity-tools { display: flex; align-items: center; gap: 9px; margin-top: 14px; }
+.opportunity-tools button { display: grid; place-items: center; width: 24px; height: 26px; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--muted); cursor: pointer; }
+.opportunity-tools button:hover { background: var(--wash); color: var(--strong); }
+.opportunity-tools svg { width: 15px; height: 15px; }
+.opportunity-tools > span { margin-left: auto; color: var(--muted); font-size: 9px; }
+.records td .text-action + .text-action { margin-left: 12px; }
+
+@media (max-width: 767px) {
+  .pipeline-board { min-height: 500px; }
+  .pipeline-column { min-width: 250px; }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .opportunity-name { min-height: 44px; margin-bottom: 0; }
+  .opportunity-tools { gap: 0; margin: 6px 0 -8px -14px; }
+  .opportunity-tools button { width: 44px; height: 44px; }
+  .board-filters select { min-height: 40px; }
+}

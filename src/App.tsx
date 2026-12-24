@@ -3,6 +3,7 @@ import type { Schemas } from './api/client';
 import { useMe, useUnreadConversations } from './api/queries';
 import ConnectedAgenda from './calendar/ConnectedAgenda';
 import ContactsPage from './contacts/ContactsPage';
+import JourneyPage from './journey/JourneyPage';
 import HeaderSearch from './header/HeaderSearch';
 import ThemeToggle from './header/ThemeToggle';
 import { ConversationList } from './messaging/ConversationList';
@@ -195,8 +196,9 @@ export default function App({ renderAgenda }: { renderAgenda?: (query: string) =
     };
   }, [page]);
 
+  const searchesContacts = page === 'contactos' || page === 'jornada';
   const currentPage = pages.find(([key]) => key === page) ?? pages[0];
-  const showsRealData = page === 'agenda' || page === 'contactos';
+  const showsRealData = page === 'agenda' || page === 'contactos' || page === 'jornada';
 
   return (
     <div className="app-shell">
@@ -241,8 +243,8 @@ export default function App({ renderAgenda }: { renderAgenda?: (query: string) =
 
       <div className="workspace">
         <header className="topbar frame">
-          <HeaderSearch query={query} onChange={setQuery} contactsOnly={page === 'contactos'}
-            onSubmit={() => { if (page !== 'contactos') window.location.hash = 'agenda'; }} />
+          <HeaderSearch query={query} onChange={setQuery} contactsOnly={searchesContacts}
+            onSubmit={() => { if (!searchesContacts) window.location.hash = 'agenda'; }} />
           <span className="demo-tag">{showsRealData ? 'ESPAÇO DA EQUIPA' : 'DADOS DEMONSTRATIVOS'}</span>
           <ThemeToggle />
           <span className="avatar top-avatar" role="img" aria-label={staff.name}>
@@ -268,6 +270,8 @@ export default function App({ renderAgenda }: { renderAgenda?: (query: string) =
             <Messages />
           ) : page === 'contactos' ? (
             <ContactsPage query={query} onSearch={setQuery} />
+          ) : page === 'jornada' ? (
+            <JourneyPage query={query} onClearQuery={() => setQuery('')} />
           ) : (
             <section className="placeholder frame">
               <p className="eyebrow">ELPES CLINIC / ESPAÇO DA EQUIPA</p>

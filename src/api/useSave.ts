@@ -42,7 +42,8 @@ export function useSave() {
   };
 }
 
-function explain(error: unknown) {
+/** What to tell staff about a save that failed. */
+export function explain(error: unknown) {
   if (mayHaveHappened(error)) return 'Não foi possível confirmar se ficou guardado. Tente novamente.';
   if ((error as ApiError).status === 409) return 'Alguém alterou estes dados entretanto. Reveja-os e tente novamente.';
   return (error as ApiError).message;
