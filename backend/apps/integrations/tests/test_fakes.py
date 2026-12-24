@@ -9,8 +9,6 @@ from apps.integrations import providers
 from apps.integrations.calendar import EventDraft, FakeCalendar
 from apps.integrations.errors import ProviderConflict, ProviderNotFound, ProviderRejected
 from apps.integrations.meta import (
-    CampaignInsight,
-    FakeAds,
     FakeLeads,
     FakeMessaging,
     InboundMessage,
@@ -235,18 +233,6 @@ def test_sync_returns_only_changes_since_the_token():
         calendar_id="c", event_id=first.event_id, etag=first.etag, draft=DRAFT
     )
     assert calendar.sync_events(calendar_id="c", sync_token=page.next_sync_token).events == [moved]
-
-
-def test_fake_ads_adds_up_only_the_days_in_the_requested_range():
-    ads, day1, day2 = FakeAds(), NOW.date(), NOW.date() + timedelta(days=1)
-    ads.add_day(day=day1, insight=CampaignInsight("cmp-1", spend_cents=1000, reach=90, clicks=4))
-    ads.add_day(day=day2, insight=CampaignInsight("cmp-1", spend_cents=500, reach=60, clicks=1))
-
-    first_day = ads.campaign_insights(campaign_ids=["cmp-1", "cmp-2"], start=day1, end=day1)
-    both_days = ads.campaign_insights(campaign_ids=["cmp-1"], start=day1, end=day2)
-
-    assert first_day == [CampaignInsight("cmp-1", 1000, 90, 4)]
-    assert both_days == [CampaignInsight("cmp-1", 1500, 150, 5)]
 
 
 def test_a_request_key_is_scoped_to_its_calendar():

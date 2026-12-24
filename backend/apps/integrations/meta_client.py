@@ -32,7 +32,13 @@ class MetaNotConfigured(ProviderError):
 
 
 def _exchange(
-    host: str, method: str, path: str, headers: dict[str, str], body: bytes | None
+    host: str,
+    method: str,
+    path: str,
+    headers: dict[str, str],
+    body: bytes | None,
+    *,
+    keep_refusals: bool = False,
 ) -> tuple[int, bytes | None]:
     # Fixed HTTPS host and no redirect following keep the bearer token on Meta's origin.
     connection = http.client.HTTPSConnection(host, timeout=10)
@@ -44,12 +50,12 @@ def _exchange(
         connection.request(method, path, body=body, headers=headers)
         response = connection.getresponse()
         status = response.status
-        if status in {401, 403, 429}:
+        if status in {401, 403, 429} and not keep_refusals:
             return status, None
         try:
             return status, response.read()
         except (OSError, http.client.HTTPException) as error:
-            if 400 <= status < 500 and status != 429:
+            if 400 <= status < 500:
                 return status, None
             raise ProviderUnavailable() from error
     except ProviderUnavailable:

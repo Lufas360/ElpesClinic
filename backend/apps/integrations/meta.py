@@ -1,7 +1,6 @@
-"""Meta (WhatsApp Cloud API, Instagram, Messenger, lead forms, Ads) behind interfaces.
+"""Meta (WhatsApp Cloud API, Instagram, Messenger, lead forms) behind interfaces.
 
-TEE-57 implements MetaMessaging, TEE-29 MetaLeads, and the Ads client follows RF-29. Campaign
-writes (RF-28) wait for the client's reconfirmation, so AdsProvider is read-only.
+TEE-57 implements MetaMessaging and TEE-29 MetaLeads. Ad campaigns are in ads.py.
 
 Rules (R-PROVIDER-WRITES, R-SECURITY):
 - Every webhook body is checked with `verify_signature` before anything is stored or parsed.
@@ -13,7 +12,7 @@ import hashlib
 import hmac
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import partial
 from typing import Protocol
@@ -1011,45 +1010,3 @@ class FakeLeads:
         if leadgen_id not in self.leads:
             raise ProviderNotFound(leadgen_id)
         return self.leads[leadgen_id]
-
-
-@dataclass(frozen=True)
-class CampaignInsight:
-    """Meta's numbers for one campaign over a date range (RF-29)."""
-
-    campaign_id: str
-    spend_cents: int
-    reach: int
-    clicks: int
-
-
-class AdsProvider(Protocol):
-    def campaign_insights(
-        self, *, campaign_ids: list[str], start: date, end: date
-    ) -> list[CampaignInsight]: ...
-
-
-class FakeAds:
-    """In-memory AdsProvider. `add_day` records one campaign's numbers for one day; queries add
-    up the days inside [start, end], like Meta's insights with a date range."""
-
-    def __init__(self):
-        self.days: dict[tuple[str, date], CampaignInsight] = {}
-
-    def add_day(self, *, day: date, insight: CampaignInsight) -> None:
-        self.days[(insight.campaign_id, day)] = insight
-
-    def campaign_insights(self, *, campaign_ids, start, end):
-        totals = []
-        for campaign_id in campaign_ids:
-            days = [i for (c, d), i in self.days.items() if c == campaign_id and start <= d <= end]
-            if days:
-                totals.append(
-                    CampaignInsight(
-                        campaign_id,
-                        spend_cents=sum(i.spend_cents for i in days),
-                        reach=sum(i.reach for i in days),
-                        clicks=sum(i.clicks for i in days),
-                    )
-                )
-        return totals

@@ -111,6 +111,11 @@ class Command(BaseCommand):
         campaign, _ = Campaign.objects.get_or_create(
             source_system="LANDING_PAGE", utm_campaign="outono", defaults={"label": "Outono"}
         )
+        ads, _ = Campaign.objects.get_or_create(
+            source_system="META",
+            external_campaign_id="120210000000000900",
+            defaults={"label": "Harmonização no Instagram", "utm_campaign": "harmonizacao"},
+        )
         calendar, _ = Calendar.objects.get_or_create(
             google_calendar_id="dev-clinica@example.invalid", defaults={"label": "Clínica"}
         )
@@ -125,6 +130,7 @@ class Command(BaseCommand):
         return {
             "services": services,
             "campaign": campaign,
+            "ads": ads,
             "calendar": calendar,
             "accounts": accounts,
         }
@@ -133,12 +139,15 @@ class Command(BaseCommand):
         now = timezone.now().replace(minute=0, second=0, microsecond=0)
         today = timezone.localtime(now, LISBON).date()
         for index, (name, stage, source, service) in enumerate(CONTACTS, start=1):
+            campaign = None
+            if source == "LANDING_PAGE":  # whoever wants harmonização came from the ad
+                campaign = reference["ads" if service == "harmonizacao" else "campaign"]
             contact = create_contact(
                 display_name=name,
                 source=source,
                 phone=f"+3519100001{index:02d}",
                 email=f"{name.split()[0].lower()}@exemplo.invalid",
-                campaign_id=reference["campaign"].id if source == "LANDING_PAGE" else None,
+                campaign_id=campaign and campaign.id,
                 service_of_interest=reference["services"][service],
                 actor=reception,
             )

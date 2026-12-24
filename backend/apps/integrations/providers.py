@@ -4,15 +4,15 @@ INTEGRATIONS=fake (development and tests) returns in-memory fakes; INTEGRATIONS=
 real clients, which the feature issues implement. Production refuses fakes (settings.py).
 """
 
+import threading
 from functools import cache
 
 from django.conf import settings
 
+from .ads import AdsProvider, FakeAds
 from .calendar import CalendarProvider, FakeCalendar
 from .google_calendar import GoogleCalendar
 from .meta import (
-    AdsProvider,
-    FakeAds,
     FakeInstagramMessaging,
     FakeLeads,
     FakeMessaging,
@@ -20,6 +20,7 @@ from .meta import (
     LeadsProvider,
     MessagingProvider,
 )
+from .meta_ads import MetaAds
 from .meta_client import MetaMessaging
 
 
@@ -79,12 +80,32 @@ def leads() -> LeadsProvider:
     return FakeLeads() if settings.INTEGRATIONS == "fake" else _live("Meta lead forms (TEE-29)")
 
 
-@cache
+_first_ads = threading.Lock()
+
+
 def ads() -> AdsProvider:
-    return FakeAds() if settings.INTEGRATIONS == "fake" else _live("Meta Ads insights (RF-29)")
+    """One for all: the stand-in keeps its campaigns, so two people who come first at the same time
+    must not get one each."""
+    with _first_ads:
+        return _ads()
+
+
+@cache
+def _ads() -> AdsProvider:
+    if settings.INTEGRATIONS == "fake":
+        if settings.APP_ENV == "development":
+            from apps.core.dev import development_ads
+
+            return development_ads()
+        return FakeAds()
+    return MetaAds(
+        access_token=settings.MARKETING_API_TOKEN,
+        account_id=settings.META_AD_ACCOUNT_ID,
+        version=settings.MARKETING_API_VERSION,
+    )
 
 
 def reset() -> None:
     """Forget cached clients (tests use this to start from empty fakes)."""
-    for provider in (calendar, _messaging, leads, ads):
+    for provider in (calendar, _messaging, leads, _ads):
         provider.cache_clear()

@@ -175,6 +175,9 @@ META_ACCESS_TOKEN = os.environ.get("META_ACCESS_TOKEN") or os.environ.get(
 META_PAGE_ID = os.environ.get("META_PAGE_ID", "")
 META_PAGE_ACCESS_TOKEN = os.environ.get("META_PAGE_ACCESS_TOKEN", "")
 META_GRAPH_VERSION = os.environ.get("META_GRAPH_VERSION", "v22.0")
+MARKETING_API_TOKEN = os.environ.get("MARKETING_API_TOKEN", "")
+META_AD_ACCOUNT_ID = os.environ.get("META_AD_ACCOUNT_ID", "")
+MARKETING_API_VERSION = os.environ.get("MARKETING_API_VERSION", "")
 
 
 def unique_template_keys(pairs):

@@ -355,6 +355,16 @@ def test_transport_timeout_maps_to_unavailable_and_closes_connection(monkeypatch
     assert recorded["closed"] is True
 
 
+def test_transport_keeps_the_status_of_a_refusal_whose_reasons_do_not_arrive(monkeypatch):
+    """Also for the ads client, which reads them: too many requests means that nothing was done."""
+    from apps.integrations.meta_client import _exchange
+
+    for status in (400, 401, 403, 429):
+        _stub_https_connection(monkeypatch, status=status, read_error=TimeoutError("stalled body"))
+        request = ("graph.facebook.com", "POST", "/v27.0/1", {}, b"{}")
+        assert _exchange(*request, keep_refusals=True) == (status, None)
+
+
 def test_transport_preserves_definitive_4xx_status_even_if_body_read_stalls(monkeypatch):
     from apps.integrations.meta_client import MetaMessaging
 

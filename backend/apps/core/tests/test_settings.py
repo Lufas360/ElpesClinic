@@ -9,8 +9,9 @@ import pytest
 BACKEND = Path(__file__).resolve().parents[3]
 
 
-def load_settings(**overrides):
-    """Import the settings module in a clean process with the given environment."""
+def load_settings(then="", **overrides):
+    """Import the settings module in a clean process with the given environment, and `then` run
+    some code."""
     env = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "")}
     base = {
         "SECRET_KEY": "test-only",
@@ -21,7 +22,8 @@ def load_settings(**overrides):
     }
     env.update({k: v for k, v in {**base, **overrides}.items() if v is not None})
     # Point dotenv at nothing so the developer's .env can't fill the gaps.
-    code = "import dotenv; dotenv.load_dotenv = lambda *a, **k: None; import config.settings"
+    code = "import dotenv; dotenv.load_dotenv = lambda *a, **k: None; import config.settings\n"
+    code += then
     return subprocess.run(
         [sys.executable, "-c", code], cwd=BACKEND, env=env, capture_output=True, text=True
     )
@@ -83,6 +85,25 @@ def test_production_refuses_fake_integrations():
     )
 
     assert "Production must use INTEGRATIONS=live" in result.stderr
+
+
+def test_without_its_version_the_ads_connection_is_not_set_up_and_sends_nothing():
+    result = load_settings(
+        then="""
+import django
+django.setup()
+from apps.integrations import meta_ads, providers
+def sent(*args, **kwargs): raise SystemExit("sent")
+meta_ads._exchange = sent
+providers.ads().list_campaigns()
+""",
+        DJANGO_SETTINGS_MODULE="config.settings",
+        INTEGRATIONS="live",
+        MARKETING_API_TOKEN="fictional-token",
+        META_AD_ACCOUNT_ID="9001",
+    )
+
+    assert result.stderr.strip().endswith("MetaNotConfigured")
 
 
 def test_integrations_must_be_fake_or_live():
