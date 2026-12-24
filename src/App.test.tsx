@@ -125,7 +125,7 @@ describe('application shell', () => {
 
   it('offers an honest agenda destination instead of an inert booking action', async () => {
     renderApp();
-    const action = within(screen.getByRole('main')).getByRole('link', { name: 'Ver agenda demonstrativa' });
+    const action = within(screen.getByRole('main')).getByRole('link', { name: 'Ver agenda' });
     expect(action).toHaveAttribute('href', '#agenda');
     fireEvent.click(action);
     await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Calendários' })).toBeInTheDocument());
@@ -140,7 +140,7 @@ describe('application shell', () => {
   });
 
   it('shows the signed-in staff member from the API', async () => {
-    respondWith(200, signedIn);
+    fakeApi({ 'GET /me': signedIn });
     renderApp();
 
     expect(await screen.findByText('Equipa Receção')).toBeInTheDocument();

@@ -26,6 +26,13 @@ Parent contract: [design.md](../../design.md). Current example: [frontend-previe
 
 Compact operational overview, counts, upcoming appointment and follow-up queue. Link each actionable record to the appropriate area. The preview counts are illustrative and independent of its small fixture list; production counts must use the same source and time window as drill-down results.
 
+The app differs from the preview:
+
+- The button at the top is "Ver agenda" instead of "Nova consulta": bookings are made there.
+- The four numbers are links, with the meanings in [the spec](../../specs/features/TEE-32-dashboard.md). While a number isn't known it shows "…", and "—" if it can't be read.
+- "A acompanhar" lists real tasks by date, with the missed marker on late ones, and stays on phones, where the preview hides it.
+- The next appointment says whether Google has it. The contact's name, a task and a card open the shared contact modal.
+
 ### Jornada / Oportunidades
 
 Top view tabs, pipeline label, count, board/list switch, channel filter and sort. Each stage has a header with its name and count. Cards show the contact, interest, origin and last activity, followed by actions for contact detail, conversation and booking. The board scrolls horizontally. Changing the stage through the contact modal is the current keyboard-friendly alternative to dragging; drag and drop is not implemented in the preview.

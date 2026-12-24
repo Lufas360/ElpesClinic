@@ -23,6 +23,26 @@ export function dayAndTime(iso: string) {
   return `${shownDay(lisbonDay(instant))}, ${timeFormat.format(instant)}`;
 }
 
+/** Only the time in Lisbon: "10:00". */
+export const timeOfDay = (iso: string) => timeFormat.format(Date.parse(iso));
+
+/** How many days in Lisbon from `now` to then. Between days, not hours: a day has 23 or 25 of them when
+ * the clock changes. */
+const daysFrom = (now: number, instant: number) => (Date.parse(lisbonDay(instant)) - Date.parse(lisbonDay(now))) / 86_400_000;
+
+/** A day seen from `now`: "Hoje / 24 set", "Amanhã / 25 set" or "segunda-feira / 28 set". */
+export function nearDay(iso: string, now: number) {
+  const instant = Date.parse(iso), days = daysFrom(now, instant);
+  const name = days === 0 ? 'Hoje' : days === 1 ? 'Amanhã' : weekdayFormat.format(instant);
+  return `${name} / ${Number(lisbonDay(instant).slice(8))} ${monthFormat.format(instant).replace('.', '')}`;
+}
+
+/** When something is due, seen from `now`: "Hoje, 16:00", "Amanhã, 10:00" or the day and the time. */
+export function soon(iso: string, now: number) {
+  const days = daysFrom(now, Date.parse(iso));
+  return days === 0 || days === 1 ? `${days ? 'Amanhã' : 'Hoje'}, ${timeOfDay(iso)}` : dayAndTime(iso);
+}
+
 /** When something happened, seen from `now`: "Há 5 min", "Hoje, 09:20", "Ontem, 18:05" or the day. */
 export function since(iso: string, now: number) {
   const instant = Date.parse(iso);
@@ -30,8 +50,7 @@ export function since(iso: string, now: number) {
   if (minutes < 1) return 'Agora';
   if (minutes < 60) return `Há ${minutes} min`;
   const day = lisbonDay(instant);
-  // Between days, not hours: a day has 23 or 25 of them when the clock changes.
-  const daysAgo = (Date.parse(lisbonDay(now)) - Date.parse(day)) / 86_400_000;
+  const daysAgo = -daysFrom(now, instant);
   if (daysAgo > 1) return shownDay(day);
   return `${daysAgo === 1 ? 'Ontem' : 'Hoje'}, ${timeFormat.format(instant)}`;
 }

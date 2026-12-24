@@ -261,7 +261,7 @@ describe('messaging API client', () => {
             role: 'STAFF',
           });
         }
-        return jsonResponse({ ok: true });
+        return jsonResponse({ error: { code: 'not_found', message: 'Não encontrado.', details: {} } }, 404);
       }),
     );
 

@@ -53,6 +53,8 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
   vi.stubGlobal('fetch', vi.fn(async (request: Request) => {
     const url = new URL(request.url); let body: unknown = {};
+    if (url.pathname.endsWith('/journey/board')) body = []; // coming back from Google can show the dashboard
+    if (url.pathname.endsWith('/follow-ups')) body = { count: 0, next: null, previous: null, results: [] };
     if (url.pathname.endsWith('/me')) body = { id: 'staff-test', username: 'staff', display_name: 'Equipa Teste', role: 'STAFF' };
     if (url.pathname.endsWith('/agenda/options')) body = { calendars: [{ id: row.calendar, label: 'Clínica', time_zone: 'Europe/Lisbon' }], personal_calendars: personalConnected ? [{ id: 'personal-row', label: 'Pessoal' }] : [], services: [{ id: 'service-test', label: 'Consulta API' }], contacts: existingContacts, integrations: integrationMode, connection_state: disconnected ? 'DISCONNECTED' : integrationMode === 'fake' ? 'DEMO' : 'CONFIGURED' };
     if (url.pathname.endsWith('/calendar-events')) { body = externalRecords; if (externalFailure) return new Response(JSON.stringify({ error: { code: externalCode, message: 'Falha externa' } }), { status: 500, headers: { 'Content-Type': 'application/json' } }); if (personalRevoked || clinicUnavailable || personalUnavailable) return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json', ...(personalRevoked ? { 'X-Personal-Calendar-Status': 'reconnect_required' } : {}), ...(personalUnavailable ? { 'X-Personal-Calendar-Status': 'unavailable' } : {}), ...(clinicUnavailable ? { 'X-Clinic-Calendar-Status': 'unavailable' } : {}) } }); }

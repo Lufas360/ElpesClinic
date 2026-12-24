@@ -1,0 +1,34 @@
+/* What the dashboard adds to the styles it shares with the preview's shell (src/styles.css). */
+a.stat { color: inherit; text-decoration: none; }
+a.stat .stat-value, a.stat .stat-note { display: block; }
+a.stat:hover { border-color: var(--accent); }
+a.stat:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.appointment h3 button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.appointment h3 button:hover { text-decoration: underline; }
+.appointment.none { display: grid; align-content: center; justify-items: start; gap: 14px; color: var(--muted); font-size: 13px; }
+.followups button { display: grid; min-width: 24px; min-height: 24px; margin-left: auto; place-items: center; border: 0; background: none; color: var(--strong); cursor: pointer; }
+.followups li > div { min-width: 0; overflow-wrap: anywhere; }
+.followups .late { color: var(--ink); }
+.followup-panel > .text-action { margin-top: 10px; font-size: 12px; }
+
+.motion-heading { flex-wrap: wrap; justify-content: space-between; align-items: flex-end; margin-bottom: 20px; }
+.motion-heading::after { display: none; }
+.section-heading.motion-heading h2 { font-size: 20px; }
+.motion-heading p { margin-top: 5px; color: var(--muted); font-size: 12px; }
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.contact-card { display: block; width: 100%; padding: 15px; background: radial-gradient(150% 150% at 0 0, var(--wash), transparent 90%), var(--panel); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color 150ms, transform 150ms; }
+.contact-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+.contact-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card-top { display: flex; align-items: center; gap: 12px; margin-bottom: 19px; }
+.card-top > :nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
+.card-top .avatar { font: 14px/1.5 var(--heading); }
+.card-top strong { display: block; font: 700 16px/1.5 var(--heading); }
+.card-top small { display: block; color: var(--muted); font-size: 11px; }
+.card-top > :last-child { margin-left: auto; color: var(--accent); }
+.card-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+.card-meta + .card-meta { padding-top: 10px; border: 0; }
+
+@media (max-width: 1100px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 767px) { .cards { grid-template-columns: 1fr; } }
+@media (max-width: 767px), (pointer: coarse) { .followups button { min-width: 44px; min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .contact-card, .contact-card:hover { transform: none; transition: none; } }

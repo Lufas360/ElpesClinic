@@ -264,7 +264,7 @@ export function useAgendaOptions() {
   return useQuery({ queryKey: [...queryKeys.agenda, 'options'], queryFn: () => unwrap(api.GET('/api/v1/agenda/options')), retry: false });
 }
 export function useAppointments(start: string, end: string) {
-  return useQuery({ queryKey: [...queryKeys.agenda, 'appointments', start, end], queryFn: () => unwrap(api.GET('/api/v1/appointments', { params: { query: { start, end } } })), retry: false });
+  return useQuery({ queryKey: [...queryKeys.agenda, 'appointments', start, end], queryFn: () => unwrap(api.GET('/api/v1/appointments', { params: { query: { start, end } } })), ...live });
 }
 export function useReconciliationInventory(start: string, end: string) {
   return useQuery({ queryKey: [...queryKeys.agenda, 'reconciliation', start, end], queryFn: () => unwrap(api.GET('/api/v1/appointments/reconciliation', { params: { query: { start, end } } })), retry: false });

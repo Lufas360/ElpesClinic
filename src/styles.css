@@ -1024,8 +1024,6 @@ body:has(:is(.message-reply-dialog, .shared-dialog)[open]) { overflow: hidden; }
   .dashboard-grid {
     grid-template-columns: 1fr;
   }
-
-  .followup-panel { display: none; }
 }
 
 @media (max-width: 1023px) {

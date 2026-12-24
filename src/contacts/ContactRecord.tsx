@@ -17,11 +17,16 @@ type View = (typeof views)[number][0];
 
 /** Everything staff know about one person, the same wherever it is opened from. A link from before a
  * merge shows the contact that stayed, so what follows uses the id that came back. */
-export default function ContactRecord({ contactId, onClose }: { contactId: string; onClose: () => void }) {
+export default function ContactRecord({ contactId, view: first = 'summary', onClose }: {
+  contactId: string;
+  /** What to show first. */
+  view?: View;
+  onClose: () => void;
+}) {
   const record = useContactRecord(contactId);
-  const [view, setView] = useState<View>('summary');
+  const [view, setView] = useState<View>(first);
   // A view stays once it was opened, so that what was typed in it does too.
-  const [opened, setOpened] = useState<readonly View[]>(['summary']);
+  const [opened, setOpened] = useState<readonly View[]>([first]);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState('');
   const edit = useRef<HTMLButtonElement>(null);

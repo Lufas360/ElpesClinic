@@ -3,6 +3,7 @@ import type { Schemas } from './api/client';
 import { useMe, useUnreadConversations } from './api/queries';
 import ConnectedAgenda from './calendar/ConnectedAgenda';
 import ContactsPage from './contacts/ContactsPage';
+import Dashboard from './dashboard/Dashboard';
 import JourneyPage from './journey/JourneyPage';
 import HeaderSearch from './header/HeaderSearch';
 import ThemeToggle from './header/ThemeToggle';
@@ -43,109 +44,6 @@ function Icon({ page }: { page: Page }) {
 function getPage(): Page {
   const route = window.location.hash.slice(1);
   return pages.some(([key]) => key === route) ? (route as Page) : 'dashboard';
-}
-
-function Dashboard() {
-  return (
-    <>
-      <div className="page-heading">
-        <div>
-          <h1>Uma visão de cada cuidado.</h1>
-          <p className="description">
-            Acompanhe o dia, as conversas e o próximo passo de cada contacto.
-          </p>
-        </div>
-        <a className="primary-button" href="#agenda" aria-label="Ver agenda demonstrativa">
-          <span>
-            <Icon page="agenda" /> Ver agenda
-          </span>
-        </a>
-      </div>
-
-      <section className="stats" aria-label="Resumo demonstrativo">
-        {[
-          ['Consultas hoje', '12', '8 confirmadas', ' · 4 por confirmar'],
-          ['Conversas pendentes', '07', '3 canais', ' · uma única caixa'],
-          ['Novos contactos', '18', '+4', ' face à semana anterior'],
-          ['Em acompanhamento', '24', '6 ações', ' previstas para hoje'],
-        ].map(([label, value, emphasis, note]) => (
-          <article className="stat frame" key={label}>
-            <p className="stat-label">
-              {label}
-              <span aria-hidden="true">↗</span>
-            </p>
-            <p className="stat-value">{value}</p>
-            <p className="stat-note">
-              <b>{emphasis}</b>
-              {note}
-            </p>
-          </article>
-        ))}
-      </section>
-
-      <section className="dashboard-grid">
-        <div>
-          <div className="section-heading">
-            <h2>Próxima consulta</h2>
-            <a href="#agenda">Ver agenda ↗</a>
-          </div>
-          <article className="appointment">
-            <div className="appointment-top">
-              <span className="badge">
-                <i className="status-dot" aria-hidden="true" />Confirmada
-              </span>
-              <span className="eyebrow">HOJE / 24 SET</span>
-            </div>
-            <div className="appointment-content">
-              <p className="appointment-time">
-                11:30 <small>30 MIN · CONSULTA</small>
-              </p>
-              <div>
-                <h3>Sofia Almeida</h3>
-                <p>Consulta de avaliação</p>
-                <p>Equipa clínica · Gabinete 01</p>
-              </div>
-            </div>
-            <div className="appointment-footer">
-              <p>
-                Google Calendar <small>Exemplo demonstrativo</small>
-              </p>
-              <a className="secondary-button" href="#agenda">
-                <span>Ver consulta ↗</span>
-              </a>
-            </div>
-          </article>
-        </div>
-
-        <aside className="followup-panel">
-          <div className="section-heading">
-            <h2>A acompanhar</h2>
-          </div>
-          <ol className="followups">
-            {[
-              ['Responder a Mariana', 'WhatsApp · há 5 minutos', 'mensagens'],
-              ['Confirmar consulta', 'Beatriz · hoje, 14:00', 'agenda'],
-              ['Novo pedido do website', 'Consulta de avaliação', 'contactos'],
-              ['Retomar acompanhamento', 'João · primeira consulta', 'jornada'],
-            ].map(([title, detail, page], index) => (
-              <li key={title}>
-                <span className="followup-number" aria-hidden="true">
-                  {String(index + 1).padStart(2, '0')}
-                </span>
-                <div>
-                  <strong>{title}</strong>
-                  <p>{detail}</p>
-                </div>
-                <a href={`#${page}`} aria-label={`Abrir: ${title}`}>
-                  ↗
-                </a>
-              </li>
-            ))}
-          </ol>
-        </aside>
-      </section>
-    </>
-  );
 }
 
 function Messages() {
@@ -198,7 +96,7 @@ export default function App({ renderAgenda }: { renderAgenda?: (query: string) =
 
   const searchesContacts = page === 'contactos' || page === 'jornada';
   const currentPage = pages.find(([key]) => key === page) ?? pages[0];
-  const showsRealData = page === 'agenda' || page === 'contactos' || page === 'jornada';
+  const showsRealData = page !== 'mensagens' && page !== 'campanhas';
 
   return (
     <div className="app-shell">
