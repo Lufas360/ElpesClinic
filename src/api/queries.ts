@@ -57,6 +57,7 @@ export const queryKeys = {
   followUps: ['follow-ups'] as const,
   contacts: (filters: ContactFilters = {}) => ['contacts', contactQuery(filters)] as const,
   contactSearch: (q: string, page: number) => ['contacts', { q, page, page_size: 20 }] as const,
+  campaignSummary: (start: string, end: string) => ['campaign-summary', { start, end }] as const,
   board: ['journey-board'] as const,
   openTasks: ['follow-ups', { page_size: 200 }] as const,
   duplicates: (page: number) => ['duplicates', { page, page_size: 20 }] as const,
@@ -160,6 +161,16 @@ export function useContacts(filters: ContactFilters = {}) {
     queryKey: key,
     queryFn: () => readNow(unwrap(api.GET('/api/v1/contacts', { params: { query: key[1] } }))),
     placeholderData: keepShown,
+    ...live,
+  });
+}
+
+/** Leads and what came of them by campaign, for the days from `start` to `end`. */
+export function useCampaignSummary(start: string, end: string) {
+  const key = queryKeys.campaignSummary(start, end);
+  return useQuery({
+    queryKey: key,
+    queryFn: () => unwrap(api.GET('/api/v1/campaigns/summary', { params: { query: key[1] } })),
     ...live,
   });
 }

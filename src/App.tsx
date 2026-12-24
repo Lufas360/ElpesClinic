@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { Schemas } from './api/client';
 import { useMe, useUnreadConversations } from './api/queries';
 import ConnectedAgenda from './calendar/ConnectedAgenda';
+import CampaignsPage from './campaigns/CampaignsPage';
 import ContactsPage from './contacts/ContactsPage';
 import Dashboard from './dashboard/Dashboard';
 import JourneyPage from './journey/JourneyPage';
@@ -170,11 +171,7 @@ export default function App({ renderAgenda }: { renderAgenda?: (query: string) =
           ) : page === 'jornada' ? (
             <JourneyPage query={query} onClearQuery={() => setQuery('')} />
           ) : (
-            <section className="placeholder frame">
-              <p className="eyebrow">ELPES CLINIC / ESPAÇO DA EQUIPA</p>
-              <h1>{currentPage[1]}</h1>
-              <p>Esta área será implementada num próximo checkpoint.</p>
-            </section>
+            <CampaignsPage />
           )}
         </main>
       </div>

@@ -111,7 +111,13 @@ contact or conversation. Its action remains locked while the outcome is unknown.
 
 ### Campanhas
 
-Landing-page content and intake preview. Publication, approved copy/images, privacy text and CTA require WEB-01. Do not expose implementation details in the public landing page. No public self-booking is implied.
+The app's page shows numbers instead of the preview's landing-page study, which belongs to the public site (WEB-01):
+
+- A period (Este mês, Mês passado, Últimos 90 dias) with its first and last day in words.
+- Three totals in the dashboard's boxes, then a table like the one in Contactos: campaign, source, contacts, and how many booked and came, with their share. A campaign has a line for each source, in the words of Contactos, and an ad has "Meta" beside its name. People without a campaign are under "Sem campanha".
+- A line under the table says what is counted.
+
+The preview: landing-page content and intake preview. Publication, approved copy/images, privacy text and CTA require WEB-01. Do not expose implementation details in the public landing page. No public self-booking is implied.
 
 ## Required states before production
 

@@ -1,0 +1,9 @@
+/* The campaigns page: totals as on the dashboard, a table as in Contactos. */
+.stats.campaign-totals { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 14px; }
+.campaign-table td { vertical-align: baseline; }
+.campaign-table .campaign-name { min-width: 180px; white-space: normal; }
+.campaign-table .number { text-align: right; font-variant-numeric: tabular-nums; }
+.campaign-table td small { display: inline-block; min-width: 40px; margin-left: 6px; color: var(--muted); font-size: 11px; }
+.campaign-table .muted { color: var(--muted); }
+.campaign-note { max-width: 720px; margin-top: 14px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+@media (max-width: 767px) { .work-toolbar.campaign-period { flex-wrap: wrap; } .stats.campaign-totals { gap: 8px; } .campaign-totals .stat { padding: 12px 9px; } .campaign-totals .stat-label { letter-spacing: 0; } }

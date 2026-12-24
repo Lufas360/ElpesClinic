@@ -108,7 +108,7 @@ class Command(BaseCommand):
             code: ClinicService.objects.get_or_create(code=code, defaults={"label": label})[0]
             for code, label in SERVICES
         }
-        Campaign.objects.get_or_create(
+        campaign, _ = Campaign.objects.get_or_create(
             source_system="LANDING_PAGE", utm_campaign="outono", defaults={"label": "Outono"}
         )
         calendar, _ = Calendar.objects.get_or_create(
@@ -122,7 +122,12 @@ class Command(BaseCommand):
             )[0]
             for provider, label in ACCOUNTS
         }
-        return {"services": services, "calendar": calendar, "accounts": accounts}
+        return {
+            "services": services,
+            "campaign": campaign,
+            "calendar": calendar,
+            "accounts": accounts,
+        }
 
     def seed_contacts(self, reception, reference):
         now = timezone.now().replace(minute=0, second=0, microsecond=0)
@@ -133,6 +138,7 @@ class Command(BaseCommand):
                 source=source,
                 phone=f"+3519100001{index:02d}",
                 email=f"{name.split()[0].lower()}@exemplo.invalid",
+                campaign_id=reference["campaign"].id if source == "LANDING_PAGE" else None,
                 service_of_interest=reference["services"][service],
                 actor=reception,
             )

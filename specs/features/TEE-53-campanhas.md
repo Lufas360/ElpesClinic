@@ -29,6 +29,9 @@ Linear: https://linear.app/elpesclinic/issue/TEE-53 · Owner: Luís Henriques ·
 | 3 | People who came minutes before and after midnight in Lisbon at both ends | The same | Whole days in Lisbon, both included | 1 |
 | 4 | The link of an ad with `utm_campaign`, which opens the landing page | Someone fills in the form | They belong to the ad's campaign. If the landing page has a campaign with the same name, `utm_source` decides. A link that says it is from elsewhere, such as a newsletter, is never an ad | 1 |
 | 5 | Two contacts that turn out to be one person | Staff merge them | They count once, with what happened to both | 1 |
+| 6 | Campaigns and sources with people | Staff open Campanhas | A row for each with its numbers and shares, those of one campaign together under its name, and the totals. An ad on Meta is marked as one. A source the page doesn't know is shown as unknown | 2 |
+| 7 | A period | Staff choose another | The days are shown, by the calendar in Lisbon. Until the new numbers come the page says that it is loading: those of one period never stand under another | 2 |
+| 8 | A period that is loading, failed or empty | Staff open it | It says which, and how to try again | 2 |
 
 ## Checkpoints
 

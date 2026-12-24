@@ -577,18 +577,6 @@ button.secondary-button {
   color: var(--strong);
 }
 
-.placeholder {
-  padding: 28px;
-}
-
-.placeholder h1 {
-  margin: 12px 0;
-}
-
-.placeholder > p:last-child {
-  color: var(--muted);
-}
-
 .inbox {
   display: grid;
   min-height: 430px;
