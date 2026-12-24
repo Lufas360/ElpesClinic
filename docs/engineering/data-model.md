@@ -380,7 +380,7 @@ Only calls with a valid signature are stored (R-SECURITY).
 | --- | --- | --- |
 | `source_system` | LANDING_PAGE, WEBSITE, META | |
 | `external_campaign_id` | Char(100), null | unique with `source_system` |
-| `utm_campaign` | Char(150), null | unique with `source_system` |
+| `utm_campaign` | Char(150), null | unique with `source_system`. A form's link names its campaign with it: one of the form's own system or an ad on Meta, which comes first when `utm_source` is Meta or one of its sites, and never when it is anything else |
 | `label` | Char(200) | |
 | `is_active` | Bool | |
 

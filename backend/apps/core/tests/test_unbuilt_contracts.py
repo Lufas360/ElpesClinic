@@ -12,7 +12,6 @@ import pytest
 from apps.core.tests.test_contracts import DOMAIN_APPS, public_functions
 
 UNBUILT = [
-    "apps.campaigns.selectors.campaign_summary",
     "apps.campaigns.selectors.submissions_to_review",
     "apps.campaigns.services.process_meta_lead",
     "apps.contacts.services.anonymize_contact",

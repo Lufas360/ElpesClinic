@@ -25,6 +25,21 @@ CAMPAIGN_SYSTEM = {
     LeadSubmission.Source.META_LEAD_FORM: Campaign.SourceSystem.META,
 }
 
+# How a link says that it is from an ad on Meta: the names of its sites, and the short ones that
+# {{site_source_name}} puts in the link of an ad.
+META_UTM_SOURCES = {
+    "meta",
+    "facebook",
+    "fb",
+    "instagram",
+    "ig",
+    "messenger",
+    "msg",
+    "threads",
+    "th",
+    "an",
+}
+
 
 @dataclass(frozen=True)
 class LeadResult:
@@ -108,6 +123,24 @@ def _replay(submission: LeadSubmission, digest: str) -> LeadResult:
     return LeadResult(submission, created=False)
 
 
+def _campaign_for(source: LeadSubmission.Source, utm: dict) -> Campaign | None:
+    """The running campaign that the link of a form names. An ad on Meta can lead to our own page:
+    its campaign is found too, and comes first when the link says that it is an ad there, but never
+    when it says that it is from elsewhere (RF-29)."""
+    if not utm.get("utm_campaign"):
+        return None
+    systems = [CAMPAIGN_SYSTEM[source], Campaign.SourceSystem.META]
+    said = utm.get("utm_source", "").strip().lower()
+    if said in META_UTM_SOURCES:
+        systems.reverse()
+    elif said:
+        systems.remove(Campaign.SourceSystem.META)
+    named = Campaign.objects.filter(
+        source_system__in=systems, utm_campaign=utm["utm_campaign"], is_active=True
+    )
+    return min(named, key=lambda campaign: systems.index(campaign.source_system), default=None)
+
+
 @transaction.atomic
 def _intake(
     *,
@@ -126,11 +159,7 @@ def _intake(
     user_agent,
 ):
     service = ClinicService.objects.filter(code=service_code, is_active=True).first()
-    campaign = None
-    if utm.get("utm_campaign"):
-        campaign = Campaign.objects.filter(
-            source_system=CAMPAIGN_SYSTEM[source], utm_campaign=utm["utm_campaign"], is_active=True
-        ).first()
+    campaign = _campaign_for(source, utm)
     submission = LeadSubmission.objects.create(
         source=source,
         source_form=source_form,

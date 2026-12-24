@@ -23,7 +23,15 @@ class CampaignSummaryQuerySerializer(serializers.Serializer):
 class CampaignSummarySerializer(serializers.Serializer):
     campaign = serializers.UUIDField(allow_null=True)
     label = serializers.CharField()
-    source = serializers.CharField()
+    source_system = serializers.ChoiceField(
+        choices=Campaign.SourceSystem.choices, allow_null=True, help_text="Where the campaign runs"
+    )
+    external_campaign_id = serializers.CharField(allow_null=True)
+    source = serializers.CharField(
+        allow_null=True,
+        help_text="Where these contacts came from: a LeadSource, or an older code that isn't one "
+        "any more. Null for a campaign without contacts",
+    )
     leads = serializers.IntegerField()
     booked = serializers.IntegerField()
     attended = serializers.IntegerField()
