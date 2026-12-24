@@ -24,6 +24,24 @@ def test_search_omits_unavailable_contacts_and_orders_equal_names_stably():
     assert list(search_contacts()) == sorted([first, second], key=lambda c: c.id) + [last]
 
 
+def test_someone_just_added_comes_first_among_those_a_search_finds(staff_client):
+    same_name = [make_contact("Ana Fictícia") for _ in range(25)]
+    added = max(same_name, key=lambda contact: contact.id)
+    make_contact("Rui Fictício")
+
+    def found(**query):
+        query = {"first": str(added.id), "page_size": 20, **query}
+        response = staff_client.get("/api/v1/contacts", query)
+        return [contact["id"] for contact in response.json()["results"]]
+
+    pages = [found(q="Ana Fictícia", page=page) for page in (1, 2)]
+    assert pages[0][0] == str(added.id)
+    assert [len(page) for page in pages] == [20, 5]
+    assert {*pages[0], *pages[1]} == {str(contact.id) for contact in same_name}
+    assert str(added.id) not in found(q="Rui")
+    assert staff_client.get("/api/v1/contacts", {"first": "ana"}).status_code == 400
+
+
 def test_archived_flag_does_not_restore_merged_or_anonymized_contacts():
     archived = make_contact(archived_at=timezone.now())
     make_contact(merged_into=archived)

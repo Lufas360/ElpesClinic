@@ -49,10 +49,10 @@ The preview still shows six stages. The app uses the seven in RF-06; updating th
 | 21 | An edit that adds a phone or email another contact has, or takes away what two of them shared | Staff save | It is saved, and a possible duplicate is flagged with everything the two share now, or nothing any more. Pairs staff decided on stay as they were | 3 |
 | 22 | A staff member and an administrator | They read or edit the citizen card number | Only the administrator can, and every reading is audited. Staff can read the address, and only the administrator changes it | 3 |
 | 23 | Two contacts for the same person | Staff choose which one stays and merge them | One contact and one card, with the appointments, conversations, tasks, notes, leads and refusals of both, on every page | 4 |
-| 24 | No contacts, no matches, a slow or failed request | Staff open Contactos | Each state is shown, with a way to try again | 5 |
-| 25 | An unlinked conversation | Staff create a contact from it | The contact has the channel as its source, and a WhatsApp number as its phone, and is linked. If the conversation changed meanwhile, or already has a contact, no other contact is created | 3, 5 |
-| 26 | The board on a phone or by keyboard | Staff move a card | It works without dragging | 6 |
-| 27 | A move that fails | Staff drop the card | The card goes back and the reason is shown | 6 |
+| 24 | No contacts, no matches, a slow or failed request | Staff open Contactos | Each state is shown, with a way to try again, also without a connection | 5 |
+| 25 | An unlinked conversation | Staff create a contact from it | The contact has the channel as its source, and a WhatsApp number as its phone, and is linked. If the conversation changed meanwhile, or already has a contact, no other contact is created | 3, 7 |
+| 26 | The board on a phone or by keyboard | Staff move a card | It works without dragging | 8 |
+| 27 | A move that fails | Staff drop the card | The card goes back and the reason is shown | 8 |
 | 28 | Two people who give each other a task at the same moment | Both save | Both tasks are created | 2 |
 | 29 | A contact with a card, conversations and appointments | Staff open the record from any page | It shows the same card, conversations and appointments as the board, the inbox and the agenda, and nobody else's, all from the same moment; a colleague's personal appointment stays private. An appointment on a clinic calendar that is no longer active stays in the record, though the agenda doesn't show that calendar | 3 |
 | 30 | Contacts from several sources, some with an interest | Staff filter the list by source, alone or with a search | Only matching contacts are listed and counted, each with its interest | 3 |
@@ -64,6 +64,11 @@ The preview still shows six stages. The app uses the seven in RF-06; updating th
 | 36 | A booking, an import from Google, a confirmation, a refusal or a link under way | The same contact is merged, and perhaps the one that stays right after | The booking or import ends with the contact that stayed, also when the request waited for the merge, is sent again or uses a calendar connected meanwhile. A booking that Google has, even if only an export got it there, is the first consultation if another one failed or is still under way. The upgrade goes through everyone's bookings by the same rule, in the order in which Google took them. If their first consultation is still on, their card gets the steps it missed, whatever the old rule did with it for another booking, unless staff have moved it since. Someone who has been to any consultation stays in Realizada. The confirmation is sent once and doesn't hold up others; the refusal is not lost; nothing is left with the one that is gone | 4 |
 | 37 | A page that shows a possible duplicate | A colleague corrects one of the two, or its stage or interest, and staff then decide from that page | 409 and nothing changes; after looking again, the decision is accepted | 4 |
 | 38 | A withdrawn contact, 13 months silent, merged into someone still active | The retention rule runs | Neither is due. Once the one that stayed is due, only that one is listed | 4 |
+| 39 | Many contacts | Staff search by name, phone or email, choose a source or change page | The list, its count and its pages show only the matches, from the first page. Until they are there, from the first letter typed, nothing of the list before passes for them. Clearing the filters shows everyone again | 5 |
+| 40 | The new-contact form | Staff save it with a name and, if they have them, a phone, an email, a source and an interest | The contact is created once and the list starts with it, whatever it showed before and however many share the name. A wrong field, also an interest retired while the request waited, says so beside it and keeps what was typed; the retired one stays shown, as unavailable, until staff choose again. Closing with changes asks first | 5 |
+| 41 | A new contact whose answer was lost | Staff confirm the same request | There is one contact, also if in between a colleague changed or merged it, the session ended, a colleague signed in or the interest was retired. Until it is confirmed the form sends nothing else, and no other request passes for it. Only when the answer names a wrong value was nothing saved, and staff can correct it | 5 |
+| 42 | A contact in the list | Staff book an appointment from its row | The booking is for that contact, by the name they have now, also when the list no longer finds them. The page says when, and the list is read again. The form stays open while it saves, whatever the browser does, Back included, also when the page was opened straight from another site, so a refusal is always seen | 5 |
+| 43 | Data on screen | Staff save a change anywhere in the app | Everything shown is read again, so every page agrees. Contactos also reads again when the window gets focus and every 30 seconds, for what colleagues change. When any answer says that the session ended, everything that Contactos and the booking form show is hidden at once, under every filter and in open dialogs too, until it was read again. Nothing typed is lost meanwhile. The older pages and dialogs follow in TEE-34 (test case 13) | 5 |
 
 ## Checkpoints
 
@@ -71,13 +76,15 @@ The preview still shows six stages. The app uses the seven in RF-06; updating th
 2. `tee-58/2-crm-activity`: notes, closing tasks, last activity (logic)
 3. `tee-58/3-contact-edits`: edit contacts, citizen card, contact record, create from a conversation (logic)
 4. `tee-58/4-duplicates`: list and resolve possible duplicates (logic)
-5. `tee-58/5-contactos`: list, shared contact record, create from the inbox (UI)
-6. `tee-58/6-jornada`: board, move by dragging or by menu (UI)
+5. `tee-58/5-contactos`: list, search, source filter, new contact, book from the list, refresh after every change (UI)
+6. `tee-58/6-contact-record`: one contact record, opened from Contactos, the inbox and the agenda (UI)
+7. `tee-58/7-duplicates-page`: possible duplicates and merging, create a contact from the inbox (UI)
+8. `tee-58/8-jornada`: board, move by dragging or by menu (UI)
 
 ## Out of scope and open questions
 
 - What moves a card besides staff on the board stays as decided: recording attendance at the first consultation, the only automatic step (RF-11), and booking that consultation, a manual step of whoever booked it, or of whoever exported it when Google had refused the booking. Importing an event from Google moves no card. Rebooking after a no-show does not move the card; staff move it (data-model.md, question 1).
-- A merge can't be undone, so it names both contacts and asks first (checkpoint 5). It settles one pair: a third contact is listed against the one that stays only if they share a phone or email. When both used WhatsApp, the person has two numbers, and confirmations and reminders ask staff which one to use, as they already do.
+- A merge can't be undone, so it names both contacts and asks first (checkpoint 7). It settles one pair: a third contact is listed against the one that stays only if they share a phone or email. When both used WhatsApp, the person has two numbers, and confirmations and reminders ask staff which one to use, as they already do.
 - Who may correct a stage is still open (requirements.md §6). Until then any signed-in staff member can.
 - Only the administration changes a contact's address, because rgpd-tecnico.md §2 lets staff only read "NIF / Morada de Faturação". If reception should type it, that line has to change first.
 - Correcting the reason of a card that is already in Desistiu means moving it out and back.

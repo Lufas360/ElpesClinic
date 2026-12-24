@@ -3,6 +3,7 @@
 Unbuilt functions raise NotImplementedError (the API answers 501) and name their Linear issue.
 """
 
+import json
 import uuid
 from datetime import datetime
 
@@ -24,12 +25,19 @@ from .merging import ContactMerged, follow_merge
 from .models import ConsentRecord, Contact, DuplicateCandidate, LeadSource
 
 
-def _lock_identifiers(contact_indexes: list[str]) -> None:
+def _lock_identifiers(identifiers: list[str]) -> None:
     """Serialize creators of contacts sharing a phone or email until commit, so duplicate
     detection always sees the other row (RF-04)."""
     with connection.cursor() as cursor:
-        for value in sorted(contact_indexes):
+        for value in sorted(identifiers):
             cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", [value])
+
+
+def _digest(*request) -> str:
+    """Tells a repeated request from another one. Keyed, because the audit it stays in outlives an
+    erased contact (RF-22) and may not give its details away."""
+    values = json.dumps([None if value is None else str(value) for value in request])
+    return blind_index(values, purpose="contact_request")
 
 
 @transaction.atomic
@@ -43,17 +51,43 @@ def create_contact(
     service_of_interest: ClinicService | None = None,
     stage_source: StageHistory.Source = StageHistory.Source.MANUAL,
     actor: User | None = None,
+    contact_id: uuid.UUID | None = None,
 ) -> Contact:
     """Create a contact and its journey card together (RF-02, RF-05), audit it, and flag
-    possible duplicates (RF-04). Phone and email must already be valid."""
+    possible duplicates (RF-04). Phone and email must already be valid. An interest that was
+    retired meanwhile is refused to staff; without an `actor`, the contact is created without it.
+    With a `contact_id` the caller chose, the same request again returns the contact it already
+    created, as it is now (RNF-03)."""
     _lock_identifiers(
         [
-            blind_index(value, purpose=purpose)
-            for value, purpose in ((phone, "phone"), (email, "email"))
-            if value
+            *([str(contact_id)] if contact_id else []),
+            *(
+                blind_index(value, purpose=purpose)
+                for value, purpose in ((phone, "phone"), (email, "email"))
+                if value
+            ),
         ]
     )
+    interest = service_of_interest and service_of_interest.pk
+    asked = {"request": [None, _digest(display_name, source, phone, email, interest)]}
+    if contact_id and Contact.objects.filter(pk=contact_id).exists():
+        first = AuditEvent.objects.filter(
+            action=AuditEvent.Action.CREATE,
+            entity_type=Contact._meta.label_lower,
+            entity_id=contact_id,
+            changes=asked,
+        )
+        if not first.exists():
+            raise ConflictError()
+        return selectors.get_record_contact(contact_id=contact_id)
+    active = ClinicService.objects.select_for_update(no_key=True).filter(is_active=True)
+    if service_of_interest and not active.filter(pk=service_of_interest.pk).exists():
+        if actor:
+            says = "Este interesse já não está disponível."
+            raise ValidationError({"service_of_interest": [says]})
+        service_of_interest = None
     contact = Contact.objects.create(
+        id=contact_id or uuid.uuid4(),
         display_name=display_name,
         source=source,
         phone=phone,
@@ -65,7 +99,12 @@ def create_contact(
     StageHistory.objects.create(
         card=card, card_version=card.version, to_stage=card.stage, source=stage_source, actor=actor
     )
-    record_audit(actor=actor, action=AuditEvent.Action.CREATE, entity=contact)
+    record_audit(
+        actor=actor,
+        action=AuditEvent.Action.CREATE,
+        entity=contact,
+        changes=asked if contact_id else None,
+    )
     detect_duplicates(contact=contact)
     return selectors.get_contact(contact_id=contact.id)
 

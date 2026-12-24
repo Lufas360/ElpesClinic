@@ -1,9 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { ApiProvider } from './api/provider';
 import { createQueryClient } from './api/queryClient';
 import { queryKeys } from './api/queries';
+import { failure, fakeApi, fakeDialogs, later, pageOf } from './test/fakeApi';
+import { wentBack } from './ui/back';
 
 function renderApp(client = createQueryClient()) {
   render(
@@ -21,6 +23,7 @@ function respondWith(status: number, body: unknown) {
   );
 }
 
+const signedIn = { id: '00000000-0000-4000-8000-000000000001', username: 'rececao', display_name: 'Equipa Receção', role: 'STAFF' };
 const signedOut = { error: { code: 'not_authenticated', message: 'Inicie sessão para continuar.', details: {} } };
 
 const destinations = [
@@ -55,17 +58,7 @@ describe('application shell', () => {
   });
 
   it('uses the server unread count in the messaging navigation badge', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (request: Request | string) => {
-        const url = typeof request === 'string' ? request : request.url;
-        const isUnreadRequest = url.includes('/api/v1/conversations/unread');
-        return new Response(JSON.stringify(isUnreadRequest ? { conversations: 4 } : signedOut), {
-          status: isUnreadRequest ? 200 : 401,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }),
-    );
+    fakeApi({ 'GET /me': signedIn, 'GET /conversations/unread': { conversations: 4 } });
     renderApp();
 
     const navigation = screen.getByRole('navigation', { name: 'Navegação principal' });
@@ -87,6 +80,22 @@ describe('application shell', () => {
       expect(navigation.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
       expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
     });
+  });
+
+  it('searches people on Contactos, and shows that page as real data', async () => {
+    const { to } = fakeApi({ 'GET /contacts': pageOf([]), 'GET /me': signedIn, 'GET /conversations/unread': { conversations: 0 } });
+    window.history.replaceState(null, '', '/#contactos');
+    renderApp();
+    await screen.findByText('Ainda não há contactos.');
+    const search = screen.getByRole('searchbox', { name: 'Pesquisar contactos e consultas' });
+    fireEvent.change(search, { target: { value: 'ana' } });
+    fireEvent.submit(screen.getByRole('search', { name: 'Pesquisa de contactos' }));
+
+    expect(window.location.hash).toBe('#contactos');
+    await waitFor(() => expect(to('GET /contacts').at(-1)?.query.q).toBe('ana'));
+    const banner = within(screen.getByRole('banner'));
+    expect(banner.getByText('ESPAÇO DA EQUIPA')).toBeInTheDocument();
+    expect(screen.queryByText(/24 SET 2026/)).not.toBeInTheDocument();
   });
 
   it('opens a destination from a direct hash', () => {
@@ -131,7 +140,7 @@ describe('application shell', () => {
   });
 
   it('shows the signed-in staff member from the API', async () => {
-    respondWith(200, { id: '00000000-0000-4000-8000-000000000001', username: 'rececao', display_name: 'Equipa Receção', role: 'STAFF' });
+    respondWith(200, signedIn);
     renderApp();
 
     expect(await screen.findByText('Equipa Receção')).toBeInTheDocument();
@@ -147,5 +156,130 @@ describe('application shell', () => {
     await waitFor(() => expect(client.getQueryState(queryKeys.me)?.status).toBe('error'));
     expect(screen.getByText('Pré-visualização')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Equipa Elpes' })).toHaveTextContent('EC');
+  });
+});
+
+describe('going back with a dialog open', () => {
+  const back = () => act(async () => {
+    const moved = new Promise((resolve) => { window.addEventListener('popstate', resolve, { once: true }); });
+    window.history.back();
+    await moved;
+    await new Promise((resolve) => { setTimeout(resolve, 20); }); // the app may move on from there
+  });
+
+  /** From the dashboard, or straight from another site. */
+  async function book(answers: Record<string, object> = {}, { from = '/#dashboard' } = {}) {
+    fakeDialogs();
+    fakeApi({
+      'GET /contacts': pageOf([{ id: 'contact-1', display_name: 'Ana Fictícia', source: 'WHATSAPP', service_of_interest: null, last_activity_at: '2026-09-24T08:55:00Z' }]),
+      'GET /me': signedIn,
+      'GET /google-calendar/connection': { state: 'DISCONNECTED' },
+      'GET /agenda/options': { calendars: [{ id: 'calendar-1', label: 'Clínica' }], personal_calendars: [], contacts: [], services: [{ id: 'service-1', label: 'Consulta de avaliação' }], integrations: 'fake', connection_state: 'DEMO' },
+      ...answers,
+    });
+    window.history.replaceState(null, '', from);
+    renderApp();
+    window.location.hash = 'contactos';
+    fireEvent.click(await screen.findByRole('button', { name: 'Marcar consulta para Ana Fictícia' }));
+    const dialog = screen.getByRole('dialog', { name: 'Nova consulta' });
+    await within(dialog).findByRole('option', { name: 'Consulta de avaliação' });
+    return dialog;
+  }
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    window.history.replaceState(null, '', '/');
+    wentBack(); // it only notices where the browser is when that moves
+  });
+
+  it('leaves the dialog first and the page next', async () => {
+    const dialog = await book();
+
+    await back();
+    expect(dialog).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Contactos' })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#contactos');
+
+    // The entry that the dialog had is skipped.
+    await back();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Uma visão de cada cuidado.' })).toBeInTheDocument();
+  });
+
+  it('has one entry for all the dialogs of a page, and links lead away from it', async () => {
+    const dialog = await book();
+    const entries = window.history.length;
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar consulta para Ana Fictícia' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Nova consulta' })).getByRole('button', { name: 'Cancelar' }));
+    expect(window.history.length).toBe(entries);
+
+    await act(async () => {
+      const left = new Promise((resolve) => { window.addEventListener('hashchange', resolve, { once: true }); });
+      fireEvent.click(within(screen.getByRole('navigation', { name: 'Navegação principal' })).getByRole('link', { name: 'Dashboard' }));
+      await left;
+      await new Promise((resolve) => { setTimeout(resolve, 20); }); // it would go back from here
+    });
+    expect(window.location.hash).toBe('#dashboard');
+    expect(screen.getByRole('heading', { level: 1, name: 'Uma visão de cada cuidado.' })).toBeInTheDocument();
+  });
+
+  it('leaves the page scrolled as it is, not as it was when its first dialog opened', async () => {
+    // jsdom doesn't scroll. The browser restores an old position only for entries that ask for it.
+    const push = window.history.pushState.bind(window.history);
+    const restored: unknown[] = [];
+    vi.spyOn(window.history, 'pushState').mockImplementation((...entry) => { restored.push(window.history.scrollRestoration); push(...entry); });
+
+    await book();
+
+    expect(restored).toEqual(['manual']);
+    expect(window.history.scrollRestoration).toBe('auto');
+  });
+
+  it.each([
+    ['from the page before', '/#dashboard'],
+    ['from another site', '/#contactos'], // nothing of the app is below the page
+  ])('keeps one that is saving, so staff see how it ended (%s)', async (_, from) => {
+    const [waiting, answer] = later();
+    const dialog = await book({ 'POST /appointments': waiting }, { from });
+    fireEvent.change(within(dialog).getByLabelText('Hora'), { target: { value: '10:00' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+    await within(dialog).findByRole('button', { name: 'A guardar…' });
+    const left = vi.fn();
+    window.addEventListener('hashchange', left);
+    // Browsers skip an entry from which another was added without a click, and Back would leave.
+    const push = vi.spyOn(window.history, 'pushState');
+    const asked = vi.fn();
+    dialog.addEventListener('cancel', asked);
+
+    await back();
+    await back();
+    expect(push).not.toHaveBeenCalled();
+    expect(asked).toHaveBeenCalledTimes(2);
+    await answer(failure(400, 'domain_error', 'Este horário já não está livre.'));
+
+    expect(await within(dialog).findByText('Este horário já não está livre.')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#contactos');
+    expect(left).not.toHaveBeenCalled();
+    window.removeEventListener('hashchange', left);
+  });
+
+  it('keeps the page under a dialog when the address changes', async () => {
+    const [waiting, answer] = later();
+    const dialog = await book({ 'POST /appointments': waiting });
+    fireEvent.change(within(dialog).getByLabelText('Hora'), { target: { value: '10:00' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+    await within(dialog).findByRole('button', { name: 'A guardar…' });
+    await act(async () => {
+      const changed = new Promise((resolve) => { window.addEventListener('hashchange', resolve, { once: true }); });
+      window.location.hash = 'agenda';
+      await changed;
+    });
+
+    expect(dialog).toBeInTheDocument();
+    expect(window.location.hash).toBe('#contactos');
+    expect(screen.getByRole('heading', { level: 1, name: 'Contactos' })).toBeInTheDocument();
+    await answer(failure(400, 'domain_error', 'Este horário já não está livre.'));
+    expect(await within(dialog).findByText('Este horário já não está livre.')).toBeInTheDocument();
   });
 });

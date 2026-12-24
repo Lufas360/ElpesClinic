@@ -298,6 +298,11 @@ main {
   padding: 24px 22px 35px;
 }
 
+/* Takes the focus when what had it is gone; it is not a control. */
+main:focus {
+  outline: none;
+}
+
 .page-heading {
   display: flex;
   align-items: center;
@@ -342,6 +347,12 @@ h1 {
   font-weight: 600;
   text-transform: uppercase;
   white-space: nowrap;
+}
+
+button.primary-button,
+button.secondary-button {
+  border: 0;
+  background: none;
 }
 
 .primary-button::before,
@@ -523,7 +534,7 @@ h1 {
   color: var(--strong);
 }
 
-.secondary-button:hover > span { background: var(--wash); }
+.secondary-button:hover > span { background: linear-gradient(var(--wash), var(--wash)), var(--panel); }
 
 .followups {
   display: grid;
@@ -843,14 +854,14 @@ h1 {
 .message-contact-action:hover > span, .message-contact-dialog .secondary-button:hover > span { background: var(--surface); }
 .reply-form .secondary-button:hover > span { background: var(--surface); }
 .message-handle-action > span { min-height: 32px; }
-.message-reply-dialog.frame { overflow-y: auto; }
-.message-reply-dialog { --discard-marker: #be6c6c; }
-body:has(.message-reply-dialog[open]) { overflow: hidden; }
-.message-reply-dialog .booking-actions { flex-wrap: wrap; }
+:is(.message-reply-dialog, .shared-dialog).frame { overflow-y: auto; }
+:is(.message-reply-dialog, .shared-dialog) { --discard-marker: #be6c6c; }
+body:has(:is(.message-reply-dialog, .shared-dialog)[open]) { overflow: hidden; }
+:is(.message-reply-dialog, .shared-dialog) .booking-actions { flex-wrap: wrap; }
 .message-reply-dialog .primary-button > span { transition: none; }
 .message-reply-dialog .primary-button:hover > span { background: var(--panel); color: var(--strong); }
 .message-discard-prompt { display: grid; gap: 12px; }
-.message-discard-prompt .booking-actions { margin-top: 0; justify-content: flex-start; }
+.message-discard-prompt .booking-actions { flex-wrap: wrap-reverse; margin-top: 0; justify-content: flex-start; } /* on two rows, the way back is under the finger that asked to leave */
 .message-discard-action { --accent: var(--discard-marker); }
 .message-discard-action > span { color: var(--ink); font-weight: 700; }
 .message-discard-action:hover > span { background: var(--surface); }
@@ -963,7 +974,7 @@ body:has(.message-reply-dialog[open]) { overflow: hidden; }
   padding-top: 12px;
 }
 
-.history-pagination .secondary-button:disabled {
+.history-pagination .secondary-button:is(:disabled, [aria-disabled='true']) {
   cursor: not-allowed;
   opacity: 0.5;
 }

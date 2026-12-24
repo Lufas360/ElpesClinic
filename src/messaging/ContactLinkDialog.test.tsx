@@ -1,12 +1,13 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { api } from '../api/client';
 import { ApiProvider } from '../api/provider';
 import ContactLinkDialog from './ContactLinkDialog';
 
 const showModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
 const close = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'close');
 const rows = [{ id:'contact-1',display_name:'Contacto fictício A',phone:'+1 202 555 0199',email:null },{id:'contact-2',display_name:'Contacto fictício B',phone:null,email:'contacto@example.invalid'}];
-let writes: unknown[], reads: URL[], readFailure: boolean;
+let writes: unknown[], reads: URL[], readFailure: boolean, readPending: boolean;
 let mode: 'ok'|'conflict'|'lost'|'pending';
 let release: (()=>void)|undefined;
 function setup(version=3) {
@@ -16,7 +17,7 @@ function setup(version=3) {
 }
 async function selectContact() { fireEvent.click(await screen.findByRole('radio',{name:/Contacto fictício A/})); }
 beforeEach(()=>{
-  writes=[]; reads=[]; readFailure=false; mode='ok'; release=undefined;
+  writes=[]; reads=[]; readFailure=false; readPending=false; mode='ok'; release=undefined;
   HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
   HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
   vi.stubGlobal('fetch',vi.fn(async(req:Request)=>{
@@ -24,6 +25,7 @@ beforeEach(()=>{
     if(req.method==='GET' && url.pathname.endsWith('/contacts')) {
       reads.push(url);
       if(readFailure) return json({error:{code:'unavailable',message:'Indisponível.'}},503);
+      if(readPending) return new Promise<Response>(()=>{});
       return json({count:21,results:url.searchParams.get('q')==='ausente'?[]:rows,next:url.searchParams.get('page')==='1'?'unused':null,previous:url.searchParams.get('page')==='2'?'unused':null});
     }
     if(req.method==='POST' && url.pathname.endsWith('/identity-1/link')) {
@@ -49,6 +51,32 @@ it('requires explicit contact selection and confirms the existing versioned comm
   await selectContact(); fireEvent.click(screen.getByRole('button',{name:'Confirmar associação'}));
   await screen.findByText('Contacto associado.');
   expect(writes).toEqual([{contact:'contact-1',version:3}]);
+});
+
+it.each([['is under way', false], ['failed', true]])('keeps the contacts, the choice and the focus while a new read of them %s', async (_, fails) => {
+  setup(); await selectContact();
+  const chosen = screen.getByRole('radio', { name: /Contacto fictício A/ });
+  chosen.focus(); readFailure = fails; readPending = !fails;
+  // Any write in the app has what is on screen read again, as when a message that came is marked as read.
+  await api.POST('/api/v1/calendars/sync').catch(() => undefined);
+  await waitFor(() => expect(reads).toHaveLength(2));
+  if (fails) await screen.findByText('Não foi possível pesquisar contactos.');
+  else await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
+
+  expect(chosen).toBeInTheDocument();
+  expect(chosen).toBeChecked();
+  expect(chosen).toHaveFocus();
+  expect(screen.queryByText('A pesquisar contactos…')).not.toBeInTheDocument();
+  for (const name of ['Confirmar associação', 'Página seguinte']) expect(screen.getByRole('button', { name })).toBeEnabled();
+});
+
+it('still shows who was chosen when the answer is lost and nothing can be read any more', async () => {
+  setup(); await selectContact(); mode = 'lost'; readFailure = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar associação' }));
+  await screen.findByText('Não foi possível pesquisar contactos.');
+
+  expect(screen.getByRole('button', { name: 'Confirmar o mesmo pedido' })).toBeEnabled();
+  expect(screen.getByRole('radio', { name: /Contacto fictício A/ })).toBeChecked();
 });
 
 it('searches and pages without writing an association or reusing a previous selection',async()=>{

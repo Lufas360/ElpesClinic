@@ -115,15 +115,24 @@ class ContactSearchSerializer(serializers.Serializer):
         help_text="Name, phone or email",
     )
     source = serializers.ChoiceField(choices=LeadSource.choices, required=False)
+    first = serializers.UUIDField(
+        required=False, help_text="Someone just added: leads the list if it is among those found"
+    )
 
 
 class ContactCreateSerializer(serializers.Serializer):
+    id = serializers.UUIDField(
+        source="contact_id",
+        required=False,
+        help_text="Chosen by the page, so repeating a request whose answer was lost is safe",
+    )
     display_name = serializers.CharField(max_length=200)
     phone = PhoneField(required=False)
     email = EmailField(required=False)
     source = serializers.ChoiceField(choices=LeadSource.choices, default=LeadSource.MANUAL)
+    # One that was retired still confirms the request that asked for it; the service decides.
     service_of_interest = serializers.PrimaryKeyRelatedField(
-        queryset=ClinicService.objects.filter(is_active=True), allow_null=True, required=False
+        queryset=ClinicService.objects.all(), allow_null=True, required=False
     )
 
 

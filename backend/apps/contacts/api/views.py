@@ -32,7 +32,9 @@ class ContactListView(ListAPIView):
         query = ContactSearchSerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
         contacts = selectors.search_contacts(
-            query=query.validated_data["q"], source=query.validated_data.get("source")
+            query=query.validated_data["q"],
+            source=query.validated_data.get("source"),
+            first=query.validated_data.get("first"),
         )
         return self.paginate(request, contacts, ContactSummarySerializer)
 

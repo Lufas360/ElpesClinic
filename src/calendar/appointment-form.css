@@ -6,35 +6,48 @@
   color: var(--ink);
   width: min(520px, calc(100% - 32px));
   max-height: calc(100dvh - 60px);
-  box-shadow: 0 10px 80px var(--glow);
+  box-shadow: 0 10px 80px #183c3c20;
   position: fixed;
 }
+.appointment-dialog.frame::before { top: 5px; left: 5px; }
+.appointment-dialog.frame::after { right: 5px; bottom: 5px; }
 .appointment-dialog::backdrop { background: #153b3b55; backdrop-filter: blur(3px); }
-.booking-inner { padding: 32px; background: radial-gradient(150% 150% at 0 0, var(--wash), transparent 90%); }
+.booking-inner { padding: 32px; border: 1px solid var(--line); background: radial-gradient(150% 150% at 0 0, var(--wash), transparent 90%); box-shadow: inset 0 0 8px var(--glow); }
 .appointment-dialog .booking-close {
-  position: absolute; top: 12px; right: 12px;
+  position: absolute; top: 13px; right: 13px;
   border: 1px solid var(--line); width: 32px; height: 32px;
   font-size: 20px; cursor: pointer;
 }
-.booking-close:hover { background: var(--wash); }
+.booking-close:hover:not(:disabled) { background: var(--wash); }
 .booking-inner h2 { margin: 12px 30px 10px 0; font-size: 24px; line-height: 1.2; text-transform: uppercase; }
 .booking-inner > .eyebrow { font-size: 11px; line-height: 21px; }
+/* Small text inside larger lines, as in the preview: its baseline is lower. */
+.booking-inner > .eyebrow, .booking-note { position: relative; top: 1px; }
 .booking-inner > p:not(.eyebrow) { color: var(--muted); font-size: 13px; }
 .booking-form { display: grid; gap: 15px; margin-top: 24px; }
-.booking-form label { display: grid; gap: 5px; font-size: 12px; min-width: 0; }
+.booking-form label, .form-field { display: grid; gap: 5px; font-size: 12px; min-width: 0; }
+.field-error { color: var(--strong); font-weight: 600; }
+.field-error::before { content: '! '; }
 .booking-form input, .booking-form select {
   width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 0;
   padding: 10px; background: var(--panel); color: var(--ink); font: inherit;
 }
+.booking-form [aria-invalid='true'] { border-color: var(--accent); }
 .booking-form :is(input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.booking-form :is(input, select):disabled { opacity: .7; cursor: not-allowed; }
 .booking-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .booking-note { color: var(--muted); font-size: 11px; line-height: 19.5px; }
 .booking-actions { display: flex; gap: 9px; justify-content: flex-end; margin-top: 8px; }
-.booking-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.booking-actions button:disabled, .booking-close:disabled { opacity: .5; cursor: not-allowed; }
 .booking-error, .booking-notice { padding: 10px; border: 1px solid var(--accent); background: var(--wash); color: var(--strong); font-size: 12px; }
 .booking-notice { margin-bottom: 16px; }
+.booking-form + .booking-notice { margin: 15px 0 0; }
 .booking-error { margin-top: 6px; }
 .sheet-handle { display: none; }
+/* While staff may not see what a dialog is about, NoAccess.tsx says why in its place. */
+.no-access > p + p { margin-top: 10px; }
+.no-access > .booking-actions { margin-top: 20px; }
+.no-access > .booking-notice { margin-top: 16px; }
 @media (max-width: 767px), (pointer: coarse) {
   .appointment-dialog.frame { inset: auto 0 0; margin: 0; width: 100%; max-width: 100%; max-height: calc(100dvh - 48px); border-bottom: 0; }
   .booking-inner { padding: 30px 22px calc(25px + env(safe-area-inset-bottom)); }

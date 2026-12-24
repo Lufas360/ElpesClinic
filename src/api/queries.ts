@@ -1,6 +1,6 @@
 // One hook per backend read. Features add theirs here, named after the resource.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, ApiError, type Schemas, unwrap } from './client';
+import { api, ApiError, mayNotSee, type Schemas, unwrap } from './client';
 
 /** Filters exposed by the shared inbox list endpoint. */
 export type ConversationFilters = {
@@ -14,6 +14,23 @@ export type ConversationFilters = {
 /** The page controls common to inbox history and conversation lists. */
 export type PageFilters = Pick<ConversationFilters, 'page' | 'pageSize'>;
 export type NotificationAttentionScope = 'TEAM' | 'MINE';
+export type LeadSource = Schemas['LeadSourceEnum'];
+/** The contact in `first` leads those found. */
+export type ContactFilters = { q?: string; source?: LeadSource; page?: number; first?: string };
+
+/** For what colleagues change while staff look at it. Without a connection a read fails at once, so
+ * that staff are told, and it is read again when the connection is back. */
+const live = { refetchInterval: 30_000, refetchOnWindowFocus: true, refetchOnReconnect: true, networkMode: 'always', retry: false } as const;
+
+/** The rows before stay while another page or filter loads, unless staff may not see them any more. */
+const keepShown = <Rows>(rows: Rows | undefined, read?: { state: { error: Error | null } }) => mayNotSee(read?.state.error) ? undefined : rows;
+
+/** One page of a list and when it was read, because it stays on screen while the next one loads. */
+const readNow = async <List extends object>(call: Promise<List>) => ({ ...await call, readAt: Date.now() });
+
+function contactQuery({ q = '', source, page = 1, first }: ContactFilters) {
+  return { q, page, page_size: 20, ...(source === undefined ? {} : { source }), ...(first === undefined ? {} : { first }) };
+}
 
 function inboxQuery({ page, pageSize, provider, state, unreadOnly }: ConversationFilters) {
   return {
@@ -38,7 +55,10 @@ export const queryKeys = {
   agenda: ['agenda'] as const,
   googleConnection: ['google-connection'] as const,
   followUps: ['follow-ups'] as const,
+  contacts: (filters: ContactFilters = {}) => ['contacts', contactQuery(filters)] as const,
   contactSearch: (q: string, page: number) => ['contacts', { q, page, page_size: 20 }] as const,
+  contact: (contactId: string | undefined) => ['contact', contactId] as const,
+  services: ['services'] as const,
   conversations: (filters: ConversationFilters = {}) => ['conversations', inboxQuery(filters)] as const,
   conversationMessages: (conversationId: string | undefined, filters: PageFilters = {}) => [
     'conversation-messages',
@@ -125,12 +145,41 @@ export function useRecheckNotificationFollowUp() {
   });
 }
 
+/** One page of the contact list, by name. Looks for colleagues' changes while it is open. */
+export function useContacts(filters: ContactFilters = {}) {
+  const key = queryKeys.contacts(filters);
+  return useQuery({
+    queryKey: key,
+    queryFn: () => readNow(unwrap(api.GET('/api/v1/contacts', { params: { query: key[1] } }))),
+    placeholderData: keepShown,
+    ...live,
+  });
+}
+
+/** One contact as they are now, or whoever stayed after a merge. Not kept: a list may know a newer
+ * name when it is asked for again. */
+export function useContact(contactId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.contact(contactId),
+    queryFn: () => unwrap(api.GET('/api/v1/contacts/{contact_id}', { params: { path: { contact_id: contactId! } } })),
+    enabled: Boolean(contactId),
+    gcTime: 0,
+    ...live,
+  });
+}
+
+/** What the clinic offers: a contact's interest, or what is booked. */
+export function useServices() {
+  return useQuery({ queryKey: queryKeys.services, queryFn: () => unwrap(api.GET('/api/v1/services')), networkMode: 'always', retry: false });
+}
+
 /** Eligible contacts for explicit inbox association, using the existing staff API. */
 export function useContactSearch(query = '', page = 1) {
   const key = queryKeys.contactSearch(query, page);
   return useQuery({
     queryKey: key,
-    queryFn: () => unwrap(api.GET('/api/v1/contacts', { params: { query: key[1] } })),
+    // Contactos can show the same answer.
+    queryFn: () => readNow(unwrap(api.GET('/api/v1/contacts', { params: { query: key[1] } }))),
     retry: false,
   });
 }

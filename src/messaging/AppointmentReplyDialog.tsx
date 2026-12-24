@@ -27,8 +27,9 @@ export default function AppointmentReplyDialog({ messageId, contactId, staffId, 
   const mutation = useHandleAppointmentReply();
   const locked = mutation.isPending || unknown || success;
   const needsTask = reply !== 'CONFIRMED';
-  const canSubmit = !locked && !appointments.isFetching && !appointments.isError &&
-    available.some((item) => item.id === appointmentId) && (!needsTask || (ownTask && date && time));
+  // Any write in the app has them read again, and that can fail: what was read counts meanwhile.
+  const canSubmit = !locked && available.some((item) => item.id === appointmentId) &&
+    (!needsTask || (ownTask && date && time));
 
   useEffect(() => {
     const element = dialog.current;

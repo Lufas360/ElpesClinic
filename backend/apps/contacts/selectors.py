@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from django.db.models import F, Max, OuterRef, Q, QuerySet, Subquery, UUIDField
+from django.db.models import Case, F, Max, OuterRef, Q, QuerySet, Subquery, UUIDField, When
 from django.db.models.functions import Coalesce, Greatest
 from django.shortcuts import get_object_or_404
 
@@ -87,9 +87,14 @@ def _summaries() -> QuerySet[Contact]:
 
 
 def search_contacts(
-    *, query: str = "", source: LeadSource | None = None, include_archived: bool = False
+    *,
+    query: str = "",
+    source: LeadSource | None = None,
+    include_archived: bool = False,
+    first: UUID | None = None,
 ) -> QuerySet[Contact]:
-    """Contacts screen: by name (trigram), or exact phone/email via blind index (RF-04)."""
+    """Contacts screen: by name (trigram), or exact phone/email via blind index (RF-04). If the
+    contact in `first` is among those found, it leads them."""
     contacts = _summaries().filter(anonymized_at__isnull=True, merged_into__isnull=True)
     if source:
         contacts = contacts.filter(source=source)
@@ -105,7 +110,8 @@ def search_contacts(
         if email:
             matches |= Q(email_index=blind_index(email, purpose="email"))
         contacts = contacts.filter(matches)
-    return contacts.order_by("display_name", "id")
+    leads = [Case(When(pk=first, then=0), default=1)] if first else []
+    return contacts.order_by(*leads, "display_name", "id")
 
 
 def find_by_phone(*, phone: str) -> QuerySet[Contact]:

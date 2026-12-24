@@ -42,6 +42,21 @@ The detail panel shows time, contact, owner, calendar, guests, room, origin and 
 
 A searchable table rather than a gallery as the main view. Columns: name, interest, origin, activity and contextual actions. Selecting the contact opens the shared contact detail modal. Future full contact pages may use a field column, central conversation and related-appointments column, following the first screenshot; that page is not implemented in this preview.
 
+The app adds to the preview:
+
+- The source filter lists every source a contact can have, not only the three channels. Once a filter or a search is on, "Limpar filtros" appears beside it, or under the count on phones, where the filter shares one row with the count and the chosen source comes into view. On phones buttons and links are at least 44px high; form fields keep the preview's 40px.
+- An empty result keeps the table header and the filter.
+- While another page or filter loads, and from the first letter typed in the search, the rows before keep their place, dimmed to 60% and out of reach, and the count and the page say "A carregar…".
+- After adding a contact, the list searches for their name and starts with them, whatever it showed before.
+- The new-contact form asks for the source and the interest as well. Only the name is required, and the form says so.
+- While any dialog is saving, its fields are dimmed to 70% and its buttons, the close button included, to 50%. Its shadow is the preview's, `0 10px 80px #183c3c20`.
+- Without a connection a list says that it couldn't be read, and is read again when the connection is back.
+- A saved change is confirmed in a notice above the table, as in the agenda, not in the preview's toast. It stays in view at the top of the window while the list is scrolled.
+- After any change saved in the app, everything on screen is read again. The list also reads again when the window gets focus and every 30 seconds.
+- Once any answer says that the session ended, everything shown is hidden at once. Once access is taken away, only what was refused is. The reason and "Tentar novamente" stay. An open dialog stays too, but in place of its contents it says "Sem acesso", the reason and "Tentar novamente", until it may be shown again. Then it is back as it was.
+- The browser's Back leaves an open dialog first, as Escape does, and the page next, also when the page was opened straight from another site. The page stays scrolled as it was. A dialog that is saving stays. Before a reload, a closed tab or another site, the browser asks if something typed would be lost or is still being saved.
+- A choice that is no longer offered, such as an interest retired while the form is open, stays in its select as "… (já não disponível)" until staff choose another. A form that is opened again after that calls it "Escolha anterior".
+
 ### Mensagens
 
 Conversation list and conversation pane. Preserve the channel and contact context. A reply box must visibly distinguish demo mode from real sending. Production must represent unsupported replies, expired messaging windows, delivery failure, assignment and pending response.

@@ -415,7 +415,7 @@ Indexes: `received_at` where not PROCESSED, `(campaign, received_at)`, `contact`
 | `action` | CREATE, UPDATE, LINK, UNLINK, MERGE, ANONYMIZE, CONSENT, VIEW_SENSITIVE, EXPORT | |
 | `entity_type` | Char(50) | for example `contacts.contact` |
 | `entity_id` | UUID | |
-| `changes` | JSON | field names with old and new values; 🔒 fields and a contact's name are written as `"[REDACTED]"` |
+| `changes` | JSON | field names with old and new values; 🔒 fields and a contact's name are written as `"[REDACTED]"`. For a contact made with an id that the page chose, `request` is a keyed digest of what was asked, which tells the same request sent again from another one |
 | `ip_address` | GenericIP, null | |
 | `occurred_at` | DateTime | |
 

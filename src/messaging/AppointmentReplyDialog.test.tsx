@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { api } from '../api/client';
 import { ApiProvider } from '../api/provider';
 import { createQueryClient } from '../api/queryClient';
 import AppointmentReplyDialog from './AppointmentReplyDialog';
@@ -11,6 +12,8 @@ const appointment = { id: 'appointment-1', contact: 'contact-1', service_name: '
 let writes: unknown[];
 let responseMode: 'ok' | 'lost' | 'refused' | 'pending';
 let failRead: boolean;
+let pendingRead: boolean;
+let reads: number;
 let emptyRead: boolean;
 let expectedStart: string;
 let release: (() => void) | undefined;
@@ -31,7 +34,7 @@ function request(reply = 'CHANGE_REQUEST') {
   fireEvent.change(screen.getByLabelText('Hora do prazo (Lisboa)'), {target:{value:'11:00'}});
 }
 beforeEach(() => {
-  writes=[]; responseMode='ok'; failRead=false; emptyRead=false; release=undefined; expectedStart='2026-08-31T23:00:00.000Z';
+  writes=[]; responseMode='ok'; failRead=false; pendingRead=false; reads=0; emptyRead=false; release=undefined; expectedStart='2026-08-31T23:00:00.000Z';
   HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
   HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
   vi.stubGlobal('fetch', vi.fn(async (req:Request) => {
@@ -39,6 +42,8 @@ beforeEach(() => {
     const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
     if(req.method==='GET' && url.pathname.endsWith('/appointments')) {
       expect(url.searchParams.get('start')).toBe(expectedStart);
+      reads+=1;
+      if(pendingRead) return new Promise<Response>(()=>{});
       return failRead ? json({error:{code:'unavailable',message:'Indisponível'}},503) : json(emptyRead ? [] : [appointment,{...appointment,id:'other',contact:'other-contact',service_name:'Não divulgar'}]);
     }
     if(req.method==='POST' && url.pathname.endsWith('/message-1/classify')) {
@@ -141,6 +146,20 @@ it('does not submit without a successful appointment read',async()=>{
   await screen.findByText(/Não foi possível carregar as marcações/);
   expect(screen.getByRole('button',{name:'Registar resposta'})).toBeDisabled();
   expect(writes).toHaveLength(0);
+});
+
+it.each([['is under way',false],['failed',true]])('keeps the button and its focus while a new read of the appointments %s',async(_,fails)=>{
+  setup(); await selectAppointment();
+  const save=screen.getByRole('button',{name:'Registar resposta'});
+  save.focus(); failRead=fails; pendingRead=!fails;
+  // Any write in the app has them read again, as when a message that came is marked as read.
+  await api.POST('/api/v1/calendars/sync').catch(()=>undefined);
+  await waitFor(()=>expect(reads).toBe(2));
+  if(fails) await screen.findByText(/Não foi possível carregar as marcações/);
+  else await act(async()=>{await new Promise(resolve=>{setTimeout(resolve,20);});});
+
+  expect(screen.getByLabelText('Marcação')).toHaveValue('appointment-1');
+  expect(save).toBeEnabled(); expect(save).toHaveFocus();
 });
 
 it('requires explicit discard for dirty forms',async()=>{

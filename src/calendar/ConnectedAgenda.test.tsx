@@ -410,11 +410,14 @@ it('offers personal Google connection without claiming the clinic grant belongs 
 
 it('uses the authorization URL returned by the start endpoint', async () => {
   integrationMode = 'live'; setup();
+  // Not Google's address but one in the app, which goes back to its page because a dialog is open.
+  const went = vi.fn<(event: HashChangeEvent) => void>();
+  window.addEventListener('hashchange', went, { once: true });
   fireEvent.click(await screen.findByRole('button', { name: 'Ligar Google Calendar' }));
   const dialog = screen.getByRole('dialog', { name: 'Ligar Google Calendar' });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Continuar com Google' }));
   await waitFor(() => expect(oauthStarts).toBe(1));
-  await waitFor(() => expect(window.location.hash).toBe('#oauth-started'));
+  await waitFor(() => expect(went.mock.lastCall?.[0].newURL).toMatch(/#oauth-started$/));
 });
 
 it('lets the connected staff member select an accessible Google calendar', async () => {
@@ -561,6 +564,37 @@ it('books a selected existing contact without creating one from its name', async
   expect(bodies[0]).not.toHaveProperty('contact_name');
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   cleanup(); setup(); expect(await screen.findByRole('button', { name: /Contacto Existente Teste/ })).toBeInTheDocument();
+});
+it('lets staff leave a chosen contact that is no longer offered', async () => {
+  existingContacts = [{ id: row.contact, display_name: 'Contacto Existente Teste' }];
+  setup(); await screen.findByRole('button', { name: /Nome Backend Teste/ });
+  fireEvent.click(screen.getByRole('button', { name: 'Nova consulta' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Nova consulta' });
+  fireEvent.change(within(dialog).getByLabelText('Contacto existente'), { target: { value: row.contact } });
+  fireEvent.change(within(dialog).getByLabelText('Hora'), { target: { value: '11:00' } });
+  postDomain = true; existingContacts = [];
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+  expect(await within(dialog).findByRole('option', { name: 'Contacto Existente Teste (já não disponível)' })).toBeInTheDocument();
+  expect(within(dialog).getByLabelText('Contacto existente')).toHaveValue(row.contact);
+  fireEvent.change(within(dialog).getByLabelText('Contacto existente'), { target: { value: '' } });
+  expect(within(dialog).getByLabelText('Nome')).toBeInTheDocument();
+});
+it('hides the booking form when the session ended, and brings it back as it was', async () => {
+  existingContacts = [{ id: row.contact, display_name: 'Contacto Existente Teste' }];
+  setup(); await screen.findByRole('button', { name: /Nome Backend Teste/ });
+  const dialog = await fillBooking();
+  const signedIn = fetch;
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: { code: 'not_authenticated', message: 'Inicie sessão para continuar.' } }), { status: 401, headers: { 'Content-Type': 'application/json' } })));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar consulta' }));
+
+  expect(await screen.findByRole('dialog', { name: 'Sem acesso' })).toBe(dialog);
+  expect(within(dialog).getByText('Contacto Existente Teste')).not.toBeVisible();
+  const retry = within(dialog).getByRole('button', { name: 'Tentar novamente' });
+  expect(retry).toHaveFocus();
+  vi.stubGlobal('fetch', signedIn);
+  fireEvent.click(retry);
+  expect(await screen.findByRole('dialog', { name: 'Nova consulta' })).toBe(dialog);
+  expect(within(dialog).getByLabelText('Nome')).toHaveValue('Novo Backend Teste');
 });
 it('switches back to explicit new-contact mode without sending a stale contact ID', async () => {
   existingContacts = [{ id: row.contact, display_name: 'Contacto Existente Teste' }];

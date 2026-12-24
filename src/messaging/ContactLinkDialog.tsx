@@ -18,8 +18,9 @@ export default function ContactLinkDialog({ identityId, version, displayName, on
   const [intent, setIntent] = useState<LinkIntent>(), [feedback, setFeedback] = useState<string>();
   const lookup = useContactSearch(query, page), mutation = useLinkIdentity();
   const locked = mutation.isPending || unknown || success || conflict;
-  const canSubmit = !locked && !lookup.isFetching && !lookup.isError &&
-    Boolean(selected && lookup.data?.results.some((contact) => contact.id === selected));
+  // Any write in the app has them read again, and that can fail: what was found stays meanwhile.
+  const found = lookup.data?.results;
+  const canSubmit = !locked && Boolean(selected && found?.some((contact) => contact.id === selected));
 
   useEffect(() => {
     const element = dialog.current;
@@ -74,19 +75,19 @@ export default function ContactLinkDialog({ identityId, version, displayName, on
             <label>Nome, telefone ou e-mail<input maxLength={200} value={draft} onChange={(event) => { setDraft(event.target.value); setSelected(undefined); setDiscard(false); setFeedback(undefined); }} /></label>
             <button type="submit" className="secondary-button"><span>Pesquisar</span></button>
           </form>
-          {lookup.isFetching && <p role="status">A pesquisar contactos…</p>}
+          {lookup.isFetching && !found && <p role="status">A pesquisar contactos…</p>}
           {lookup.isError && <div role="alert"><p>Não foi possível pesquisar contactos.</p><button type="button" className="secondary-button" onClick={() => { void lookup.refetch(); }}><span>Tentar novamente</span></button></div>}
-          {!lookup.isFetching && !lookup.isError && lookup.data?.results.length === 0 && <p>Não foram encontrados contactos.</p>}
-          {!lookup.isFetching && !lookup.isError && <div className="message-contact-results" role="radiogroup" aria-label="Contactos encontrados">
-            {lookup.data?.results.map((contact) => <label className="message-contact-choice" key={contact.id}>
+          {found?.length === 0 && <p>Não foram encontrados contactos.</p>}
+          {found && <div className="message-contact-results" role="radiogroup" aria-label="Contactos encontrados">
+            {found.map((contact) => <label className="message-contact-choice" key={contact.id}>
               <input type="radio" name="message-contact" checked={selected === contact.id} onChange={() => { setSelected(contact.id); setDirtySelection(true); setDiscard(false); }} />
               <span><strong>{contact.display_name}</strong><small>{[contact.phone, contact.email].filter(Boolean).join(' · ') || 'Sem telefone ou e-mail'}</small></span>
             </label>)}
           </div>}
           <nav className="history-pagination message-contact-pagination" aria-label="Paginação dos contactos">
-            <button type="button" className="secondary-button" disabled={!lookup.data?.previous || lookup.isFetching || lookup.isError} onClick={() => changePage(page - 1)}><span>Página anterior</span></button>
+            <button type="button" className="secondary-button" disabled={!lookup.data?.previous} onClick={() => changePage(page - 1)}><span>Página anterior</span></button>
             <span>Página {page}</span>
-            <button type="button" className="secondary-button" disabled={!lookup.data?.next || lookup.isFetching || lookup.isError} onClick={() => changePage(page + 1)}><span>Página seguinte</span></button>
+            <button type="button" className="secondary-button" disabled={!lookup.data?.next} onClick={() => changePage(page + 1)}><span>Página seguinte</span></button>
           </nav>
         </fieldset>
         {feedback && <p className="booking-notice" role="status">{feedback}</p>}

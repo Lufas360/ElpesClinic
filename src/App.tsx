@@ -2,10 +2,14 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { Schemas } from './api/client';
 import { useMe, useUnreadConversations } from './api/queries';
 import ConnectedAgenda from './calendar/ConnectedAgenda';
+import ContactsPage from './contacts/ContactsPage';
 import HeaderSearch from './header/HeaderSearch';
 import ThemeToggle from './header/ThemeToggle';
 import { ConversationList } from './messaging/ConversationList';
 import NotificationAttention from './messaging/NotificationAttention';
+import { wentBack } from './ui/back';
+import { initials } from './ui/initials';
+import { longDay } from './ui/time';
 
 const pages = [
   ['dashboard', 'Dashboard'],
@@ -164,15 +168,6 @@ const roleLabels: Record<Schemas['RoleEnum'], string> = {
   ADMIN: 'Administração',
 };
 
-function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word[0].toUpperCase())
-    .join('');
-}
-
 /** The signed-in staff member, or the preview identity while loading or without the API. */
 function useStaffIdentity() {
   const { data } = useMe();
@@ -189,12 +184,19 @@ export default function App({ renderAgenda }: { renderAgenda?: (query: string) =
   const unreadCount = unreadError ? undefined : unread?.conversations;
 
   useEffect(() => {
+    // Back leaves an open dialog first, so nobody loses what they typed or how a save ended.
+    const onPopState = () => wentBack(getPage() === page ? undefined : `#${page}`);
     const onHashChange = () => setPage(getPage());
+    window.addEventListener('popstate', onPopState);
     window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('hashchange', onHashChange);
+    };
+  }, [page]);
 
   const currentPage = pages.find(([key]) => key === page) ?? pages[0];
+  const showsRealData = page === 'agenda' || page === 'contactos';
 
   return (
     <div className="app-shell">
@@ -239,8 +241,9 @@ export default function App({ renderAgenda }: { renderAgenda?: (query: string) =
 
       <div className="workspace">
         <header className="topbar frame">
-          <HeaderSearch query={query} onChange={setQuery} onSubmit={() => { window.location.hash = 'agenda'; }} />
-          <span className="demo-tag">{page === 'agenda' ? 'ESPAÇO DA EQUIPA' : 'DADOS DEMONSTRATIVOS'}</span>
+          <HeaderSearch query={query} onChange={setQuery} contactsOnly={page === 'contactos'}
+            onSubmit={() => { if (page !== 'contactos') window.location.hash = 'agenda'; }} />
+          <span className="demo-tag">{showsRealData ? 'ESPAÇO DA EQUIPA' : 'DADOS DEMONSTRATIVOS'}</span>
           <ThemeToggle />
           <span className="avatar top-avatar" role="img" aria-label={staff.name}>
             {staff.initials}
@@ -252,25 +255,19 @@ export default function App({ renderAgenda }: { renderAgenda?: (query: string) =
             {currentPage[1].toUpperCase()}
           </span>
           <span>
-            {page === 'agenda' && !renderAgenda
-              ? new Intl.DateTimeFormat('pt-PT', {
-                  timeZone: 'Europe/Lisbon',
-                  weekday: 'long',
-                  day: 'numeric',
-                  month: 'short',
-                  year: 'numeric',
-                }).format(new Date()).toLocaleUpperCase('pt-PT')
-              : 'QUINTA-FEIRA, 24 SET 2026'}{' '}
+            {showsRealData && !renderAgenda ? longDay().toLocaleUpperCase('pt-PT') : 'QUINTA-FEIRA, 24 SET 2026'}{' '}
             <b>·</b> LISBOA
           </span>
         </div>
-        <main id="main">
+        <main id="main" tabIndex={-1}>
           {page === 'dashboard' ? (
             <Dashboard />
           ) : page === 'agenda' ? (
             renderAgenda ? renderAgenda(query) : <ConnectedAgenda query={query} />
           ) : page === 'mensagens' ? (
             <Messages />
+          ) : page === 'contactos' ? (
+            <ContactsPage query={query} onSearch={setQuery} />
           ) : (
             <section className="placeholder frame">
               <p className="eyebrow">ELPES CLINIC / ESPAÇO DA EQUIPA</p>

@@ -1,20 +1,39 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import { bookAppointment, bookingRequest, lisbonInstant } from '../api/booking';
-import { useAgendaOptions, useGoogleConnection, useMe } from '../api/queries';
+import { useAgendaOptions, useContact, useGoogleConnection, useMe } from '../api/queries';
+import NoAccess from '../ui/NoAccess';
+import Options from '../ui/Options';
+import { Refused, refusalOf } from '../ui/refusal';
+import { useModal, useStay } from '../ui/useModal';
 import './appointment-form.css';
 
-/** Keep the request identity stable across uncertain Google responses. */
-export default function ConnectedBookingForm({ onDismiss, onCreated, draft, today }: {
-  draft: { fields: FormData | null; locked: boolean; name: string };
+/** What was typed, kept by the page while the form is closed. */
+export type BookingDraft = { fields: FormData | null; locked: boolean; name: string };
+
+type Props = {
+  contact?: { id: string; display_name: string };
+  draft: BookingDraft;
   today: string;
   onDismiss: () => void; onCreated: (date: string) => Promise<void>;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const input = useRef<HTMLInputElement>(null);
+};
+
+/** With `contact`, books for that person only. The form names contacts by itself, so it is hidden
+ * also when only what it reads was refused. */
+export default function ConnectedBookingForm(props: Props) {
+  const page = useContext(Refused), own = refusalOf(useAgendaOptions());
+  return <Refused.Provider value={page ?? own}><BookingForm {...props} /></Refused.Provider>;
+}
+
+/** Keep the request identity stable across uncertain Google responses. */
+function BookingForm({ contact, onDismiss, onCreated, draft, today }: Props) {
+  const dialog = useModal();
+  const refusal = useContext(Refused);
   const submitting = useRef(false);
   const savedFields = useRef<FormData | null>(draft.fields);
   const [pending, setPending] = useState(false);
+  const [typed, setTyped] = useState(Boolean(draft.fields));
+  useStay(pending || typed);
   const [locked, setLocked] = useState(draft.locked);
   const [error, setError] = useState('');
   const [selectedContact, setSelectedContact] = useState(String(draft.fields?.get('existing-contact') ?? ''));
@@ -22,26 +41,29 @@ export default function ConnectedBookingForm({ onDismiss, onCreated, draft, toda
   const options = useAgendaOptions();
   const googleConnection = useGoogleConnection();
   const me = useMe();
+  const booked = useContact(contact?.id);
   const personalConnected = googleConnection.data?.state === 'CONNECTED';
   const calendars = options.data?.calendars ?? [];
   const clinic = calendars.filter((item) => item.label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase() === 'clinica');
   const calendar = clinic.length === 1 ? clinic[0] : calendars.length === 1 ? calendars[0] : undefined;
-  useEffect(() => { const element = dialog.current; element?.showModal(); input.current?.focus(); return () => element?.close(); }, []);
   const initial = (name: string) => String(draft.fields?.get(name) ?? '');
+  const [service, setService] = useState(initial('service'));
+  if (!service && options.data?.services.length) setService(options.data.services[0].id);
   function dismiss() { if (!submitting.current) onDismiss(); }
   const unavailable = (!personalConnected && (!calendar || options.data?.connection_state === 'DISCONNECTED')) || !options.data?.services.length || !me.data;
   return <dialog ref={dialog} className="appointment-dialog frame" aria-labelledby="connected-booking-title"
     onCancel={(event) => { event.preventDefault(); dismiss(); }}>
-    <div className="booking-inner">
+    {refusal && <NoAccess refusal={refusal} titleId="connected-booking-title" busy={pending} onLeave={dismiss} />}
+    <div className="booking-inner" hidden={Boolean(refusal)}>
       <div className="sheet-handle" aria-hidden="true" />
       <button className="booking-close" aria-label="Fechar janela" type="button" disabled={pending} onClick={dismiss}>×</button>
-      <p className="eyebrow">ELPES CLINIC / AGENDA</p><h2 id="connected-booking-title">Nova consulta</h2>
-      <p>Um novo nome cria um novo contacto; não associa pessoas pelo nome.</p>
+      <p className="eyebrow">ELPES CLINIC / AGENDA</p><h2 id={refusal ? undefined : 'connected-booking-title'}>Nova consulta</h2>
+      {contact ? <p>Contacto: <strong>{booked.data?.display_name ?? contact.display_name}</strong></p> : <p>Um novo nome cria um novo contacto; não associa pessoas pelo nome.</p>}
       {options.isPending && <p role="status">A carregar calendários e serviços…</p>}
-      {(options.isError || me.isError) && <p role="alert">Não foi possível carregar os dados. Feche e tente novamente.</p>}
+      {(options.isLoadingError || me.isLoadingError) && <p role="alert">Não foi possível carregar os dados. Feche e tente novamente.</p>}
       {options.data && !options.data.services.length && <p role="alert">Não existe um serviço disponível. Contacte a administração.</p>}
       {options.data && !personalConnected && (!calendar || options.data.connection_state === 'DISCONNECTED') && <p role="alert">Ligue a sua conta Google ou contacte a administração para configurar o calendário da clínica.</p>}
-      <form className="booking-form" onChange={(event) => { draft.fields = new FormData(event.currentTarget); }} onSubmit={async (event) => {
+      <form className="booking-form" onChange={(event) => { draft.fields = new FormData(event.currentTarget); setTyped(true); }} onSubmit={async (event) => {
         event.preventDefault(); if (submitting.current || unavailable || !me.data || !options.data) return;
         const data = locked && savedFields.current ? savedFields.current : new FormData(event.currentTarget);
         savedFields.current = data;
@@ -68,15 +90,15 @@ export default function ConnectedBookingForm({ onDismiss, onCreated, draft, toda
         } finally { submitting.current = false; setPending(false); }
       }}>
         <fieldset className="connected-booking-fields" disabled={pending || locked}>
-          {!!options.data?.contacts.length && <label>Contacto existente
+          {contact && <input type="hidden" name="existing-contact" value={contact.id} />}
+          {!contact && Boolean(options.data?.contacts.length || selectedContact) && <label>Contacto existente
             <select name="existing-contact" value={selectedContact} onChange={(event) => setSelectedContact(event.target.value)}>
-              <option value="">Criar novo contacto</option>
-              {options.data.contacts.map((contact) => <option key={contact.id} value={contact.id}>{contact.display_name}</option>)}
+              <Options chosen={selectedContact} fixed={[['', 'Criar novo contacto']]} offered={options.data?.contacts.map(({ id, display_name }) => [id, display_name])} />
             </select>
           </label>}
-          {!selectedContact && <label>Nome<input ref={input} name="name" value={newName} onChange={(event) => { setNewName(event.target.value); draft.name = event.target.value; }} autoComplete="off" maxLength={80} required /></label>}
-          <div className="booking-row"><label>Data<input name="date" defaultValue={initial("date") || today} type="date" required /></label><label>Hora<input name="time" defaultValue={initial("time")} type="time" required /></label></div>
-          <label>Consulta<select name="service" defaultValue={initial("service") || undefined} required>{options.data?.services.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+          {!contact && !selectedContact && <label>Nome<input data-autofocus name="name" value={newName} onChange={(event) => { setNewName(event.target.value); draft.name = event.target.value; }} autoComplete="off" maxLength={80} required /></label>}
+          <div className="booking-row"><label>Data<input data-autofocus={contact ? true : undefined} name="date" defaultValue={initial("date") || today} type="date" required /></label><label>Hora<input name="time" defaultValue={initial("time")} type="time" required /></label></div>
+          <label>Consulta<select name="service" value={service} onChange={(event) => setService(event.target.value)} required><Options chosen={service} offered={options.data?.services.map(({ id, label }) => [id, label])} /></select></label>
         </fieldset>
         {error && <p className="booking-error" role="alert">{error}</p>}
         {locked && <p className="booking-note">A tentativa anterior está por confirmar. Tente novamente com os mesmos dados.</p>}
