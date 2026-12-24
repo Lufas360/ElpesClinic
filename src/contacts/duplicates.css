@@ -1,0 +1,16 @@
+/* Pairs of contacts that may be one person: side by side, one above the other on phones. */
+.pairs { display: grid; gap: 14px; margin: 15px 0 0; padding: 0; list-style: none; }
+.pairs[aria-busy='true'] { opacity: .6; }
+.pair { padding: 18px; background: var(--panel); }
+.pair-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; font-size: 12px; }
+.pair-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.pair-side { display: grid; align-content: start; justify-items: start; gap: 14px; min-width: 0; }
+.pair-side + .pair-side { padding-left: 18px; border-left: 1px solid var(--line); }
+.pair-side .person { max-width: 100%; padding-inline: 0; font-weight: 600; }
+.pair-side .facts { width: 100%; }
+.pair-side .secondary-button { max-width: 100%; overflow-wrap: anywhere; }
+
+@media (max-width: 767px) {
+  .pair-sides { grid-template-columns: 1fr; }
+  .pair-side + .pair-side { padding: 18px 0 0; border-top: 1px solid var(--line); border-left: 0; }
+}

@@ -17,10 +17,6 @@
 .new-task > summary { width: max-content; min-height: 24px; color: var(--strong); font-size: 12px; cursor: pointer; }
 .new-task[open] > summary { margin-bottom: 10px; }
 
-.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; margin: 0; }
-.facts dt { margin-bottom: 3px; color: var(--muted); font-size: 11px; }
-.facts dd { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
-
 .entries { margin: 0; padding: 0; list-style: none; }
 .entries li { display: grid; justify-items: start; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 12px; overflow-wrap: anywhere; }
 .entries li:first-child { padding-top: 0; }

@@ -51,6 +51,7 @@ The app adds to the preview:
 - The new-contact form asks for the source and the interest as well. Only the name is required, and the form says so.
 - While any dialog is saving, its fields are dimmed to 70% and its buttons, the close button included, to 50%. Its shadow is the preview's, `0 10px 80px #183c3c20`.
 - Without a connection a list says that it couldn't be read, and is read again when the connection is back.
+- "Possíveis duplicados" is a second tab, with their number. Each pair is one framed block: what the two share and "São pessoas diferentes" on top, then both contacts side by side (one above the other on phones), each with "Manter" and its name. Both decisions ask first in the shared dialog, with the red marker on the button that decides.
 - A saved change is confirmed in a notice above the table, as in the agenda, not in the preview's toast. It stays in view at the top of the window while the list is scrolled.
 - After any change saved in the app, everything on screen is read again. The list also reads again when the window gets focus and every 30 seconds.
 - Once any answer says that the session ended, everything shown is hidden at once. Once access is taken away, only what was refused is. The reason and "Tentar novamente" stay. An open dialog stays too, but in place of its contents it says "Sem acesso", the reason and "Tentar novamente", until it may be shown again. Then it is back as it was.
@@ -66,7 +67,7 @@ The shared contact modal keeps the preview's dialog (name, interest and origin, 
 - A late task has the missed marker and the words "Em atraso".
 - It is longer than the preview's, so only its contents scroll: the title, the close button and the question about unsaved changes stay in sight. The new-contact dialog works the same way.
 - "Nova tarefa" is folded until staff open it, so the notes stay near.
-- It opens from the name in Contactos, "Ver contacto" in a conversation and "Abrir contacto" in an appointment.
+- It opens from the name in Contactos, "Ver contacto" in a conversation and "Abrir contacto" in an appointment. "Criar contacto", in a conversation without one, asks only for the name and then opens it.
 
 ### Mensagens
 

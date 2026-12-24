@@ -86,7 +86,7 @@ class Command(BaseCommand):
                 self.stdout.write("Development data already present; staff and catalog checked.")
                 return
             self.seed_contacts(staff["rececao"], reference)
-        self.stdout.write(f"Development data loaded: {len(CONTACTS)} fictional contacts.")
+        self.stdout.write(f"Development data loaded: {Contact.objects.count()} fictional contacts.")
 
     def seed_staff(self):
         User = get_user_model()
@@ -162,6 +162,15 @@ class Command(BaseCommand):
                 Note.objects.create(
                     contact=contact, author=reception, body="Prefere contacto ao fim da tarde."
                 )
+        # Ana Ribeiro wrote on Instagram too, so staff have a possible duplicate to decide on.
+        again = create_contact(
+            display_name="Ana R.", source="INSTAGRAM", phone="+351910000101", actor=reception
+        )
+        self.seed_conversation(reference["accounts"]["INSTAGRAM"], again, now)
+        # Someone new wrote, and has no contact yet.
+        self.seed_conversation(
+            reference["accounts"]["WHATSAPP"], None, now, handle="Rita", number="351910000199"
+        )
 
     def seed_appointment(self, reference, contact, service, actor, starts, outcome):
         appointment = Appointment.objects.create(
@@ -225,14 +234,14 @@ class Command(BaseCommand):
             ]
         )
 
-    def seed_conversation(self, account, contact, last_at):
+    def seed_conversation(self, account, contact, last_at, *, handle="", number=""):
         identity = ChannelIdentity.objects.create(
             channel_account=account,
-            external_identity_id=f"dev-{contact.id.hex[:12]}",
-            display_handle=contact.display_name,
+            external_identity_id=number or f"dev-{contact.id.hex[:12]}",
+            display_handle=handle or contact.display_name,
             contact=contact,
-            link_state="LINKED",
-            linked_at=last_at,
+            link_state="LINKED" if contact else "UNLINKED",
+            linked_at=last_at if contact else None,
         )
         conversation = Conversation.objects.create(
             channel_identity=identity,

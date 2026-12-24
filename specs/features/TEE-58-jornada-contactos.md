@@ -77,6 +77,11 @@ The preview still shows six stages. The app uses the seven in RF-06; updating th
 | 49 | The history of a contact | Staff open it | Every step says from where to where, when, who and why, newest first. Merges and other sources are named, and a code the page doesn't know is shown as unknown | 6 |
 | 50 | Something typed in a record | Staff look at another view of it, or leave, or the session ends | Nothing is lost between views or while the session is over, and leaving asks first | 6 |
 | 51 | A record that is loading, failed, refused, missing or out of date | Staff open it | It says which, and how to try again | 6 |
+| 52 | Pairs of contacts that may be one person | Staff open "Possíveis duplicados" in Contactos | The tab says how many there are. Each pair shows both contacts and what they share, and opens either. A search goes back to the list until it is cleared | 7 |
+| 53 | A pair that is one person | Staff choose who stays | The question names who stays and who leaves, says which phone or email is lost and that it can't be undone. The merge happens once, the pair leaves the list, and every page shows one person | 7 |
+| 54 | A pair that is two people | Staff say so and confirm | The pair leaves the list, and both contacts stay | 7 |
+| 55 | A pair that a colleague corrects or decides meanwhile, or a decision whose answer is lost | Staff decide | The question shows the correction before they decide again, or says that the pair is no longer to decide. After a lost answer the same request can be sent again | 7 |
+| 56 | A conversation without a contact | Staff create one from it | The name starts from the profile and can be changed. The new record opens, and the conversation shows its contact. The contact also opens when only the answer was lost or a colleague was faster | 7 |
 
 ## Checkpoints
 

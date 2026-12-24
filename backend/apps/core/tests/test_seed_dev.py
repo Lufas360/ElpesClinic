@@ -6,6 +6,7 @@ from django.core.management import CommandError, call_command
 from django.utils import timezone
 
 from apps.contacts.models import Contact
+from apps.contacts.selectors import open_duplicates
 from apps.journey.models import ClinicService, FollowUp, JourneyCard, JourneyStage, StageHistory
 from apps.messaging.models import Conversation
 from apps.scheduling.models import Appointment, Calendar
@@ -21,7 +22,7 @@ def test_seed_dev_is_idempotent():
     users = get_user_model().objects.order_by("username")
     assert [(u.username, u.role) for u in users] == [("direcao", "ADMIN"), ("rececao", "STAFF")]
     assert not users[0].has_usable_password()
-    assert Contact.objects.count() == 12
+    assert Contact.objects.count() == 13
     assert Appointment.objects.count() == 4
 
 
@@ -32,6 +33,8 @@ def test_seed_dev_fills_every_screen():
     stages = set(JourneyCard.objects.values_list("stage", flat=True))
     assert stages == {value for value, _ in JourneyStage.choices}
     assert Conversation.objects.filter(channel_identity__link_state="LINKED").count() >= 3
+    assert Conversation.objects.filter(channel_identity__link_state="UNLINKED").exists()
+    assert open_duplicates().count() == 1
     assert FollowUp.objects.filter(state="OPEN").exists()
     assert all(contact.phone.startswith("+3519100001") for contact in Contact.objects.all())
 
@@ -78,4 +81,4 @@ def test_seed_dev_reuses_existing_catalog_data():
     call_command("seed_dev")
 
     assert ClinicService.objects.count() == 4
-    assert Contact.objects.count() == 12
+    assert Contact.objects.count() == 13

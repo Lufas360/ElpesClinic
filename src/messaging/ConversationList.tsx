@@ -7,10 +7,12 @@ import ContactLinkDialog, { type ContactLinkContext } from './ContactLinkDialog'
 import ContactUnlinkDialog from './ContactUnlinkDialog';
 import AppointmentReplyDialog, { type AppointmentReplyContext } from './AppointmentReplyDialog';
 import { channelLabel, waitingOnLabel, waitingOnShortLabel } from './labels';
+import NewContactForConversation from './NewContactForConversation';
 import { useReplyAttempts, type ReplyAttempts } from './useReplyAttempts';
 
 type Conversation = Schemas['Conversation'];
 type InboxDialog = { action: 'contact'; contactId: string }
+  | { action: 'create'; conversation: Conversation }
   | { action: 'link' | 'unlink'; context: ContactLinkContext }
   | { action: 'reply'; context: AppointmentReplyContext };
 
@@ -98,18 +100,24 @@ export function ConversationList() {
     if (activeDialog) return;
     trigger.current = button; setActiveDialog({ context, action });
   }
-  function dismissDialog() {
-    setActiveDialog(undefined);
+  const dismissDialog = () => setActiveDialog(undefined);
+  // Once the dialog is gone: while it is open, nothing behind it can have the focus.
+  const dialogOpen = Boolean(activeDialog);
+  useEffect(() => dialogOpen ? () => {
     const target = trigger.current?.isConnected && !trigger.current.disabled ? trigger.current
       : inbox.current?.querySelector<HTMLElement>('.message-history-heading') ?? inbox.current;
     target?.focus();
-  }
+  } : undefined, [dialogOpen]);
   return <>
     {Object.keys(replyAttempts.attempts).length > 0 && <p className="conversation-refresh-status" role="status">Envios por confirmar: {Object.keys(replyAttempts.attempts).length}. Consulte a respetiva conversa antes de tentar outro envio.</p>}
     <InboxContent inboxRef={inbox} contactLinkActive={Boolean(activeDialog)} replyAttempts={replyAttempts}
       onContactOpen={(contactId, button) => {
         if (activeDialog) return;
         trigger.current = button; setActiveDialog({ action: 'contact', contactId });
+      }}
+      onContactCreate={(conversation, button) => {
+        if (activeDialog) return;
+        trigger.current = button; setActiveDialog({ action: 'create', conversation });
       }}
       onContactLink={(context, button) => openAssociation(context, button, 'link')}
       onContactUnlink={(context, button) => openAssociation(context, button, 'unlink')}
@@ -119,6 +127,11 @@ export function ConversationList() {
         trigger.current = button; setActiveDialog({ action: 'reply', context });
       }} />
     {activeDialog?.action === 'contact' && <ContactRecord contactId={activeDialog.contactId} onClose={dismissDialog} />}
+    {activeDialog?.action === 'create' && <NewContactForConversation conversation={activeDialog.conversation} onClose={dismissDialog}
+      onCreated={(contactId) => {
+        trigger.current = null; // "Criar contacto" goes as soon as the conversation is read again
+        setActiveDialog({ action: 'contact', contactId });
+      }} />}
     {activeDialog?.action === 'link' && <ContactLinkDialog {...activeDialog.context} onDismiss={dismissDialog} />}
     {activeDialog?.action === 'unlink' && <ContactUnlinkDialog {...activeDialog.context} onDismiss={dismissDialog} />}
     {activeDialog?.action === 'reply' && <AppointmentReplyDialog {...activeDialog.context} onDismiss={dismissDialog} />}
@@ -126,10 +139,11 @@ export function ConversationList() {
 }
 
 /** The stable parent owns dialogs even when polling replaces the selected row. */
-function InboxContent({ inboxRef, contactLinkActive, onContactOpen, onContactLink, onContactUnlink, onHandleReply, appointmentReplyActive, replyAttempts }: {
+function InboxContent({ inboxRef, contactLinkActive, onContactOpen, onContactCreate, onContactLink, onContactUnlink, onHandleReply, appointmentReplyActive, replyAttempts }: {
   inboxRef: RefObject<HTMLElement | null>;
   contactLinkActive: boolean;
   onContactOpen: (contactId: string, trigger: HTMLButtonElement) => void;
+  onContactCreate: (conversation: Conversation, trigger: HTMLButtonElement) => void;
   onContactLink: (context: ContactLinkContext, trigger: HTMLButtonElement) => void;
   onContactUnlink: (context: ContactLinkContext, trigger: HTMLButtonElement) => void;
   onHandleReply: (context: AppointmentReplyContext, trigger: HTMLButtonElement) => void;
@@ -298,6 +312,7 @@ function InboxContent({ inboxRef, contactLinkActive, onContactOpen, onContactLin
         conversationRefreshVersion={conversationRefreshVersion}
         refreshAssignmentState={refreshAssignmentState}
         onContactOpen={onContactOpen}
+        onContactCreate={onContactCreate}
         onContactLink={onContactLink}
         onContactUnlink={onContactUnlink}
         contactLinkActive={contactLinkActive}

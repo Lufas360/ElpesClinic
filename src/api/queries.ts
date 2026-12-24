@@ -57,6 +57,7 @@ export const queryKeys = {
   followUps: ['follow-ups'] as const,
   contacts: (filters: ContactFilters = {}) => ['contacts', contactQuery(filters)] as const,
   contactSearch: (q: string, page: number) => ['contacts', { q, page, page_size: 20 }] as const,
+  duplicates: (page: number) => ['duplicates', { page, page_size: 20 }] as const,
   contact: (contactId: string | undefined) => ['contact', contactId] as const,
   contactRecord: (contactId: string) => ['contact-record', contactId] as const,
   contactTasks: (contactId: string) => ['follow-ups', { contact: contactId, page_size: 200 }] as const,
@@ -156,6 +157,17 @@ export function useContacts(filters: ContactFilters = {}) {
   return useQuery({
     queryKey: key,
     queryFn: () => readNow(unwrap(api.GET('/api/v1/contacts', { params: { query: key[1] } }))),
+    placeholderData: keepShown,
+    ...live,
+  });
+}
+
+/** One page of the pairs of contacts that may be one person, newest first. */
+export function useDuplicates(page: number) {
+  const key = queryKeys.duplicates(page);
+  return useQuery({
+    queryKey: key,
+    queryFn: () => readNow(unwrap(api.GET('/api/v1/duplicates', { params: { query: key[1] } }))),
     placeholderData: keepShown,
     ...live,
   });

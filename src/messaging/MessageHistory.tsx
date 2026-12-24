@@ -21,6 +21,7 @@ type MessageHistoryProps = {
   assignmentRefreshVersion?: number;
   conversationRefreshVersion?: number;
   onContactOpen?: (contactId: string, trigger: HTMLButtonElement) => void;
+  onContactCreate?: (conversation: Conversation, trigger: HTMLButtonElement) => void;
   onContactLink?: (context: ContactLinkContext, trigger: HTMLButtonElement) => void;
   onContactUnlink?: (context: ContactLinkContext, trigger: HTMLButtonElement) => void;
   contactLinkActive?: boolean;
@@ -124,6 +125,7 @@ function SelectedMessageHistory({
   conversationRefreshVersion = 0,
   replyAttempts,
   onContactOpen,
+  onContactCreate,
   onContactLink,
   onContactUnlink,
   contactLinkActive = false,
@@ -247,6 +249,9 @@ function SelectedMessageHistory({
           <span className="conversation-provider">{channelLabel(conversation.provider)}</span>
           {staffId && onContactLink && <button className="secondary-button message-contact-action" type="button" disabled={appointmentReplyActive || !associationReadReady} onClick={(event) => onContactLink({ identityId: conversation.channel_identity, version: conversation.identity_version, displayName: conversation.display_name }, event.currentTarget)}>
             <span>{conversation.contact ? 'Alterar associação' : 'Associar contacto'}</span>
+          </button>}
+          {staffId && !conversation.contact && onContactCreate && <button className="secondary-button message-contact-action" type="button" onClick={(event) => onContactCreate(conversation, event.currentTarget)}>
+            <span>Criar contacto</span>
           </button>}
           {staffId && conversation.contact && onContactUnlink && <button className="secondary-button message-contact-action" type="button" disabled={appointmentReplyActive || !associationReadReady} onClick={(event) => onContactUnlink({ identityId: conversation.channel_identity, version: conversation.identity_version, displayName: conversation.display_name }, event.currentTarget)}>
             <span>Remover associação</span>

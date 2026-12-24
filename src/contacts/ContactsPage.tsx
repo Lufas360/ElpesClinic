@@ -1,6 +1,6 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError, mayNotSee, type Schemas } from '../api/client';
-import { useContacts, type LeadSource } from '../api/queries';
+import { useContacts, useDuplicates, type LeadSource } from '../api/queries';
 import ConnectedBookingForm, { type BookingDraft } from '../calendar/ConnectedBookingForm';
 import { initials } from '../ui/initials';
 import Loaded from '../ui/Loaded';
@@ -10,6 +10,7 @@ import { lisbonDay, shownDay, since } from '../ui/time';
 import { useSettled } from '../ui/useSettled';
 import '../ui/workspace.css';
 import ContactRecord from './ContactRecord';
+import Duplicates from './Duplicates';
 import { sourceLabel, sourceOptions } from './labels';
 import NewContactDialog from './NewContactDialog';
 
@@ -35,6 +36,14 @@ export default function ContactsPage({ query, onSearch }: { query: string; onSea
   const [notice, setNotice] = useState<ReactNode>();
   const everySource = useRef<HTMLButtonElement>(null);
 
+  // A search is for the list, so typing one leaves the pairs until it is cleared.
+  const [view, setView] = useState<'list' | 'pairs'>('list');
+  const pairing = view === 'pairs' && !query.trim();
+  const pairs = useDuplicates(1);
+  const pairsTab = useRef<HTMLButtonElement>(null);
+  const [decisions, setDecisions] = useState(0);
+  useEffect(() => { if (decisions) pairsTab.current?.focus(); }, [decisions]);
+
   const list = mayNotSee(contacts.error) ? undefined : contacts.data;
   // Someone archived or merged the last contacts of the page.
   if (page > 1 && contacts.error instanceof ApiError && contacts.error.status === 404) setPosition({ filters, page: 1 });
@@ -55,8 +64,12 @@ export default function ContactsPage({ query, onSearch }: { query: string; onSea
         <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M12 3v18M3 12h18" /></svg>Adicionar contacto</span>
       </button>
     </div>
-    <div className="workspace-tabs"><span className="active">Todos os contactos</span></div>
-    <div className="work-toolbar">
+    <div className="workspace-tabs" role="group" aria-label="Vista dos contactos">
+      <button className={pairing ? undefined : 'active'} type="button" aria-pressed={!pairing} onClick={() => setView('list')}>Todos os contactos</button>
+      <button ref={pairsTab} className={pairing ? 'active' : undefined} type="button" aria-pressed={pairing}
+        onClick={() => { setNotice(undefined); setView('pairs'); onSearch(''); }}>Possíveis duplicados{pairs.data && !mayNotSee(pairs.error) && ` · ${pairs.data.count}`}</button>
+    </div>
+    {!pairing && <div className="work-toolbar">
       <div className="toolbar-count">
         <strong role="status">{waiting ? 'A carregar…' : list && `${list.count} ${list.count === 1 ? 'contacto' : 'contactos'}`}</strong>
         {(search || source) && <button className="text-action" type="button"
@@ -69,9 +82,9 @@ export default function ContactsPage({ query, onSearch }: { query: string; onSea
           event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'center' }); // on phones only some fit
         }}>{label}</button>)}
       </div>
-    </div>
+    </div>}
     <div className="page-notice" role="status">{notice && <p className="booking-notice">{notice}</p>}</div>
-    <Loaded query={contacts} loading="A carregar contactos…" failed="Não foi possível carregar os contactos.">{(shown) => <>
+    {pairing ? <Duplicates onOpen={setOpened} onDecided={(said) => { setNotice(said); setDecisions((count) => count + 1); }} /> : <Loaded query={contacts} loading="A carregar contactos…" failed="Não foi possível carregar os contactos.">{(shown) => <>
       <div className="records frame" role="region" aria-label="Lista de contactos, deslocável na horizontal" tabIndex={0} inert={waiting}>
         <table aria-label="Contactos" aria-busy={waiting}>
           <thead><tr>{['Nome', 'Interesse', 'Origem', 'Última atividade', 'Ações'].map((heading) => <th scope="col" key={heading}>{heading}</th>)}</tr></thead>
@@ -90,7 +103,7 @@ export default function ContactsPage({ query, onSearch }: { query: string; onSea
       </div>
       <Pagination label="Páginas de contactos" page={page} list={shown} loading={waiting}
         onChange={(next) => setPosition({ filters, page: next })} />
-    </>}</Loaded>
+    </>}</Loaded>}
     <Refused.Provider value={refusalOf(contacts)}>{adding && <NewContactDialog onClose={() => setAdding(false)}
       onCreated={(contact) => {
         setAdding(false); setNotice('Contacto adicionado.');
