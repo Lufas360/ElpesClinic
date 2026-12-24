@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { syncCalendars, syncPersonalCalendars } from '../api/booking';
 import { queryKeys, useAgendaOptions, useAppointments, useExternalEvents, useGoogleConnection, useMe, usePersonalReconciliationInventory, useReconciliationInventory } from '../api/queries';
 import { lisbonInstant } from '../api/booking';
-import { ApiError } from '../api/client';
+import { ApiError, mayNotSee } from '../api/client';
 import type { DemoAppointment } from './demoAppointments';
 import { appointmentView, stateLabels } from './agendaView';
 import CalendarView from './CalendarView';
@@ -61,15 +61,30 @@ export default function ConnectedAgenda({ query = '' }: { query?: string }) {
       client.invalidateQueries({ queryKey: queryKeys.googleConnection });
     }
   }, [external.data?.personalReconnectRequired, personalInventory.data?.reconnect_required, client]);
+  // What colleagues book is in our own rows first. The calendar is drawn from what Google says about
+  // them, so that is asked again, but only when a row changed.
+  const rows = appointments.data?.map(({ id, version, sync_state }) => `${id} ${version} ${sync_state}`).join();
+  const drawn = useRef<{ start?: string; rows?: string }>({});
+  useEffect(() => {
+    if (rows === undefined) return;
+    const before = drawn.current;
+    drawn.current = { start, rows };
+    if (before.start === start && before.rows !== rows) {
+      void client.invalidateQueries({ queryKey: queryKeys.agenda, predicate: ({ queryKey }) => queryKey[1] !== 'appointments' }, { cancelRefetch: false });
+    }
+  }, [rows, start, client]);
   const error = appointments.error || external.error || options.error;
+  const refused = mayNotSee(error);
   const loading = appointments.isPending || external.isPending || options.isPending || (personalConnected && personalInventory.isPending);
   const connectionError = !!external.data?.clinicAuthorizationRequired || [appointments.error, external.error, inventory.error, options.error, sync.error].some((failure) => failure instanceof ApiError && ['calendar_not_configured', 'calendar_authorization_required'].includes(failure.code));
   const disconnected = options.data?.connection_state === 'DISCONNECTED' || connectionError;
   const clinicIssue = !!(external.data?.clinicAuthorizationRequired || external.data?.clinicUnavailable || inventory.data?.unavailable_calendars.length || inventory.error || clinicSyncFailed || options.data?.connection_state === 'DISCONNECTED');
   const clinicIds = new Set(options.data?.calendars.map((calendar) => calendar.id) ?? []);
+  // Our own rows know first what somebody is called now, or who they were merged with.
+  const nameOf = new Map(appointments.data?.map((row) => [row.id, row.contact_name]));
   const clinicRecords: DemoAppointment[] = (inventory.data?.items ?? []).map((item) => ({
     id: item.appointment_id ?? `external:${item.calendar}:${item.google_event_id}`,
-    contact: item.contact_name ?? 'Evento Google', service: item.title,
+    contact: nameOf.get(item.appointment_id ?? '') ?? item.contact_name ?? 'Evento Google', service: item.title,
     startsAt: item.starts_at, durationMinutes: (Date.parse(item.ends_at) - Date.parse(item.starts_at)) / 60000,
     status: item.appointment_state ? stateLabels[item.appointment_state as keyof typeof stateLabels] ?? 'Confirmado' : 'Confirmado',
     syncLabel: differenceLabels[item.status] ? `${differenceLabels[item.status]}${!item.calendar_active ? ' · Calendário inativo' : ''}` : undefined,
@@ -82,7 +97,7 @@ export default function ConnectedAgenda({ query = '' }: { query?: string }) {
     status: 'Confirmado' as const, syncLabel: 'Só leitura · Google',
     calendar: [...(options.data?.calendars ?? []), ...(options.data?.personal_calendars ?? [])].find((calendar) => calendar.id === item.calendar)?.label,
   }));
-  const records = [...clinicRecords, ...personalAppointments, ...personalEvents];
+  const records = refused ? [] : [...clinicRecords, ...personalAppointments, ...personalEvents];
   const clinicReviewItems = inventory.data?.unavailable_calendars.length || inventory.error ? [] : inventory.data?.items.filter((item) => item.status !== 'MATCHED' && item.status !== 'CANCELLED') ?? [];
   const verifiedPersonalItems = personalConnected && personalInventory.isSuccess && !personalInventory.isFetching && !personalInventory.data.reconnect_required ? personalInventory.data.items : [];
   const personalReviewItems: ReviewItem[] = verifiedPersonalItems.map((item) => ({
@@ -96,7 +111,7 @@ export default function ConnectedAgenda({ query = '' }: { query?: string }) {
     unavailable={loading || !!error || (!!disconnected && !personalConnected)}
     bookingUnavailable={loading || !!appointments.error || !!options.error || (!!disconnected && !personalConnected)}
     banner={<div className="connected-agenda-status">
-      <div className="agenda-notices">
+      <div className="agenda-notices">{!refused && <>
       {oauthResult && <p role={oauthResult === 'connected' ? 'status' : 'alert'}>{oauthResult === 'connected' ? 'Conta Google ligada. Escolha os calendários que pretende ver.' : oauthMessage[oauthResult] ?? 'Não foi possível concluir a ligação Google. Tente novamente.'}</p>}
       {reconnectRequired && <p role="alert">A ligação Google pessoal perdeu a autorização. Volte a ligar a conta para recuperar os seus calendários.</p>}
       {external.data?.clinicUnavailable && !personalConnected && <p role="alert">Não foi possível ler todos os eventos do calendário da clínica. Tente atualizar.</p>}
@@ -108,9 +123,9 @@ export default function ConnectedAgenda({ query = '' }: { query?: string }) {
       {clinicSyncFailed && !personalConnected && <p role="alert">Não foi possível atualizar o calendário da clínica.</p>}
       {personalConnected && clinicIssue && <p role="alert">Calendário da clínica indisponível. O calendário Google pessoal continua disponível.</p>}
       {sync.error && <p role="alert">Não foi possível atualizar {personalConnected ? 'o calendário Google pessoal' : 'o calendário da clínica'}. {sync.error.message}</p>}
-      </div>
+      </>}</div>
       <div className="agenda-sync-row">
-      <p role={error || (disconnected && !personalConnected) ? 'alert' : 'status'}>{disconnected && !personalConnected ? 'Calendário da clínica por configurar ou renovar. Contacte a administração.' : loading ? 'A carregar consultas…' : error ? 'Não foi possível carregar as consultas. Tente atualizar.' : options.data?.integrations === 'fake' ? 'Demonstração · dados guardados no backend.' : personalConnected ? 'Conta Google pessoal ligada · sincronização disponível.' : 'Calendário da clínica · dados guardados.'}</p>
+      <p role={error || (disconnected && !personalConnected) ? 'alert' : 'status'}>{disconnected && !personalConnected ? 'Calendário da clínica por configurar ou renovar. Contacte a administração.' : loading ? 'A carregar consultas…' : refused ? error.message : error ? 'Não foi possível carregar as consultas. Tente atualizar.' : options.data?.integrations === 'fake' ? 'Demonstração · dados guardados no backend.' : personalConnected ? 'Conta Google pessoal ligada · sincronização disponível.' : 'Calendário da clínica · dados guardados.'}</p>
       {actionable && !loading && !error && <button ref={reviewTrigger} type="button" className="secondary-button" onClick={() => setShowReview(true)}><span>Sincronizar consultas</span></button>}
       </div>
       <div className="agenda-connection">

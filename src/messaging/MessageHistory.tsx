@@ -16,6 +16,8 @@ type Conversation = Schemas['Conversation'];
 type Message = Schemas['Message'];
 type MessageHistoryProps = {
   conversation: Conversation;
+  /** Whether staff opened it, so its messages count as read. */
+  chosen?: boolean;
   staffId?: string;
   refreshAssignmentState?: () => Promise<boolean>;
   assignmentRefreshVersion?: number;
@@ -119,6 +121,7 @@ function HistoryMessage({ message, staffId, provider, onHandle }: { message: Mes
 
 function SelectedMessageHistory({
   conversation,
+  chosen = true,
   staffId,
   refreshAssignmentState = async () => true,
   assignmentRefreshVersion = 0,
@@ -185,7 +188,7 @@ function SelectedMessageHistory({
   }, [assignmentRefreshPending, conversationRefreshVersion, refreshAssignmentState]);
 
   useEffect(() => {
-    if (!data || conversation.unread_count === 0 || readRevisionAttempted.current === conversation.unread_revision) return;
+    if (!chosen || !data || conversation.unread_count === 0 || readRevisionAttempted.current === conversation.unread_revision) return;
     readRevisionAttempted.current = conversation.unread_revision;
     markRead.mutate({ conversationId: conversation.id, unreadRevision: conversation.unread_revision }, {
       onSuccess: () => setReadFeedback(undefined),
@@ -195,7 +198,7 @@ function SelectedMessageHistory({
           : 'Não foi possível marcar a conversa como lida.',
       ),
     });
-  }, [conversation.id, conversation.unread_count, conversation.unread_revision, data, markRead, readRetryToken]);
+  }, [chosen, conversation.id, conversation.unread_count, conversation.unread_revision, data, markRead, readRetryToken]);
 
   function sendReply(attempt: ReplyAttempt) {
     setSendFeedback(undefined);
@@ -350,7 +353,7 @@ function SelectedMessageHistory({
               setReadRetryToken((value) => value + 1);
             }}
           >
-            Tentar novamente
+            <span>Tentar novamente</span>
           </button>
         </div>
       )}

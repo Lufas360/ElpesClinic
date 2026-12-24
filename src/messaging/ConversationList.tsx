@@ -164,6 +164,17 @@ function InboxContent({ inboxRef, contactLinkActive, onContactOpen, onContactCre
   const me = useMe();
   const conversations = data?.results;
   const [selectedId, setSelectedId] = useState<string>();
+  const selected = conversations?.find((conversation) => conversation.id === selectedId) ?? conversations?.[0];
+  // The first conversation is shown by itself. Only choosing one tells the team that it was read, and
+  // only until another one is shown: later it may come back by itself.
+  const [chosenId, setChosenId] = useState<string>();
+  if (chosenId && conversations && chosenId !== selected?.id) setChosenId(undefined);
+  function choose(id: string) {
+    setSelectedId(id);
+    setChosenId(id);
+    const stage = inboxRef.current?.querySelector('.conversation-stage');
+    if (stage && stage.getBoundingClientRect().top > window.innerHeight / 2) stage.scrollIntoView({ block: 'start' }); // phones have it below the list
+  }
   const [assignmentRefreshVersion, setAssignmentRefreshVersion] = useState(0);
   const [conversationRefreshVersion, setConversationRefreshVersion] = useState(0);
   const lastConversationDataUpdate = useRef(dataUpdatedAt);
@@ -256,7 +267,7 @@ function InboxContent({ inboxRef, contactLinkActive, onContactOpen, onContactCre
     );
   }
 
-  if (!conversations?.length) {
+  if (!conversations || !selected) {
     return (
       <section ref={inboxRef} tabIndex={-1} className="inbox frame" aria-label="Caixa de entrada partilhada">
         <div className="conversation-list" aria-label="Conversas">
@@ -271,8 +282,6 @@ function InboxContent({ inboxRef, contactLinkActive, onContactOpen, onContactCre
       </section>
     );
   }
-
-  const selected = conversations.find((conversation) => conversation.id === selectedId) ?? conversations[0];
 
   return (
     <section ref={inboxRef} tabIndex={-1} className="inbox frame" aria-label="Caixa de entrada partilhada">
@@ -296,7 +305,7 @@ function InboxContent({ inboxRef, contactLinkActive, onContactOpen, onContactCre
             key={conversation.id}
             selected={conversation.id === selected.id}
             staffId={me.data?.id}
-            onSelect={() => setSelectedId(conversation.id)}
+            onSelect={() => choose(conversation.id)}
           />
         ))}
         <nav className="history-pagination" aria-label="Paginação das conversas">
@@ -307,6 +316,7 @@ function InboxContent({ inboxRef, contactLinkActive, onContactOpen, onContactCre
       </div>
       <MessageHistory
         conversation={selected}
+        chosen={selected.id === chosenId}
         staffId={me.data?.id}
         assignmentRefreshVersion={assignmentRefreshVersion}
         conversationRefreshVersion={conversationRefreshVersion}

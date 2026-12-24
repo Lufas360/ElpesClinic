@@ -962,6 +962,8 @@ body:has(:is(.message-reply-dialog, .shared-dialog)[open]) { overflow: hidden; }
   color: var(--strong);
 }
 
+div.reply-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
 .message-bubble footer {
   justify-content: flex-end;
   margin-top: 8px;

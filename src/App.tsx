@@ -96,7 +96,6 @@ export default function App({ renderAgenda }: { renderAgenda?: (query: string) =
 
   const searchesContacts = page === 'contactos' || page === 'jornada';
   const currentPage = pages.find(([key]) => key === page) ?? pages[0];
-  const showsRealData = page !== 'mensagens' && page !== 'campanhas';
 
   return (
     <div className="app-shell">
@@ -143,7 +142,7 @@ export default function App({ renderAgenda }: { renderAgenda?: (query: string) =
         <header className="topbar frame">
           <HeaderSearch query={query} onChange={setQuery} contactsOnly={searchesContacts}
             onSubmit={() => { if (!searchesContacts) window.location.hash = 'agenda'; }} />
-          <span className="demo-tag">{showsRealData ? 'ESPAÇO DA EQUIPA' : 'DADOS DEMONSTRATIVOS'}</span>
+          <span className="demo-tag">ESPAÇO DA EQUIPA</span>
           <ThemeToggle />
           <span className="avatar top-avatar" role="img" aria-label={staff.name}>
             {staff.initials}
@@ -155,7 +154,7 @@ export default function App({ renderAgenda }: { renderAgenda?: (query: string) =
             {currentPage[1].toUpperCase()}
           </span>
           <span>
-            {showsRealData && !renderAgenda ? longDay().toLocaleUpperCase('pt-PT') : 'QUINTA-FEIRA, 24 SET 2026'}{' '}
+            {!renderAgenda ? longDay().toLocaleUpperCase('pt-PT') : 'QUINTA-FEIRA, 24 SET 2026'}{' '}
             <b>·</b> LISBOA
           </span>
         </div>
