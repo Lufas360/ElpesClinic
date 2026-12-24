@@ -18,27 +18,30 @@ from .normalize import normalize_email, normalize_phone
 ACTIVITY = (
     Max("last_activity_at"),  # when the contact was created; a website lead creates its own
     Max("channel_identities__conversation__last_message_at"),
-    # Booked, moved, cancelled or attended here. Time passing and an export are nobody's action.
+    # Moved, cancelled or attended here. Time passing and an export are nobody's action.
     Max(
         "appointments__history__occurred_at",
         filter=Q(
             appointments__history__event_type__in=(
-                "CREATED",
                 "RESCHEDULED",
                 "CANCELLED",
                 "ATTENDANCE_RECORDED",
             )
         ),
     ),
-    # Moved or cancelled in Google while it was still ahead. A sync also writes a row when it
-    # finds an event again that is over or was already cancelled.
+    # Booked, imported, or moved or cancelled in Google, while it was still ahead. An import can
+    # bring in an old event, and a sync also writes a row when it finds one again that is over or
+    # was already cancelled.
     Max(
         "appointments__history__occurred_at",
-        filter=Q(
-            appointments__history__event_type="UPDATED_FROM_GOOGLE",
-            appointments__history__state="CONFIRMED",
-            appointments__history__occurred_at__lt=F("appointments__history__ends_at"),
-        ),
+        filter=(
+            Q(appointments__history__event_type="CREATED")
+            | Q(
+                appointments__history__event_type="UPDATED_FROM_GOOGLE",
+                appointments__history__state="CONFIRMED",
+            )
+        )
+        & Q(appointments__history__occurred_at__lt=F("appointments__history__ends_at")),
     ),
     Max(
         "appointments__cancelled_at",

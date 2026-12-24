@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Schemas } from '../api/client';
 import { recordAttendance, retryAppointment } from '../api/booking';
+import ContactRecord from '../contacts/ContactRecord';
+import { sourceLabel } from '../contacts/labels';
 import AppointmentDetails from './AppointmentDetails';
 import AppointmentChangeForm from './AppointmentChangeForm';
 import { appointmentStates, type AppointmentStatus, type DemoAppointment } from './demoAppointments';
 
-const stages: Record<string, string> = { NOVO_CONTACTO: 'Novo contacto', CONTACTADO: 'Contactado', PRIMEIRA_CONSULTA_MARCADA: 'Primeira consulta marcada', REALIZADA: 'Realizada', FALTOU: 'Faltou', DESISTIU: 'Desistiu', EM_TRATAMENTO: 'Em tratamento', CONCLUIDO: 'Concluído' };
-const sourceLabels: Record<string, string> = { MANUAL: 'Manual', LANDING_PAGE: 'Página de campanha', WHATSAPP: 'WhatsApp', INSTAGRAM: 'Instagram', FACEBOOK: 'Facebook' };
 export default function ConnectedAppointmentDetails({ row, appointment, onClose, refresh }: {
   row: Schemas['Appointment']; appointment: DemoAppointment & { date: string; time: string }; onClose: () => void; refresh: () => Promise<void>;
 }) {
@@ -61,7 +61,7 @@ export default function ConnectedAppointmentDetails({ row, appointment, onClose,
     finally { busy.current = false; setPending(false); }
   }
   return <>
-    <AppointmentDetails appointment={{ ...appointment, origin: sourceLabels[row.contact_source] ?? row.contact_source }} connected onClose={onClose}
+    <AppointmentDetails appointment={{ ...appointment, origin: sourceLabel(row.contact_source) }} connected onClose={onClose}
       disabledStatuses={disabledStatuses}
       onStatusChange={canSelectStatus && !pending ? (_id, status: AppointmentStatus, control) => {
         trigger.current = control;
@@ -78,19 +78,6 @@ export default function ConnectedAppointmentDetails({ row, appointment, onClose,
       </div>} />
     {(modal === 'reschedule' || modal === 'cancel') && <AppointmentChangeForm key={modal} action={modal} draft={drafts.current[modal]} row={row} onDismiss={closeModal}
       onSaved={async () => { await refresh(); setNotice('Consulta atualizada.'); }} onRefresh={refresh} />}
-    {modal === 'contact' && <ContactDialog row={row} onDismiss={closeModal} />}
+    {modal === 'contact' && <ContactRecord contactId={row.contact} onClose={closeModal} />}
   </>;
-}
-function ContactDialog({ row, onDismiss }: { row: Schemas['Appointment']; onDismiss: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const node = dialog.current; node?.showModal(); return () => node?.close(); }, []);
-  return <dialog ref={dialog} className="appointment-dialog frame" aria-labelledby="connected-contact-title" onCancel={(event) => { event.preventDefault(); onDismiss(); }}>
-    <div className="booking-inner"><div className="sheet-handle" aria-hidden="true" /><button autoFocus className="booking-close" aria-label="Fechar janela" onClick={onDismiss}>×</button>
-      <p className="eyebrow">CONTACTO / AGENDA</p><h2 id="connected-contact-title">{row.contact_name}</h2>
-      <p>{row.service_name} · {sourceLabels[row.contact_source] ?? row.contact_source}</p>
-      <p>Etapa da jornada: {stages[row.contact_stage ?? ''] ?? row.contact_stage ?? 'Não indicada'}</p>
-      <p className="contact-note">Dados guardados no CRM. A presença pode atualizar a etapa da primeira consulta.</p>
-      <div className="booking-actions"><button className="secondary-button" onClick={onDismiss}><span>Fechar</span></button></div>
-    </div>
-  </dialog>;
 }

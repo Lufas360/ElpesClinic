@@ -37,7 +37,7 @@ export default function NewContactDialog({ onClose, onCreated }: { onClose: () =
 
   return <Dialog eyebrow="ELPES CLINIC / CONTACTOS" title="Novo contacto" onClose={onClose} busy={pending} dirty={dirty}
     warning={unconfirmed ? 'O contacto pode já ter sido guardado. Se sair, procure-o na lista antes de o voltar a adicionar.' : undefined}>
-    {(dismiss) => <><p>Só o nome é obrigatório.</p><form ref={form} className="booking-form" noValidate onSubmit={save}>
+    {(leave) => <><p>Só o nome é obrigatório.</p><form ref={form} className="booking-form" noValidate onSubmit={save}>
       <fieldset className="connected-booking-fields" disabled={pending || unconfirmed}>
         <Field label="Nome" error={nameless ? 'Indique o nome.' : errors.get('display_name')}>{(field) =>
           <input {...field} {...control('display_name')} ref={name} data-autofocus aria-required maxLength={200} autoComplete="off" />}</Field>
@@ -54,7 +54,7 @@ export default function NewContactDialog({ onClose, onCreated }: { onClose: () =
       </fieldset>
       {failure && <p className="booking-error" role="alert">{failure}</p>}
       <div className="booking-actions">
-        <button className="secondary-button" type="button" disabled={pending} onClick={dismiss}><span>Cancelar</span></button>
+        <button className="secondary-button" type="button" disabled={pending} onClick={() => leave()}><span>Cancelar</span></button>
         <button className="primary-button" type="submit" disabled={pending}>
           <span>{pending ? 'A guardar…' : unconfirmed ? 'Confirmar o mesmo pedido' : 'Guardar contacto'}</span>
         </button>

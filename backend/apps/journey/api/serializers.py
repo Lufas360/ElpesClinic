@@ -106,14 +106,22 @@ class StageHistorySerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+REPEATABLE = "Chosen by the page, so repeating a request whose answer was lost is safe"
+
+
+class NoteCreateSerializer(serializers.Serializer):
+    id = serializers.UUIDField(source="note_id", required=False, help_text=REPEATABLE)
+    body = serializers.CharField(max_length=5000)
+
+
 class NoteSerializer(serializers.ModelSerializer):
-    body = serializers.CharField(max_length=5000)  # encrypted: declared to be shown (crypto.py)
+    body = serializers.CharField(read_only=True)  # encrypted: declared to be shown (crypto.py)
     author_name = serializers.CharField(source="author", read_only=True)
 
     class Meta:
         model = Note
         fields = ["id", "body", "author", "author_name", "created_at"]
-        read_only_fields = ["id", "author", "author_name", "created_at"]
+        read_only_fields = fields
 
 
 class FollowUpDueField(serializers.DateTimeField):
@@ -155,3 +163,11 @@ class FollowUpSerializer(serializers.ModelSerializer):
             "version",
         ]
         read_only_fields = ["id", "state", "completed_at", "version"]
+
+
+class FollowUpCreateSerializer(FollowUpSerializer):
+    id = serializers.UUIDField(source="follow_up_id", required=False, help_text=REPEATABLE)
+
+    class Meta:
+        model = FollowUp
+        fields = ["id", "contact", "title", "due_at", "owner", "waiting_on"]

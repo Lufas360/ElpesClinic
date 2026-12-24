@@ -1,7 +1,10 @@
+import type { Schemas } from '../api/client';
 import type { LeadSource } from '../api/queries';
+import { stateLabels } from '../calendar/agendaView';
+import { words } from '../ui/words';
 
-// In the order staff filter by. Typed by the contract: a new source without a label fails the build.
-const sources: Record<LeadSource, string> = {
+/** Where a contact came from. */
+export const { options: sourceOptions, label: sourceLabel } = words<LeadSource>({
   WHATSAPP: 'WhatsApp',
   INSTAGRAM: 'Instagram',
   MESSENGER: 'Messenger',
@@ -10,10 +13,27 @@ const sources: Record<LeadSource, string> = {
   META_LEAD_FORM: 'Formulário Meta',
   MANUAL: 'Manual',
   GT_IMPORT: 'Importação GT',
-};
+}, 'Origem desconhecida');
 
-export const sourceOptions = Object.entries(sources) as [LeadSource, string][];
-const sourceLabels = new Map<string, string>(sourceOptions);
+/** Where a contact is in the journey (RF-06), in the order of the board. */
+export const { options: stageOptions, label: stageLabel } = words<Schemas['JourneyStageEnum']>({
+  NOVO_CONTACTO: 'Novo contacto',
+  PENDENCIA: 'Pendência',
+  ACOMPANHAMENTO: 'Acompanhamento',
+  PRIMEIRA_CONSULTA_MARCADA: '1ª consulta marcada',
+  FALTOU: 'Faltou',
+  REALIZADA: 'Realizada',
+  DESISTIU: 'Desistiu',
+}, 'Etapa desconhecida');
 
-/** Where a contact came from. The code comes from the server, so an unknown one says so. */
-export const sourceLabel = (code: string) => sourceLabels.get(code) ?? 'Origem desconhecida';
+/** How an appointment stands, in the words of the Agenda. */
+export const { label: appointmentStateLabel } = words<Schemas['AppointmentStateEnum']>(stateLabels, 'Estado desconhecido');
+
+/** What moved a contact in the journey. */
+export const { label: stepSourceLabel } = words<Schemas['StageChangeSourceEnum']>({
+  MANUAL: 'Manual',
+  LEAD_INTAKE: 'Entrada de lead',
+  ATTENDANCE: 'Presença na consulta',
+  IMPORT: 'Importação',
+  MERGE: 'Fusão de contactos',
+}, 'Origem desconhecida');

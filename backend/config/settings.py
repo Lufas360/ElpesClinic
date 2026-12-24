@@ -152,6 +152,7 @@ SPECTACULAR_SETTINGS = {
         "ConversationStateEnum": "apps.messaging.models.Conversation.State",
         "MessageStateEnum": "apps.messaging.models.Message.State",
         "FollowUpStateEnum": "apps.journey.models.FollowUp.State",
+        "FollowUpWaitingOnEnum": "apps.journey.models.FollowUp.WaitingOn",
         "AppointmentReplyEnum": "apps.messaging.models.Message.AppointmentReply",
     },
 }

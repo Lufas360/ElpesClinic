@@ -795,6 +795,11 @@ button.secondary-button {
   margin-bottom: 5px;
 }
 
+.conversation-header .text-action {
+  margin-top: 4px;
+  font-size: 12px;
+}
+
 .conversation-provider {
   flex: 0 0 auto;
   border: 1px solid var(--line);

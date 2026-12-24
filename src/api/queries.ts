@@ -58,6 +58,11 @@ export const queryKeys = {
   contacts: (filters: ContactFilters = {}) => ['contacts', contactQuery(filters)] as const,
   contactSearch: (q: string, page: number) => ['contacts', { q, page, page_size: 20 }] as const,
   contact: (contactId: string | undefined) => ['contact', contactId] as const,
+  contactRecord: (contactId: string) => ['contact-record', contactId] as const,
+  contactTasks: (contactId: string) => ['follow-ups', { contact: contactId, page_size: 200 }] as const,
+  contactNotes: (contactId: string, page: number) => ['contact-notes', contactId, { page, page_size: 20 }] as const,
+  cardHistory: (cardId: string) => ['card-history', cardId] as const,
+  staff: ['staff'] as const,
   services: ['services'] as const,
   conversations: (filters: ConversationFilters = {}) => ['conversations', inboxQuery(filters)] as const,
   conversationMessages: (conversationId: string | undefined, filters: PageFilters = {}) => [
@@ -154,6 +159,50 @@ export function useContacts(filters: ContactFilters = {}) {
     placeholderData: keepShown,
     ...live,
   });
+}
+
+/** One person on every page: details, journey, appointments and conversations. */
+export function useContactRecord(contactId: string) {
+  return useQuery({
+    queryKey: queryKeys.contactRecord(contactId),
+    queryFn: () => unwrap(api.GET('/api/v1/contacts/{contact_id}/record', { params: { path: { contact_id: contactId } } })),
+    ...live,
+  });
+}
+
+/** A contact's open tasks, by due date. */
+export function useContactTasks(contactId: string) {
+  const key = queryKeys.contactTasks(contactId);
+  return useQuery({
+    queryKey: key,
+    queryFn: () => unwrap(api.GET('/api/v1/follow-ups', { params: { query: key[1] } })),
+    ...live,
+  });
+}
+
+/** One page of a contact's notes, newest first. */
+export function useContactNotes(contactId: string, page: number) {
+  const key = queryKeys.contactNotes(contactId, page);
+  return useQuery({
+    queryKey: key,
+    queryFn: () => unwrap(api.GET('/api/v1/contacts/{contact_id}/notes', { params: { path: { contact_id: contactId }, query: key[2] } })),
+    placeholderData: keepShown,
+    ...live,
+  });
+}
+
+/** Every step of a contact in the journey, newest first. */
+export function useCardHistory(cardId: string) {
+  return useQuery({
+    queryKey: queryKeys.cardHistory(cardId),
+    queryFn: () => unwrap(api.GET('/api/v1/journey/cards/{card_id}/history', { params: { path: { card_id: cardId } } })),
+    ...live,
+  });
+}
+
+/** Who can look after a contact or a task. */
+export function useStaff() {
+  return useQuery({ queryKey: queryKeys.staff, queryFn: () => unwrap(api.GET('/api/v1/staff')), networkMode: 'always', retry: false });
 }
 
 /** One contact as they are now, or whoever stayed after a merge. Not kept: a list may know a newer

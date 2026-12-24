@@ -12,9 +12,11 @@ from .serializers import (
     CardSerializer,
     CardUpdateSerializer,
     ClinicServiceSerializer,
+    FollowUpCreateSerializer,
     FollowUpQuerySerializer,
     FollowUpSerializer,
     MoveCardSerializer,
+    NoteCreateSerializer,
     NoteSerializer,
     StageHistorySerializer,
 )
@@ -94,13 +96,11 @@ class NoteListView(ListAPIView):
             request, selectors.contact_notes(contact_id=contact_id), NoteSerializer
         )
 
-    @extend_schema(request=NoteSerializer, responses={201: NoteSerializer})
+    @extend_schema(request=NoteCreateSerializer, responses={201: NoteSerializer})
     def post(self, request, contact_id):
-        data = NoteSerializer(data=request.data)
+        data = NoteCreateSerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        note = services.add_note(
-            contact_id=contact_id, body=data.validated_data["body"], author=request.user
-        )
+        note = services.add_note(contact_id=contact_id, author=request.user, **data.validated_data)
         return Response(NoteSerializer(note).data, status=status.HTTP_201_CREATED)
 
 
@@ -119,19 +119,13 @@ class FollowUpListView(ListAPIView):
         )
         return self.paginate(request, follow_ups, FollowUpSerializer)
 
-    @extend_schema(request=FollowUpSerializer, responses={201: FollowUpSerializer})
+    @extend_schema(request=FollowUpCreateSerializer, responses={201: FollowUpSerializer})
     def post(self, request):
-        data = FollowUpSerializer(data=request.data)
+        data = FollowUpCreateSerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        values = data.validated_data
-        follow_up = services.create_follow_up(
-            contact_id=values["contact"].id,
-            title=values["title"],
-            due_at=values["due_at"],
-            owner=values["owner"],
-            waiting_on=values["waiting_on"],
-            actor=request.user,
-        )
+        details = dict(data.validated_data)
+        contact = details.pop("contact")
+        follow_up = services.create_follow_up(contact_id=contact.id, actor=request.user, **details)
         return Response(FollowUpSerializer(follow_up).data, status=status.HTTP_201_CREATED)
 
 

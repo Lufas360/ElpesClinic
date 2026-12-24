@@ -1,7 +1,7 @@
 """Journey board writes (RF-05–RF-07, RF-11, R-STATE-STAGE)."""
 
 from datetime import datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.db import transaction
 from django.db.models import Model
@@ -170,7 +170,7 @@ def merge_cards(*, kept: Contact, left: Contact, actor: User) -> None:
 def _lock_active(row: Model) -> bool:
     """Whether a staff member or service is still active; retiring it now waits for this change.
     Taken after the contact, as follow-ups do."""
-    rows = type(row).objects.select_for_update(no_key=True)
+    rows = row.__class__.objects.select_for_update(no_key=True)  # also for the signed-in user
     return rows.filter(pk=row.pk, is_active=True).exists()
 
 
@@ -196,27 +196,51 @@ def assign_owner(
     return _set_reference(card, "owner", owner, actor)
 
 
+def _already_written(model: type[Model], row_id: UUID | None, details: dict) -> Model | None:
+    """What an earlier copy of this request wrote, when the page chose the id and the answer was
+    lost, whoever sends it now. The caller holds the contact, so two copies never write at once, and
+    asks this before it refuses anything that can change since, such as a contact merged since."""
+    row = model.objects.filter(pk=row_id).first() if row_id else None
+    if row and any(getattr(row, field) != value for field, value in details.items()):
+        raise ConflictError()
+    return row
+
+
 @transaction.atomic
-def add_note(*, contact_id: UUID, body: str, author: User) -> Note:
-    """Add an encrypted CRM note (not a clinical record, R-SCOPE)."""
+def add_note(*, contact_id: UUID, body: str, author: User, note_id: UUID | None = None) -> Note:
+    """Add an encrypted CRM note (not a clinical record, R-SCOPE). The same request again, with
+    the `note_id` its page chose, returns the same note."""
     body = body.strip()
     if not body:
         raise ValidationError({"body": "Escreva a nota."})
     contact = _lock_contact(contact_id)
+    now_with = contact.merged_into_id or contact.id
+    details = {"contact_id": now_with, "body": body}
+    if written := _already_written(Note, note_id, details):
+        return written
     require_available(contact=contact)
-    note = Note.objects.create(contact=contact, author=author, body=body)
+    note = Note.objects.create(id=note_id or uuid4(), author=author, **details)
     record_audit(actor=author, action=AuditEvent.Action.CREATE, entity=note)
     return note
 
 
 @transaction.atomic
 def create_follow_up(
-    *, contact_id: UUID, title: str, due_at: datetime, owner: User, waiting_on: str, actor: User
+    *,
+    contact_id: UUID,
+    title: str,
+    due_at: datetime,
+    owner: User,
+    waiting_on: str,
+    actor: User,
+    follow_up_id: UUID | None = None,
 ) -> FollowUp:
-    """Create an OPEN follow-up with owner, due date and who is waiting (RF-07)."""
+    """Create an OPEN follow-up with owner, due date and who is waiting (RF-07). The same request
+    again, with the `follow_up_id` its page chose, returns the same task."""
     if actor is None:
         raise PermissionDenied()
-    return _create_follow_up(
+    follow_up = _create_follow_up(
+        follow_up_id=follow_up_id,
         contact_id=contact_id,
         title=title,
         due_at=due_at,
@@ -224,6 +248,7 @@ def create_follow_up(
         waiting_on=waiting_on,
         actor=actor,
     )
+    return selectors.get_follow_up(follow_up_id=follow_up.id)
 
 
 @transaction.atomic
@@ -249,6 +274,7 @@ def _create_follow_up(
     owner: User,
     waiting_on: str,
     actor: User | None,
+    follow_up_id: UUID | None = None,
 ) -> FollowUp:
     """Shared validation and persistence; callers own the atomic transaction."""
     title = title.strip()
@@ -259,19 +285,21 @@ def _create_follow_up(
     if timezone.is_naive(due_at):
         raise ValidationError({"due_at": "Indique a data com fuso horário."})
     contact = _lock_contact(contact_id)
+    details = {
+        "contact_id": contact.merged_into_id or contact.id,
+        "title": title,
+        "due_at": due_at,
+        "owner": owner,
+        "waiting_on": waiting_on,
+    }
+    if written := _already_written(FollowUp, follow_up_id, details):
+        return written
     require_available(contact=contact)
     if owner is None or not _lock_active(owner):
         raise DomainError({"code": "owner_unavailable", "message": "Responsável indisponível."})
     if actor is not None and not User.objects.filter(pk=actor.pk, is_active=True).exists():
         raise PermissionDenied()
-    follow_up = FollowUp.objects.create(
-        contact=contact,
-        title=title,
-        due_at=due_at,
-        owner=owner,
-        waiting_on=waiting_on,
-        created_by=actor,
-    )
+    follow_up = FollowUp.objects.create(id=follow_up_id or uuid4(), created_by=actor, **details)
     record_audit(actor=actor, action=AuditEvent.Action.CREATE, entity=follow_up)
     return follow_up
 

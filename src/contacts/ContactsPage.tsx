@@ -9,6 +9,7 @@ import { Refused, refusalOf } from '../ui/refusal';
 import { lisbonDay, shownDay, since } from '../ui/time';
 import { useSettled } from '../ui/useSettled';
 import '../ui/workspace.css';
+import ContactRecord from './ContactRecord';
 import { sourceLabel, sourceOptions } from './labels';
 import NewContactDialog from './NewContactDialog';
 
@@ -29,6 +30,7 @@ export default function ContactsPage({ query, onSearch }: { query: string; onSea
   const waiting = contacts.isPlaceholderData || query.trim() !== search;
   const [adding, setAdding] = useState(false);
   const [booking, setBooking] = useState<Contact>();
+  const [opened, setOpened] = useState<string>();
   const bookingDrafts = useRef(new Map<string, BookingDraft>());
   const [notice, setNotice] = useState<ReactNode>();
   const everySource = useRef<HTMLButtonElement>(null);
@@ -74,7 +76,8 @@ export default function ContactsPage({ query, onSearch }: { query: string; onSea
         <table aria-label="Contactos" aria-busy={waiting}>
           <thead><tr>{['Nome', 'Interesse', 'Origem', 'Última atividade', 'Ações'].map((heading) => <th scope="col" key={heading}>{heading}</th>)}</tr></thead>
           <tbody>{shown.results.map((contact) => <tr key={contact.id}>
-            <td><span className="person"><span className="mini-avatar" aria-hidden="true">{initials(contact.display_name)}</span><span>{contact.display_name}</span></span></td>
+            <td><button className="person" type="button" onClick={() => { setNotice(undefined); setOpened(contact.id); }}>
+              <span className="mini-avatar" aria-hidden="true">{initials(contact.display_name)}</span><span>{contact.display_name}</span></button></td>
             <td>{contact.service_of_interest ?? 'Sem interesse indicado'}</td>
             <td><span className="badge">{sourceLabel(contact.source)}</span></td>
             <td>{since(contact.last_activity_at, shown.readAt)}</td>
@@ -93,6 +96,7 @@ export default function ContactsPage({ query, onSearch }: { query: string; onSea
         setAdding(false); setNotice('Contacto adicionado.');
         setSource(undefined); setAdded(contact); setPosition({ filters, page: 1 }); onSearch(contact.display_name);
       }} />}
+    {opened && <ContactRecord contactId={opened} onClose={() => setOpened(undefined)} />}
     {booking && <ConnectedBookingForm key={booking.id} contact={booking} draft={draftFor(booking)} today={lisbonDay()}
       onDismiss={() => setBooking(undefined)}
       // The search goes with staff to the agenda, which only looks at names.

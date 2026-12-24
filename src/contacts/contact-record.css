@@ -1,0 +1,40 @@
+/* The contact record: one dialog that every page opens (docs/design/components.md). */
+.appointment-dialog .segments { margin-top: 18px; }
+.dialog-body > .loaded > p { color: var(--muted); font-size: 13px; }
+.record-view { display: grid; gap: 24px; margin-top: 18px; }
+.record-view[hidden] { display: none; }
+.record-view .booking-form { margin-top: 0; }
+.record-view h3 { font-size: 13px; line-height: 1.5; }
+.record-view h3:focus { outline: none; }
+.record-view section { display: grid; gap: 10px; min-width: 0; padding-top: 18px; border-top: 1px solid var(--line); }
+.record-view > section:first-child { padding-top: 0; border-top: 0; }
+/* Waits for something to say without taking up room. */
+.record-view [role='status']:empty { position: absolute; }
+.record-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 12px; }
+.record-heading { display: flex; align-items: center; gap: 12px; font-size: 12px; }
+.record-heading .text-action { margin-left: auto; }
+
+.new-task > summary { width: max-content; min-height: 24px; color: var(--strong); font-size: 12px; cursor: pointer; }
+.new-task[open] > summary { margin-bottom: 10px; }
+
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; margin: 0; }
+.facts dt { margin-bottom: 3px; color: var(--muted); font-size: 11px; }
+.facts dd { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+
+.entries { margin: 0; padding: 0; list-style: none; }
+.entries li { display: grid; justify-items: start; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 12px; overflow-wrap: anywhere; }
+.entries li:first-child { padding-top: 0; }
+.entries li:last-child { padding-bottom: 0; border-bottom: 0; }
+.entries strong { color: var(--strong); }
+.entries span { color: var(--muted); }
+.entries .note-body { color: var(--ink); white-space: pre-wrap; }
+.entries .late { color: var(--ink); }
+.late::before { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #be6c6c; content: ''; }
+
+.booking-form .record-check { display: flex; align-items: center; gap: 10px; min-height: 24px; }
+.booking-form .record-check input { flex: none; width: 18px; height: 18px; accent-color: var(--accent); }
+
+@media (max-width: 767px), (pointer: coarse) {
+  .booking-form .record-check, .record-actions button > span { min-height: 44px; }
+  .new-task > summary { min-height: 44px; padding-block: 12px; }
+}

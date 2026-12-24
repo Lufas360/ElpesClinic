@@ -57,6 +57,14 @@ beforeEach(() => {
     }], unavailable_calendars: [] });
     if (url.pathname.endsWith('/appointments') && request.method === 'GET') return json(external ? [] : [record]);
     if (url.pathname.endsWith('/calendars/sync')) return json({ synced: 1 });
+    if (url.pathname.endsWith('/staff') || url.pathname.endsWith('/services')) return json([]);
+    if (url.pathname.endsWith(`/contacts/${initial.contact}/record`)) return json({
+      contact: { id: initial.contact, display_name: initial.contact_name, phone: null, email: null, address: null, has_citizen_card: false, source: 'MANUAL', campaign: null,
+        entered_at: initial.starts_at, last_activity_at: initial.starts_at, archived_at: null, version: 1 },
+      card: { id: 'card-test', contact: initial.contact, contact_name: initial.contact_name, contact_source: 'MANUAL', last_activity_at: initial.starts_at, stage: record.contact_stage,
+        stage_entered_at: initial.starts_at, service_of_interest: null, owner: null, owner_name: null, withdrawal_reason: '', version: 1 },
+      conversations: [], appointments: [record],
+    });
     const match = url.pathname.match(/\/appointments\/([^/]+)\/(reschedule|cancel|attendance|retry)$/);
     if (match && request.method === 'POST') {
       expect(match[1]).toBe(initial.id);
@@ -116,7 +124,7 @@ it.each([{ name: 'Compareceu', attended: true, state: 'CONFIRMED' }, { name: 'NÃ
     cleanup(); setup(); await openDetails(); expect(panel()).toHaveTextContent(name);
     fireEvent.click(within(panel()).getByRole('button', { name: 'Abrir contacto' }));
     const dialog = await screen.findByRole('dialog', { name: initial.contact_name });
-    expect(dialog).toHaveTextContent('Desistiu');
+    expect(within(dialog).getByLabelText('Etapa da jornada')).toHaveDisplayValue('Desistiu');
     expect(within(dialog).queryByRole('button', { name: /Guardar no exemplo/ })).not.toBeInTheDocument();
   },
 );

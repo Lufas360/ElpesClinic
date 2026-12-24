@@ -17,6 +17,12 @@ export function longDay(instant: number = Date.now()) {
   return `${weekdayFormat.format(instant)}, ${Number(day)} ${monthFormat.format(instant).replace('.', '')} ${year}`;
 }
 
+/** The day and the time in Lisbon: "24/09/2026, 10:00". */
+export function dayAndTime(iso: string) {
+  const instant = Date.parse(iso);
+  return `${shownDay(lisbonDay(instant))}, ${timeFormat.format(instant)}`;
+}
+
 /** When something happened, seen from `now`: "Há 5 min", "Hoje, 09:20", "Ontem, 18:05" or the day. */
 export function since(iso: string, now: number) {
   const instant = Date.parse(iso);

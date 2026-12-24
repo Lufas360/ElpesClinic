@@ -57,6 +57,17 @@ The app adds to the preview:
 - The browser's Back leaves an open dialog first, as Escape does, and the page next, also when the page was opened straight from another site. The page stays scrolled as it was. A dialog that is saving stays. Before a reload, a closed tab or another site, the browser asks if something typed would be lost or is still being saved.
 - A choice that is no longer offered, such as an interest retired while the form is open, stays in its select as "… (já não disponível)" until staff choose another. A form that is opened again after that calls it "Escolha anterior".
 
+The shared contact modal keeps the preview's dialog (name, interest and origin, "Etapa da jornada", save) and adds to it:
+
+- Three views behind one row of buttons, like the calendar's: Resumo, Tarefas e notas, Histórico. What was typed in one stays there while staff look at another. When the session ends the record is hidden too, and what was typed is there again afterwards.
+- Resumo starts with the stage, owner and interest and their save button, as in the preview. Details, appointments and conversations follow. "Editar dados" replaces the content with the form, and the form goes back to it.
+- Moving to Desistiu shows a required "Motivo" under the stage.
+- When a colleague saved something else in a field being changed, the field says so underneath ("Alterado entretanto para: …").
+- A late task has the missed marker and the words "Em atraso".
+- It is longer than the preview's, so only its contents scroll: the title, the close button and the question about unsaved changes stay in sight. The new-contact dialog works the same way.
+- "Nova tarefa" is folded until staff open it, so the notes stay near.
+- It opens from the name in Contactos, "Ver contacto" in a conversation and "Abrir contacto" in an appointment.
+
 ### Mensagens
 
 Conversation list and conversation pane. Preserve the channel and contact context. A reply box must visibly distinguish demo mode from real sending. Production must represent unsupported replies, expired messaging windows, delivery failure, assignment and pending response.

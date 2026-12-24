@@ -1,38 +1,23 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { Schemas } from '../api/client';
 import { useConversations, useMe } from '../api/queries';
+import ContactRecord from '../contacts/ContactRecord';
 import { MessageHistory } from './MessageHistory';
 import ContactLinkDialog, { type ContactLinkContext } from './ContactLinkDialog';
 import ContactUnlinkDialog from './ContactUnlinkDialog';
 import AppointmentReplyDialog, { type AppointmentReplyContext } from './AppointmentReplyDialog';
+import { channelLabel, waitingOnLabel, waitingOnShortLabel } from './labels';
 import { useReplyAttempts, type ReplyAttempts } from './useReplyAttempts';
 
 type Conversation = Schemas['Conversation'];
-type InboxDialog = { action: 'link' | 'unlink'; context: ContactLinkContext }
+type InboxDialog = { action: 'contact'; contactId: string }
+  | { action: 'link' | 'unlink'; context: ContactLinkContext }
   | { action: 'reply'; context: AppointmentReplyContext };
-
-const providerLabels: Record<string, string> = {
-  WHATSAPP: 'WhatsApp',
-  INSTAGRAM: 'Instagram',
-  MESSENGER: 'Messenger',
-};
 
 const linkStateLabels: Record<string, string> = {
   LINKED: 'Ligado',
   UNLINKED: 'Sem contacto',
   NEEDS_REVIEW: 'Por rever',
-};
-
-const waitingOnLabels: Record<string, string> = {
-  CLINIC: 'Aguarda clínica',
-  CONTACT: 'Aguarda contacto',
-  NONE: 'Sem ação pendente',
-};
-
-const waitingOnCompactLabels: Record<string, string> = {
-  CLINIC: 'Clínica',
-  CONTACT: 'Contacto',
-  NONE: 'Sem ação',
 };
 
 const outboundStateLabels: Record<string, string> = {
@@ -92,10 +77,8 @@ function ConversationRow({
         </time>
       </span>
       <span className="conversation-row-meta">
-        <span>{providerLabels[conversation.provider] ?? 'Canal desconhecido'}</span>
-        <span aria-label={waitingOnLabels[conversation.waiting_on] ?? 'Sem ação pendente'}>
-          {waitingOnCompactLabels[conversation.waiting_on] ?? 'Sem ação'}
-        </span>
+        <span>{channelLabel(conversation.provider)}</span>
+        <span aria-label={waitingOnLabel(conversation.waiting_on)}>{waitingOnShortLabel(conversation.waiting_on)}</span>
         <span>{linkStateLabels[conversation.link_state] ?? 'Sem contacto'}</span>
         <span>{assignment}</span>
         {conversation.last_message && <span>{lastMessageStatus(conversation)}</span>}
@@ -124,6 +107,10 @@ export function ConversationList() {
   return <>
     {Object.keys(replyAttempts.attempts).length > 0 && <p className="conversation-refresh-status" role="status">Envios por confirmar: {Object.keys(replyAttempts.attempts).length}. Consulte a respetiva conversa antes de tentar outro envio.</p>}
     <InboxContent inboxRef={inbox} contactLinkActive={Boolean(activeDialog)} replyAttempts={replyAttempts}
+      onContactOpen={(contactId, button) => {
+        if (activeDialog) return;
+        trigger.current = button; setActiveDialog({ action: 'contact', contactId });
+      }}
       onContactLink={(context, button) => openAssociation(context, button, 'link')}
       onContactUnlink={(context, button) => openAssociation(context, button, 'unlink')}
       appointmentReplyActive={activeDialog?.action === 'reply'}
@@ -131,6 +118,7 @@ export function ConversationList() {
         if (activeDialog) return;
         trigger.current = button; setActiveDialog({ action: 'reply', context });
       }} />
+    {activeDialog?.action === 'contact' && <ContactRecord contactId={activeDialog.contactId} onClose={dismissDialog} />}
     {activeDialog?.action === 'link' && <ContactLinkDialog {...activeDialog.context} onDismiss={dismissDialog} />}
     {activeDialog?.action === 'unlink' && <ContactUnlinkDialog {...activeDialog.context} onDismiss={dismissDialog} />}
     {activeDialog?.action === 'reply' && <AppointmentReplyDialog {...activeDialog.context} onDismiss={dismissDialog} />}
@@ -138,9 +126,10 @@ export function ConversationList() {
 }
 
 /** The stable parent owns dialogs even when polling replaces the selected row. */
-function InboxContent({ inboxRef, contactLinkActive, onContactLink, onContactUnlink, onHandleReply, appointmentReplyActive, replyAttempts }: {
+function InboxContent({ inboxRef, contactLinkActive, onContactOpen, onContactLink, onContactUnlink, onHandleReply, appointmentReplyActive, replyAttempts }: {
   inboxRef: RefObject<HTMLElement | null>;
   contactLinkActive: boolean;
+  onContactOpen: (contactId: string, trigger: HTMLButtonElement) => void;
   onContactLink: (context: ContactLinkContext, trigger: HTMLButtonElement) => void;
   onContactUnlink: (context: ContactLinkContext, trigger: HTMLButtonElement) => void;
   onHandleReply: (context: AppointmentReplyContext, trigger: HTMLButtonElement) => void;
@@ -308,6 +297,7 @@ function InboxContent({ inboxRef, contactLinkActive, onContactLink, onContactUnl
         assignmentRefreshVersion={assignmentRefreshVersion}
         conversationRefreshVersion={conversationRefreshVersion}
         refreshAssignmentState={refreshAssignmentState}
+        onContactOpen={onContactOpen}
         onContactLink={onContactLink}
         onContactUnlink={onContactUnlink}
         contactLinkActive={contactLinkActive}

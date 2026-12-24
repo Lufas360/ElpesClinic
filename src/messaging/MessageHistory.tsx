@@ -8,7 +8,9 @@ import {
 } from '../api/queries';
 import type { AppointmentReplyContext } from './AppointmentReplyDialog';
 import type { ContactLinkContext } from './ContactLinkDialog';
+import { channelLabel } from './labels';
 import { useReplyAttempts, type ReplyAttempt, type ReplyAttempts } from './useReplyAttempts';
+import '../ui/workspace.css';
 
 type Conversation = Schemas['Conversation'];
 type Message = Schemas['Message'];
@@ -18,6 +20,7 @@ type MessageHistoryProps = {
   refreshAssignmentState?: () => Promise<boolean>;
   assignmentRefreshVersion?: number;
   conversationRefreshVersion?: number;
+  onContactOpen?: (contactId: string, trigger: HTMLButtonElement) => void;
   onContactLink?: (context: ContactLinkContext, trigger: HTMLButtonElement) => void;
   onContactUnlink?: (context: ContactLinkContext, trigger: HTMLButtonElement) => void;
   contactLinkActive?: boolean;
@@ -25,12 +28,6 @@ type MessageHistoryProps = {
   onHandleReply?: (context: AppointmentReplyContext, trigger: HTMLButtonElement) => void;
   appointmentReplyActive?: boolean;
   replyAttempts?: ReplyAttempts;
-};
-
-const providerLabels: Record<string, string> = {
-  WHATSAPP: 'WhatsApp',
-  INSTAGRAM: 'Instagram',
-  MESSENGER: 'Messenger',
 };
 
 const messageStateLabels: Record<string, string> = {
@@ -126,6 +123,7 @@ function SelectedMessageHistory({
   assignmentRefreshVersion = 0,
   conversationRefreshVersion = 0,
   replyAttempts,
+  onContactOpen,
   onContactLink,
   onContactUnlink,
   contactLinkActive = false,
@@ -243,9 +241,10 @@ function SelectedMessageHistory({
         <div>
           <p className="eyebrow">CONVERSA SELECIONADA</p>
           <h2 className="message-history-heading" tabIndex={-1}>{conversation.display_name}</h2>
+          {conversation.contact && onContactOpen && <button className="text-action" type="button" onClick={(event) => onContactOpen(conversation.contact!, event.currentTarget)}>Ver contacto</button>}
         </div>
         <div className="conversation-header-actions">
-          <span className="conversation-provider">{providerLabels[conversation.provider] ?? 'Canal desconhecido'}</span>
+          <span className="conversation-provider">{channelLabel(conversation.provider)}</span>
           {staffId && onContactLink && <button className="secondary-button message-contact-action" type="button" disabled={appointmentReplyActive || !associationReadReady} onClick={(event) => onContactLink({ identityId: conversation.channel_identity, version: conversation.identity_version, displayName: conversation.display_name }, event.currentTarget)}>
             <span>{conversation.contact ? 'Alterar associação' : 'Associar contacto'}</span>
           </button>}

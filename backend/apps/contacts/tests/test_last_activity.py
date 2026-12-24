@@ -11,7 +11,7 @@ from apps.contacts.models import Contact
 from apps.contacts.selectors import withdrawn_contacts_due_for_anonymization
 from apps.contacts.services import record_consent
 from apps.integrations import providers
-from apps.integrations.calendar import FakeCalendar
+from apps.integrations.calendar import EventDraft, FakeCalendar
 from apps.journey.models import ClinicService, FollowUp, JourneyCard, StageHistory
 from apps.journey.services import (
     add_note,
@@ -30,6 +30,7 @@ from apps.scheduling.services import (
     cancel_appointment,
     expire_past_appointments,
     export_backend_appointment,
+    import_google_event,
     record_attendance,
     reschedule_appointment,
     sync_calendar,
@@ -323,6 +324,33 @@ def test_a_change_made_in_google_counts_once(staff_client, staff, old_contact, g
     if "cancelled" in change:  # Google can change a deleted event again
         change_in_google(google, appointment, NOW)
         assert shown(staff_client, old_contact) == yesterday
+
+
+@pytest.mark.parametrize(
+    ("starts_at", "seen"),
+    [(NOW + timedelta(days=10), NOW), (LONG_AGO + timedelta(days=1), LONG_AGO)],
+    ids=["ahead", "over"],
+)
+def test_an_import_counts_while_the_appointment_is_ahead(
+    staff_client, staff, old_contact, google, starts_at, seen
+):
+    """Bringing in last year's events is filing, not something that happened with the contact."""
+    calendar = Calendar.objects.create(google_calendar_id="a@example.invalid", label="Clínica")
+    event = google.create_event(
+        calendar_id=calendar.google_calendar_id,
+        request_key=uuid.uuid4(),
+        draft=EventDraft("Consulta fictícia", starts_at, starts_at + timedelta(minutes=45)),
+    )
+
+    import_google_event(
+        calendar_id=calendar.id,
+        google_event_id=event.event_id,
+        reviewed_etag=event.etag,
+        contact_id=old_contact.id,
+        actor=staff,
+    )
+
+    assert shown(staff_client, old_contact) == seen
 
 
 @pytest.mark.parametrize("what", ["cancelled here", "over", "over, then deleted", "exported"])

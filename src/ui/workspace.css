@@ -16,10 +16,12 @@
 .records table[aria-busy='true'] { opacity: .6; }
 .records th { padding: 14px 18px; border-bottom: 1px solid var(--line); background: var(--wash); color: var(--muted); font: 11px var(--heading); text-transform: uppercase; }
 .records td { padding: 14px 16px; border-bottom: 1px solid var(--line); font-size: 12px; }
-.records td:has(> .text-action) { padding-block: 13px; }
+.records td:has(> :is(button.person, .text-action)) { padding-block: 13px; }
 .records :is(.person, .text-action) { padding-inline: 6px; }
 .records + .history-pagination { border-top: 0; }
 .person { display: flex; align-items: center; gap: 9px; width: max-content; max-width: min(320px, 50vw); overflow-wrap: anywhere; white-space: normal; }
+button.person { min-height: 24px; padding-block: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.person:hover > :last-child { text-decoration: underline; }
 .mini-avatar { display: inline-grid; width: 21px; height: 21px; flex-shrink: 0; place-items: center; border-radius: 50%; background: var(--wash); color: var(--strong); font-size: 9px; }
 .text-action { min-height: 24px; padding: 0; border: 0; background: none; color: var(--strong); cursor: pointer; text-align: left; }
 .text-action:hover { text-decoration: underline; }
@@ -39,7 +41,7 @@
   .toolbar-count > .text-action { margin-bottom: -9px; font-size: 10px; }
 }
 @media (max-width: 767px), (pointer: coarse) {
-  .segments button, .text-action, .work-page :is(.primary-button, .secondary-button) > span { min-height: 44px; }
-  .records td:has(> .text-action) { padding-block: 0; }
+  .segments button, .text-action, button.person, .work-page :is(.primary-button, .secondary-button) > span { min-height: 44px; }
+  .records td:has(> :is(button.person, .text-action)) { padding-block: 0; }
   .booking-notice a { display: inline-block; margin-block: -13px; padding-block: 13px; } /* 44px, without moving the text */
 }

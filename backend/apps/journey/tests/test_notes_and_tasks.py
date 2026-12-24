@@ -2,6 +2,7 @@
 
 import threading
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -9,12 +10,13 @@ from django.db import connection, transaction
 from django.db.models.signals import pre_save
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
+from django.utils.functional import SimpleLazyObject
 
 from apps.contacts.models import ANONYMIZED_NAME, Contact, DuplicateCandidate
 from apps.contacts.services import create_contact
 from apps.core.errors import ConflictError
 from apps.core.models import AuditEvent
-from apps.core.tests.races import at_once, finish, in_thread
+from apps.core.tests.races import at_once, finish, in_thread, is_blocked
 from apps.journey.models import FollowUp, Note
 from apps.journey.services import add_note, complete_follow_up, create_follow_up
 
@@ -64,6 +66,21 @@ def test_a_note_is_stored_encrypted_and_never_copied_to_the_audit(staff_client, 
         assert TEXT.encode() not in bytes(cursor.fetchone()[0])
     audit = AuditEvent.objects.get(entity_type="journey.note", entity_id=note.id)
     assert (audit.actor_id, audit.action, audit.changes) == (staff.id, "CREATE", {})
+
+
+def test_a_note_and_its_audit_are_written_together_or_not_at_all(contact, staff):
+    failing = patch("apps.journey.services.record_audit", side_effect=RuntimeError("fictional"))
+    with failing, pytest.raises(RuntimeError):
+        add_note(contact_id=contact.id, body=TEXT, author=staff)
+
+    assert not Note.objects.exists()
+
+
+def test_an_author_without_a_display_name_is_shown_by_username(client, contact):
+    author = get_user_model().objects.create_user(username="sem-nome")
+    client.force_login(author)
+
+    assert add(client, contact, TEXT).json()["author_name"] == "sem-nome"
 
 
 def test_the_newest_note_comes_first(staff_client, staff, contact):
@@ -241,6 +258,24 @@ def test_two_people_closing_one_task_at_once_close_it_once(staff, task):
 
     assert [closed.version for closed in at_once(close_it, close_it)] == [2, 2]
     assert closing_audits(task).count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_retiring_someone_waits_for_the_task_that_chose_them(contact, staff):
+    chosen = get_user_model().objects.create_user(username="de-saida")
+    details = {"title": "Ligar", "due_at": timezone.now(), "waiting_on": "CLINIC"}
+
+    with transaction.atomic():
+        # A signed-in user is a lazy object around the real one.
+        owner = SimpleLazyObject(lambda: chosen)
+        task = create_follow_up(contact_id=contact.id, owner=owner, actor=staff, **details)
+        thread, pid, outcome = in_thread(
+            lambda: type(chosen).objects.filter(id=chosen.id).update(is_active=False)
+        )
+        assert is_blocked(pid)
+
+    finish(thread)
+    assert (outcome, task.owner) == ([1], chosen)
 
 
 @pytest.mark.django_db(transaction=True)
