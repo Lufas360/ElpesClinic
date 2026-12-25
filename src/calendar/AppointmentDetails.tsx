@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Refused } from '../ui/refusal';
 import { appointmentStates, isAppointmentStatus, type AppointmentStatus, type DemoAppointment } from './demoAppointments';
 import './appointment-details.css';
 
@@ -21,6 +22,7 @@ export default function AppointmentDetails({ appointment, onClose, onStatusChang
   const closeButton = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
   const [feedback, setFeedback] = useState('');
+  const refused = useContext(Refused) !== undefined;
   useEffect(() => {
     closeButton.current?.focus();
     if (panel.current) panel.current.scrollTop = 0;
@@ -45,7 +47,7 @@ export default function AppointmentDetails({ appointment, onClose, onStatusChang
     ['origin', 'Origem', indicated(appointment.origin)],
   ] as const;
   return (
-    <aside ref={panel} id="appointment-details" className="appointment-details" aria-label="Detalhes da consulta">
+    <aside ref={panel} id="appointment-details" className="appointment-details" aria-label="Detalhes da consulta" hidden={refused}>
       <header><h3>Ver detalhes</h3><button ref={closeButton} type="button" aria-label="Fechar detalhes" onClick={onClose}>×</button></header>
       <div className="detail-content">
         <span className="appointment-state">Compromisso</span>

@@ -3,8 +3,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { syncCalendars, syncPersonalCalendars } from '../api/booking';
 import { queryKeys, useAgendaOptions, useAppointments, useExternalEvents, useGoogleConnection, useMe, usePersonalReconciliationInventory, useReconciliationInventory } from '../api/queries';
 import { lisbonInstant } from '../api/booking';
-import { ApiError, mayNotSee } from '../api/client';
+import { ApiError } from '../api/client';
 import type { Link } from '../ui/links';
+import { Refused, refusalOf } from '../ui/refusal';
 import { lisbonDay } from '../ui/time';
 import type { DemoAppointment } from './demoAppointments';
 import { appointmentView, stateLabels } from './agendaView';
@@ -76,7 +77,7 @@ export default function ConnectedAgenda({ query = '', opens }: { query?: string;
     }
   }, [rows, start, client]);
   const error = appointments.error || external.error || options.error;
-  const refused = mayNotSee(error);
+  const refusal = [appointments, external, options].map(refusalOf).find(Boolean);
   const loading = appointments.isPending || external.isPending || options.isPending || (personalConnected && personalInventory.isPending);
   const connectionError = !!external.data?.clinicAuthorizationRequired || [appointments.error, external.error, inventory.error, options.error, sync.error].some((failure) => failure instanceof ApiError && ['calendar_not_configured', 'calendar_authorization_required'].includes(failure.code));
   const disconnected = options.data?.connection_state === 'DISCONNECTED' || connectionError;
@@ -99,7 +100,7 @@ export default function ConnectedAgenda({ query = '', opens }: { query?: string;
     status: 'Confirmado' as const, syncLabel: 'Só leitura · Google',
     calendar: [...(options.data?.calendars ?? []), ...(options.data?.personal_calendars ?? [])].find((calendar) => calendar.id === item.calendar)?.label,
   }));
-  const records = refused ? [] : [...clinicRecords, ...personalAppointments, ...personalEvents];
+  const records = [...clinicRecords, ...personalAppointments, ...personalEvents];
   const clinicReviewItems = inventory.data?.unavailable_calendars.length || inventory.error ? [] : inventory.data?.items.filter((item) => item.status !== 'MATCHED' && item.status !== 'CANCELLED') ?? [];
   const verifiedPersonalItems = personalConnected && personalInventory.isSuccess && !personalInventory.isFetching && !personalInventory.data.reconnect_required ? personalInventory.data.items : [];
   const personalReviewItems: ReviewItem[] = verifiedPersonalItems.map((item) => ({
@@ -109,11 +110,15 @@ export default function ConnectedAgenda({ query = '', opens }: { query?: string;
   }));
   const reviewItems: ReviewItem[] = [...clinicReviewItems, ...personalReviewItems];
   const actionable = reviewItems.some((item) => item.status === 'GOOGLE_ONLY' || (item.status === 'BACKEND_ONLY' && (item.sync_state === 'SYNCED' || item.sync_state === 'FAILED')));
-  return <><CalendarView query={query} opens={opens} today={today} records={records} onMonthChange={setMonth}
+  // The dialogs give the focus back to what had it. Safari doesn't focus a button that is clicked, and
+  // the second one may be a new one by then.
+  useEffect(() => showConnection ? () => connectionTrigger.current?.focus() : undefined, [showConnection]);
+  useEffect(() => showReview ? () => reviewTrigger.current?.focus() : undefined, [showReview]);
+  return <Refused.Provider value={refusal}><CalendarView query={query} opens={opens} today={today} records={records} onMonthChange={setMonth}
     unavailable={loading || !inventory.isSuccess || !!error || (!!disconnected && !personalConnected)}
     bookingUnavailable={loading || !!appointments.error || !!options.error || (!!disconnected && !personalConnected)}
     banner={<div className="connected-agenda-status">
-      <div className="agenda-notices">{!refused && <>
+      <div className="agenda-notices">{!refusal && <>
       {oauthResult && <p role={oauthResult === 'connected' ? 'status' : 'alert'}>{oauthResult === 'connected' ? 'Conta Google ligada. Escolha os calendários que pretende ver.' : oauthMessage[oauthResult] ?? 'Não foi possível concluir a ligação Google. Tente novamente.'}</p>}
       {reconnectRequired && <p role="alert">A ligação Google pessoal perdeu a autorização. Volte a ligar a conta para recuperar os seus calendários.</p>}
       {external.data?.clinicUnavailable && !personalConnected && <p role="alert">Não foi possível ler todos os eventos do calendário da clínica. Tente atualizar.</p>}
@@ -127,7 +132,7 @@ export default function ConnectedAgenda({ query = '', opens }: { query?: string;
       {sync.error && <p role="alert">Não foi possível atualizar {personalConnected ? 'o calendário Google pessoal' : 'o calendário da clínica'}. {sync.error.message}</p>}
       </>}</div>
       <div className="agenda-sync-row">
-      <p role={error || (disconnected && !personalConnected) ? 'alert' : 'status'}>{disconnected && !personalConnected ? 'Calendário da clínica por configurar ou renovar. Contacte a administração.' : loading ? 'A carregar consultas…' : refused ? error.message : error ? 'Não foi possível carregar as consultas. Tente atualizar.' : options.data?.integrations === 'fake' ? 'Demonstração · dados guardados no backend.' : personalConnected ? 'Conta Google pessoal ligada · sincronização disponível.' : 'Calendário da clínica · dados guardados.'}</p>
+      {!refusal && <p role={error || (disconnected && !personalConnected) ? 'alert' : 'status'}>{disconnected && !personalConnected ? 'Calendário da clínica por configurar ou renovar. Contacte a administração.' : loading ? 'A carregar consultas…' : error ? 'Não foi possível carregar as consultas. Tente atualizar.' : options.data?.integrations === 'fake' ? 'Demonstração · dados guardados no backend.' : personalConnected ? 'Conta Google pessoal ligada · sincronização disponível.' : 'Calendário da clínica · dados guardados.'}</p>}
       {actionable && !loading && !error && <button ref={reviewTrigger} type="button" className="secondary-button" onClick={() => setShowReview(true)}><span>Sincronizar consultas</span></button>}
       </div>
       <div className="agenda-connection">
@@ -140,6 +145,6 @@ export default function ConnectedAgenda({ query = '', opens }: { query?: string;
     </div>}
     renderBooking={(dismiss, created) => <ConnectedBookingForm draft={draft.current} today={today} onDismiss={dismiss} onCreated={async ({ starts_at }) => { created(lisbonDay(Date.parse(starts_at))); await refresh(); }} />}
     renderDetails={(appointment, close) => { const row = appointments.data?.find((item) => item.id === appointment.id); const clinicItem = inventory.data?.items.find((item) => item.appointment_id === appointment.id); const canRecover = clinicItem?.status === 'BACKEND_ONLY' && (row?.sync_state === 'FAILED' || row?.sync_state === 'PENDING'); return row && (!clinicItem || clinicItem.status === 'MATCHED' || canRecover) ? <ConnectedAppointmentDetails key={row.id} row={row} appointment={appointment} onClose={close} refresh={refresh} /> : <AppointmentDetails appointment={appointment} onClose={close} connected />; }}
-  />{showConnection && <CalendarConnectionDialog demonstration={options.data?.integrations === 'fake'} connected={personalConnected} reconnectRequired={reconnectRequired} onDismiss={() => { setShowConnection(false); connectionTrigger.current?.focus(); }} />}
-  {showReview && <ReconciliationReviewDialog items={reviewItems} contacts={options.data?.contacts ?? []} calendars={options.data?.calendars ?? []} onSaved={refresh} onDismiss={() => { setShowReview(false); reviewTrigger.current?.focus(); }} />}</>;
+  />{showConnection && <CalendarConnectionDialog demonstration={options.data?.integrations === 'fake'} connected={personalConnected} reconnectRequired={reconnectRequired} onDismiss={() => setShowConnection(false)} />}
+  {showReview && <ReconciliationReviewDialog items={reviewItems} contacts={options.data?.contacts ?? []} calendars={options.data?.calendars ?? []} onSaved={refresh} onDismiss={() => setShowReview(false)} />}</Refused.Provider>;
 }

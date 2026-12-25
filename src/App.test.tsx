@@ -171,11 +171,12 @@ describe('application shell', () => {
     expect(screen.queryByText('Demonstração: ainda não é possível marcar consultas.')).not.toBeInTheDocument();
   });
 
-  it('keeps the preview identity when the API answers 401', async () => {
+  it('says that nobody is signed in when the API answers 401', async () => {
     const client = renderApp();
 
     await waitFor(() => expect(client.getQueryState(queryKeys.me)?.status).toBe('error'));
-    expect(screen.getByRole('img', { name: 'Equipa Elpes' })).toHaveTextContent('EC');
+    expect(screen.getByRole('img', { name: 'Sem sessão' })).toHaveTextContent('—');
+    expect(screen.queryByText('Pré-visualização')).not.toBeInTheDocument();
   });
 
   it('shows the signed-in staff member from the API', async () => {

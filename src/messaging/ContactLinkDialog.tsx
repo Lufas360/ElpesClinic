@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import { useContactSearch, useLinkIdentity } from '../api/queries';
+import NoAccess from '../ui/NoAccess';
+import { Refused } from '../ui/refusal';
+import { useModal } from '../ui/useModal';
 import '../calendar/appointment-form.css';
 
 type LinkIntent = { identityId: string; version: number; contactId: string };
@@ -9,7 +12,7 @@ export type ContactLinkContext = { identityId: string; version: number; displayN
 /** Selection is explicit; a refreshed identity never silently changes the write version. */
 export default function ContactLinkDialog({ identityId, version, displayName, onDismiss }: ContactLinkContext & { onDismiss: () => void }) {
   const [context] = useState(() => ({ identityId, version, displayName }));
-  const dialog = useRef<HTMLDialogElement>(null), close = useRef<HTMLButtonElement>(null), busy = useRef(false);
+  const dialog = useModal(), refusal = useContext(Refused), busy = useRef(false);
   const [draft, setDraft] = useState(''), [query, setQuery] = useState('');
   const [page, setPage] = useState(1), [selected, setSelected] = useState<string>();
   const [dirtySelection, setDirtySelection] = useState(false);
@@ -22,15 +25,9 @@ export default function ContactLinkDialog({ identityId, version, displayName, on
   const found = lookup.data?.results;
   const canSubmit = !locked && Boolean(selected && found?.some((contact) => contact.id === selected));
 
-  useEffect(() => {
-    const element = dialog.current;
-    element?.showModal(); close.current?.focus();
-    return () => element?.close();
-  }, []);
-
   function finish() {
     if (busy.current || unknown) return;
-    dialog.current?.close(); onDismiss();
+    onDismiss();
   }
   function dismiss() {
     if (busy.current || unknown) return;
@@ -61,13 +58,21 @@ export default function ContactLinkDialog({ identityId, version, displayName, on
   }
   function changePage(next: number) { setPage(next); setSelected(undefined); setDiscard(false); }
 
+  const question = discard && !locked && <div className="booking-notice message-discard-prompt" role="status">
+    <p>Existem alterações por guardar.</p><div className="booking-actions">
+      <button className="secondary-button" type="button" onClick={() => setDiscard(false)}><span>Continuar a editar</span></button>
+      <button className="secondary-button message-discard-action" type="button" onClick={finish}><span>Descartar alterações</span></button>
+    </div>
+  </div>;
+
   return <dialog ref={dialog} className="appointment-dialog message-reply-dialog message-contact-dialog frame" aria-labelledby="contact-link-title"
     onCancel={(event) => { event.preventDefault(); dismiss(); }}>
-    <div className="booking-inner">
+    {refusal && <NoAccess refusal={refusal} titleId="contact-link-title" busy={mutation.isPending || unknown} onLeave={dismiss}>{question}</NoAccess>}
+    <div className="booking-inner" hidden={Boolean(refusal)}>
       <div className="sheet-handle" aria-hidden="true" />
-      <button ref={close} className="booking-close" type="button" aria-label="Fechar janela" disabled={mutation.isPending || unknown} onClick={dismiss}>×</button>
+      <button className="booking-close" type="button" aria-label="Fechar janela" disabled={mutation.isPending || unknown} onClick={dismiss}>×</button>
       <p className="eyebrow">ELPES CLINIC / MENSAGENS</p>
-      <h2 id="contact-link-title">Associar contacto</h2>
+      <h2 id={refusal ? undefined : 'contact-link-title'}>Associar contacto</h2>
       <p>Conversa: {context.displayName}. Escolha um contacto existente. O histórico é mantido.</p>
       <div className="booking-form">
         <fieldset className="connected-booking-fields" disabled={locked}>
@@ -91,12 +96,7 @@ export default function ContactLinkDialog({ identityId, version, displayName, on
           </nav>
         </fieldset>
         {feedback && <p className="booking-notice" role="status">{feedback}</p>}
-        {discard && !locked && <div className="booking-notice message-discard-prompt" role="status">
-          <p>Existem alterações por guardar.</p><div className="booking-actions">
-            <button className="secondary-button" type="button" onClick={() => setDiscard(false)}><span>Continuar a editar</span></button>
-            <button className="secondary-button message-discard-action" type="button" onClick={finish}><span>Descartar alterações</span></button>
-          </div>
-        </div>}
+        {!refusal && question}
         <div className="booking-actions">
           <button type="button" className="secondary-button" disabled={mutation.isPending || unknown} onClick={dismiss}><span>Fechar</span></button>
           {unknown && intent

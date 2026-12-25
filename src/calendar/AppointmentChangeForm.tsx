@@ -1,23 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import type { Schemas } from '../api/client';
 import { ApiError } from '../api/client';
 import { cancelAppointment, lisbonInstant, rescheduleAppointment } from '../api/booking';
+import NoAccess from '../ui/NoAccess';
+import { Refused } from '../ui/refusal';
+import { useModal } from '../ui/useModal';
 
 type Draft = { date: string; time: string; reason: string; uncertain: boolean; version: number; duration: number };
 export default function AppointmentChangeForm({ row, action, draft, onDismiss, onSaved, onRefresh }: {
   row: Schemas['Appointment']; action: 'reschedule' | 'cancel'; draft: Draft;
   onDismiss: () => void; onSaved: () => Promise<void>; onRefresh: () => Promise<void>;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null), first = useRef<HTMLInputElement>(null), busy = useRef(false);
+  const dialog = useModal(), refusal = useContext(Refused), busy = useRef(false);
   const [pending, setPending] = useState(false), [error, setError] = useState(''), [locked, setLocked] = useState(draft.uncertain);
   // Keep the version selected when opening; refreshes must never silently overwrite another edit.
   const version = useRef(draft.version);
-  useEffect(() => { const node = dialog.current; node?.showModal(); first.current?.focus(); return () => node?.close(); }, []);
   const dismiss = () => { if (!busy.current) onDismiss(); };
   return <dialog ref={dialog} className="appointment-dialog frame" aria-labelledby="change-title" onCancel={(event) => { event.preventDefault(); dismiss(); }}>
-    <div className="booking-inner"><div className="sheet-handle" aria-hidden="true" />
+    {refusal && <NoAccess refusal={refusal} titleId="change-title" busy={pending} onLeave={dismiss} />}
+    <div className="booking-inner" hidden={Boolean(refusal)}><div className="sheet-handle" aria-hidden="true" />
       <button className="booking-close" aria-label="Fechar janela" disabled={pending} onClick={dismiss}>×</button>
-      <p className="eyebrow">ELPES CLINIC / AGENDA</p><h2 id="change-title">{action === 'reschedule' ? 'Reagendar consulta' : 'Cancelar consulta'}</h2>
+      <p className="eyebrow">ELPES CLINIC / AGENDA</p><h2 id={refusal ? undefined : 'change-title'}>{action === 'reschedule' ? 'Reagendar consulta' : 'Cancelar consulta'}</h2>
       <p>{row.contact_name} · {row.service_name}</p>
       {action === 'cancel' && <p>Cancelar este compromisso no calendário e na agenda da clínica.</p>}
       <form className="booking-form" onSubmit={async (event) => {
@@ -39,9 +42,9 @@ export default function AppointmentChangeForm({ row, action, draft, onDismiss, o
       }}>
         <fieldset className="connected-booking-fields" disabled={pending || locked}>
           {action === 'reschedule' ? <div className="booking-row">
-            <label>Data<input ref={first} type="date" required defaultValue={draft.date} onChange={(event) => { draft.date = event.target.value; }} /></label>
+            <label>Data<input data-autofocus type="date" required defaultValue={draft.date} onChange={(event) => { draft.date = event.target.value; }} /></label>
             <label>Hora<input type="time" required defaultValue={draft.time} onChange={(event) => { draft.time = event.target.value; }} /></label>
-          </div> : <label>Motivo (opcional)<input ref={first} defaultValue={draft.reason} maxLength={500} onChange={(event) => { draft.reason = event.target.value; }} /></label>}
+          </div> : <label>Motivo (opcional)<input data-autofocus defaultValue={draft.reason} maxLength={500} onChange={(event) => { draft.reason = event.target.value; }} /></label>}
         </fieldset>
         <p className="booking-note">Europe/Lisbon · confirmação pelo calendário.</p>
         {error && <p className="booking-error" role="alert">{error}</p>}

@@ -584,6 +584,8 @@ button.secondary-button {
   background: var(--panel);
 }
 
+.inbox[hidden] { display: none; }
+
 .inbox-status {
   display: grid;
   place-content: center;
@@ -592,6 +594,8 @@ button.secondary-button {
   color: var(--muted);
   text-align: center;
 }
+
+.inbox.inbox-status { grid-template-columns: minmax(0, 1fr); }
 
 .inbox-status .secondary-button {
   justify-self: center;
@@ -881,7 +885,7 @@ body:has(:is(.message-reply-dialog, .shared-dialog)[open]) { overflow: hidden; }
 .message-reply-dialog .message-task-owner { display: flex; align-items: center; gap: 8px; }
 .message-reply-dialog .message-task-owner input { width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
 @media (max-width: 767px) {
-  .message-handle-action > span { min-height: 44px; }
+  .message-handle-action > span, .inbox-status button > span { min-height: 44px; }
 }
 
 .message-bubble footer,

@@ -135,6 +135,13 @@ The preview: landing-page content and intake preview. Publication, approved copy
 - What the link leads to is opened as if staff had chosen it there. If it isn't there any more, a notice says so, and nothing is chosen in its place.
 - The header's search filters the page it is on: Agenda, Jornada or Contactos. The other pages have nothing to filter, so Enter opens Contactos with it. The field's tooltip says which.
 
+## When the session ends
+
+What Contactos does goes for every page and dialog: once any answer says that the session ended, nobody is named any more, and the reason stands in their place with "Tentar novamente". Where the shell names who is signed in, it says "Sem sessão".
+
+- What was open or typed waits behind it: a dialog, an appointment's details, a reply being written, filters. It is back as it was once staff are signed in.
+- The dialogs that are older than the shared one (the Google connection, "Sincronizar consultas", changing or cancelling an appointment, and those of Mensagens) keep their looks, but open, stay, close and give the focus back as it does.
+
 ## Required states before production
 
 Every data view needs loading, empty, filtered-empty, error, retry, stale and permission-denied behavior. Every mutation needs pending, success and failure handling without duplicate execution. Current frontend fixtures demonstrate only a subset of these states.

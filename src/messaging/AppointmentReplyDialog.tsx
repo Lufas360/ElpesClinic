@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import { lisbonInstant } from '../api/booking';
 import { useAppointments, useHandleAppointmentReply, type HandleAppointmentReplyInput } from '../api/queries';
+import NoAccess from '../ui/NoAccess';
+import { Refused } from '../ui/refusal';
+import { useModal } from '../ui/useModal';
 import '../calendar/appointment-form.css';
 
 type Reply = HandleAppointmentReplyInput['reply'];
@@ -9,7 +12,7 @@ export type AppointmentReplyContext = { messageId: string; contactId: string; st
 
 /** Staff intent only: booking changes always remain a separate explicit workflow. */
 export default function AppointmentReplyDialog({ messageId, contactId, staffId, receivedAt, onDismiss }: AppointmentReplyContext & { onDismiss: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null), close = useRef<HTMLButtonElement>(null);
+  const dialog = useModal(), refusal = useContext(Refused);
   const busy = useRef(false);
   const [month, setMonth] = useState(new Intl.DateTimeFormat('sv-SE', {year:'numeric', month:'2-digit', timeZone:'Europe/Lisbon'}).format(new Date(receivedAt)));
   const [appointmentId, setAppointmentId] = useState('');
@@ -31,13 +34,6 @@ export default function AppointmentReplyDialog({ messageId, contactId, staffId, 
   const canSubmit = !locked && available.some((item) => item.id === appointmentId) &&
     (!needsTask || (ownTask && date && time));
 
-  useEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    close.current?.focus();
-    return () => element?.close();
-  }, []);
-
   function dismiss() {
     if (busy.current || unknown) return;
     if (dirty && !success) { setDiscard(true); return; }
@@ -46,8 +42,6 @@ export default function AppointmentReplyDialog({ messageId, contactId, staffId, 
 
   function finish() {
     if (busy.current || unknown) return;
-    // Release native modal inertness before the parent restores the trigger's focus.
-    dialog.current?.close();
     onDismiss();
   }
 
@@ -79,13 +73,22 @@ export default function AppointmentReplyDialog({ messageId, contactId, staffId, 
     } catch (error) { setFeedback(error instanceof Error ? error.message : 'Prazo inválido.'); }
   }
 
+  const question = discard && !locked && <div className="booking-notice message-discard-prompt" role="status">
+    <p>Existem alterações por guardar.</p>
+    <div className="booking-actions">
+      <button type="button" className="secondary-button" onClick={() => setDiscard(false)}><span>Continuar a editar</span></button>
+      <button type="button" className="secondary-button message-discard-action" onClick={finish}><span>Descartar alterações</span></button>
+    </div>
+  </div>;
+
   return <dialog ref={dialog} className="appointment-dialog message-reply-dialog frame" aria-labelledby="message-reply-title"
     onCancel={(event) => { event.preventDefault(); dismiss(); }}>
-    <div className="booking-inner">
+    {refusal && <NoAccess refusal={refusal} titleId="message-reply-title" busy={mutation.isPending || unknown} onLeave={dismiss}>{question}</NoAccess>}
+    <div className="booking-inner" hidden={Boolean(refusal)}>
       <div className="sheet-handle" aria-hidden="true" />
-      <button ref={close} className="booking-close" type="button" aria-label="Fechar janela" disabled={mutation.isPending || unknown} onClick={dismiss}>×</button>
+      <button className="booking-close" type="button" aria-label="Fechar janela" disabled={mutation.isPending || unknown} onClick={dismiss}>×</button>
       <p className="eyebrow">ELPES CLINIC / MENSAGENS</p>
-      <h2 id="message-reply-title">Tratar resposta à marcação</h2>
+      <h2 id={refusal ? undefined : 'message-reply-title'}>Tratar resposta à marcação</h2>
       <p>Registe o que o cliente pediu. Esta ação não altera nem cancela a marcação.</p>
       <form className="booking-form" onSubmit={(event) => { event.preventDefault(); submit(); }} onChange={() => { setDirty(true); setDiscard(false); }}>
         <fieldset className="connected-booking-fields" disabled={locked}>
@@ -122,13 +125,7 @@ export default function AppointmentReplyDialog({ messageId, contactId, staffId, 
           </>}
         </fieldset>
         {feedback && <p className="booking-notice" role="status">{feedback}</p>}
-        {discard && !locked && <div className="booking-notice message-discard-prompt" role="status">
-          <p>Existem alterações por guardar.</p>
-          <div className="booking-actions">
-            <button type="button" className="secondary-button" onClick={() => setDiscard(false)}><span>Continuar a editar</span></button>
-            <button type="button" className="secondary-button message-discard-action" onClick={finish}><span>Descartar alterações</span></button>
-          </div>
-        </div>}
+        {!refusal && question}
         <div className="booking-actions">
           <button type="button" className="secondary-button" disabled={mutation.isPending || unknown} onClick={dismiss}><span>Fechar</span></button>
           {unknown && intent

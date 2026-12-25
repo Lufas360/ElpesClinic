@@ -4,6 +4,8 @@ import type { Schemas } from '../api/client';
 import { queryKeys, useConversations, useMe } from '../api/queries';
 import ContactRecord from '../contacts/ContactRecord';
 import type { Link } from '../ui/links';
+import { Retry } from '../ui/Loaded';
+import { Refused, refusalOf } from '../ui/refusal';
 import { MessageHistory } from './MessageHistory';
 import ContactLinkDialog, { type ContactLinkContext } from './ContactLinkDialog';
 import ContactUnlinkDialog from './ContactUnlinkDialog';
@@ -104,6 +106,7 @@ export function ConversationList({ opens }: { opens?: Link }) {
     trigger.current = button; setActiveDialog({ context, action });
   }
   const dismissDialog = () => setActiveDialog(undefined);
+  const refusal = refusalOf(useMe()); // the dialogs name people too
   // Once the dialog is gone: while it is open, nothing behind it can have the focus.
   const dialogOpen = Boolean(activeDialog);
   useEffect(() => dialogOpen ? () => {
@@ -129,6 +132,7 @@ export function ConversationList({ opens }: { opens?: Link }) {
         if (activeDialog) return;
         trigger.current = button; setActiveDialog({ action: 'reply', context });
       }} />
+    <Refused.Provider value={refusal}>
     {activeDialog?.action === 'contact' && <ContactRecord contactId={activeDialog.contactId} onClose={dismissDialog} />}
     {activeDialog?.action === 'create' && <NewContactForConversation conversation={activeDialog.conversation} onClose={dismissDialog}
       onCreated={(contactId) => {
@@ -138,6 +142,7 @@ export function ConversationList({ opens }: { opens?: Link }) {
     {activeDialog?.action === 'link' && <ContactLinkDialog {...activeDialog.context} onDismiss={dismissDialog} />}
     {activeDialog?.action === 'unlink' && <ContactUnlinkDialog {...activeDialog.context} onDismiss={dismissDialog} />}
     {activeDialog?.action === 'reply' && <AppointmentReplyDialog {...activeDialog.context} onDismiss={dismissDialog} />}
+    </Refused.Provider>
   </>;
 }
 
@@ -168,7 +173,9 @@ function InboxContent({ opens, inboxRef, contactLinkActive, onContactOpen, onCon
     pageSize: 20,
     first,
   };
-  const { data, dataUpdatedAt, isPending, isError, fetchStatus, refetch } = useConversations(wanted);
+  const inbox = useConversations(wanted);
+  const { data, dataUpdatedAt, isPending, isError, fetchStatus, refetch } = inbox;
+  const refusal = refusalOf(inbox);
   const me = useMe();
   const conversations = data?.results;
   const [selectedId, setSelectedId] = useState<string>();
@@ -298,7 +305,7 @@ function InboxContent({ opens, inboxRef, contactLinkActive, onContactOpen, onCon
   if (isError && !conversations?.length) {
     return (
       <section ref={inboxRef} tabIndex={-1} className="inbox inbox-status frame" aria-live="polite">
-        <p>Não foi possível carregar as conversas.</p>
+        <p>{refusal?.reason ?? 'Não foi possível carregar as conversas.'}</p>
         <button className="secondary-button" type="button" onClick={() => void refreshAssignmentState()}><span>Tentar novamente</span></button>
       </section>
     );
@@ -320,8 +327,9 @@ function InboxContent({ opens, inboxRef, contactLinkActive, onContactOpen, onCon
     );
   }
 
-  return (
-    <section ref={inboxRef} tabIndex={-1} className="inbox frame" aria-label="Caixa de entrada partilhada">
+  return <>
+    {refusal && <div className="inbox inbox-status frame"><p role="alert">{refusal.reason}</p><Retry reading={refusal.reading} onRetry={refusal.onRetry} /></div>}
+    <section ref={inboxRef} tabIndex={-1} className="inbox frame" aria-label="Caixa de entrada partilhada" hidden={Boolean(refusal)}>
       <div className="conversation-list" aria-label="Conversas">
         {filters}
         {me.isError && (
@@ -370,5 +378,5 @@ function InboxContent({ opens, inboxRef, contactLinkActive, onContactOpen, onCon
         replyAttempts={replyAttempts}
       />
     </section>
-  );
+  </>;
 }

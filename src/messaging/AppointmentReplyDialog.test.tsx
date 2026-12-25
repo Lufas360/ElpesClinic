@@ -170,15 +170,6 @@ it('requires explicit discard for dirty forms',async()=>{
   expect(dismiss).toHaveBeenCalledOnce(); expect(writes).toHaveLength(0);
 });
 
-it('releases native modal inertness before asking the parent to restore focus',async()=>{
-  let wasOpen: boolean | undefined;
-  render(<AppointmentReplyDialog messageId="message-1" contactId="contact-1" staffId="staff-1" receivedAt="2026-09-24T09:00:00Z"
-    onDismiss={()=>{wasOpen=screen.getByRole('dialog',{hidden:true}).hasAttribute('open');}}/>,{wrapper});
-  await screen.findByRole('option',{name:/Consulta fictícia/});
-  fireEvent.click(screen.getByRole('button',{name:'Fechar'}));
-  expect(wasOpen).toBe(false);
-});
-
 it('rejects a Lisbon clock gap without any write',async()=>{
   setup(); await selectAppointment(); request();
   fireEvent.change(screen.getByLabelText('Data do prazo'),{target:{value:'2027-03-28'}});

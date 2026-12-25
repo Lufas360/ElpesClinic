@@ -140,13 +140,12 @@ it('shows an honest empty search result',async()=>{
   expect(screen.queryByRole('radio')).not.toBeInTheDocument(); expect(writes).toHaveLength(0);
 });
 
-it('discards only after explicit confirmation and closes native modal before restoring focus',async()=>{
+it('discards only after explicit confirmation',async()=>{
   const {dismiss}=setup(); await selectContact();
   fireEvent.click(screen.getByRole('button',{name:'Fechar'}));
   expect(dismiss).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:'Descartar alterações'}));
-  expect(dismiss).toHaveBeenCalledOnce();
-  expect(screen.getByRole('dialog',{hidden:true})).not.toHaveAttribute('open'); expect(writes).toHaveLength(0);
+  expect(dismiss).toHaveBeenCalledOnce(); expect(writes).toHaveLength(0);
 });
 
 it.each(['edit','search','page'])('keeps unsaved-selection protection after a search %s',async(action)=>{

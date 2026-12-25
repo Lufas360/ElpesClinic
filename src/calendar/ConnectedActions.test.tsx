@@ -27,6 +27,7 @@ async function openDetails() { fireEvent.click(await screen.findByRole('button',
 async function reschedule() {
   fireEvent.click(within(panel()).getByRole('button', { name: 'Reagendar consulta' }));
   const dialog = await screen.findByRole('dialog', { name: /Reagendar/ });
+  expect(within(dialog).getByLabelText('Data')).toHaveFocus();
   fireEvent.change(within(dialog).getByLabelText('Data'), { target: { value: '2026-09-25' } });
   fireEvent.change(within(dialog).getByLabelText('Hora'), { target: { value: '11:00' } });
   fireEvent.submit(dialog.querySelector('form')!);
@@ -104,6 +105,7 @@ it('requires explicit cancellation and sends the reason and current version, sur
   fireEvent.change(within(panel()).getByLabelText('Estado'), { target: { value: 'Cancelado' } });
   const dialog = await screen.findByRole('dialog', { name: /Cancelar consulta/ });
   expect(writes).toHaveLength(0);
+  expect(within(dialog).getByLabelText(/Motivo/)).toHaveFocus();
   fireEvent.change(within(dialog).getByLabelText(/Motivo/), { target: { value: 'Indisponibilidade de teste' } });
   fireEvent.submit(dialog.querySelector('form')!);
   await waitFor(() => expect(writes).toHaveLength(1));

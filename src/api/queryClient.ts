@@ -19,8 +19,7 @@ function forgetTheRest(cache: QueryCache) {
 }
 
 /** The session ended for everything on screen, whatever was asked for. An answer that is still on
- * its way may be from before, and would bring the rest back. The Agenda, Mensagens and their older
- * dialogs don't hide what they show yet: that follows in TEE-34 (test case 13). */
+ * its way may be from before, and would bring the rest back. */
 export function endSession(client: QueryClient, refusal: ApiError) {
   const cache = client.getQueryCache();
   forgetTheRest(cache);

@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useState } from 'react';
 import type { Schemas } from '../api/client';
 import { exportReconciliation, importPersonalReconciliation, importReconciliation } from '../api/booking';
+import NoAccess from '../ui/NoAccess';
+import { Refused } from '../ui/refusal';
+import { useModal } from '../ui/useModal';
 import './appointment-form.css';
 
 export type Item = Schemas['ReconciliationItem'] & { source?: 'personal' };
@@ -21,18 +24,11 @@ export default function ReconciliationReviewDialog({ items, contacts, calendars,
   onSaved: () => void | Promise<unknown>;
   onDismiss: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const close = useRef<HTMLButtonElement>(null);
+  const dialog = useModal(), refusal = useContext(Refused);
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => {
-    const node = dialog.current;
-    node?.showModal();
-    close.current?.focus();
-    return () => node?.close();
-  }, []);
-  function dismiss() { if (busy) return; dialog.current?.close(); onDismiss(); }
+  function dismiss() { if (!busy) onDismiss(); }
   async function save(item: Item) {
     if (busy) return;
     const key = `${item.calendar}:${item.appointment_id ?? item.google_event_id}`;
@@ -48,7 +44,6 @@ export default function ReconciliationReviewDialog({ items, contacts, calendars,
         await exportReconciliation(item.appointment_id, { version: item.appointment_version, target_calendar: selected });
       }
       await onSaved();
-      dialog.current?.close();
       onDismiss();
     } catch (failure) {
       await onSaved();
@@ -58,11 +53,12 @@ export default function ReconciliationReviewDialog({ items, contacts, calendars,
   return <dialog ref={dialog} className="appointment-dialog reconciliation-dialog frame" aria-labelledby="reconciliation-title"
     onCancel={(event) => { event.preventDefault(); dismiss(); }}
     onClick={(event) => { if (event.target === event.currentTarget) dismiss(); }}>
-    <div className="booking-inner">
+    {refusal && <NoAccess refusal={refusal} titleId="reconciliation-title" busy={busy} onLeave={dismiss} />}
+    <div className="booking-inner" hidden={Boolean(refusal)}>
       <div className="sheet-handle" aria-hidden="true" />
-      <button ref={close} type="button" className="booking-close" aria-label="Fechar janela" disabled={busy} onClick={dismiss}>×</button>
+      <button type="button" className="booking-close" aria-label="Fechar janela" disabled={busy} onClick={dismiss}>×</button>
       <p className="eyebrow">ELPES CLINIC / AGENDA</p>
-      <h2 id="reconciliation-title">Sincronizar consultas</h2>
+      <h2 id={refusal ? undefined : 'reconciliation-title'}>Sincronizar consultas</h2>
       <p>Escolha cada evento a sincronizar e confirme a operação.</p>
       <ul className="reconciliation-list" aria-label="Diferenças entre backend e Google Calendar">
         {items.map((item) => { const key = `${item.calendar}:${item.appointment_id ?? item.google_event_id}`; return <li key={key}>

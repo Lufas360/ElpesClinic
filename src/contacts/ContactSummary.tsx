@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import type { Schemas } from '../api/client';
+import { mayNotSee, type Schemas } from '../api/client';
 import { revealCitizenCard } from '../api/contacts';
 import { useMe } from '../api/queries';
 import { useSave } from '../api/useSave';
@@ -51,6 +51,8 @@ function CitizenCard({ contactId }: { contactId: string }) {
   const me = useMe();
   const [number, setNumber] = useState<string>();
   const { save, pending, failure } = useSave();
+  // After the session ended somebody else may sign in, and each look at the number is recorded.
+  if (number !== undefined && mayNotSee(me.error)) setNumber(undefined);
   if (me.data?.role !== 'ADMIN') return <>Guardado</>;
   return <>
     {number ?? 'Guardado'}{' '}

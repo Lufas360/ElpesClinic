@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, type Schemas } from '../api/client';
+import { ApiError, mayNotSee, type Schemas } from '../api/client';
 import {
   useClaimConversation,
   useConversationMessages,
@@ -147,7 +147,8 @@ function SelectedMessageHistory({
   const [readFeedback, setReadFeedback] = useState<string>();
   const readRevisionAttempted = useRef<number | undefined>(undefined);
   const observedConversationRefresh = useRef(conversationRefreshVersion);
-  const { data, isPending, isError, refetch } = useConversationMessages(conversation.id, { page, pageSize: 20 });
+  const { data: read, isPending, isError, error, refetch } = useConversationMessages(conversation.id, { page, pageSize: 20 });
+  const data = mayNotSee(error) ? undefined : read;
   const markRead = useMarkConversationRead();
   const sendPending = unresolvedReply?.status === 'PENDING';
   const claimConversation = useClaimConversation();
@@ -282,7 +283,7 @@ function SelectedMessageHistory({
 
       {isError && (
         <div className="history-status">
-          <p>Não foi possível carregar o histórico.</p>
+          <p>{mayNotSee(error) ? error.message : 'Não foi possível carregar o histórico.'}</p>
           <button className="secondary-button" type="button" onClick={() => void refetch()}><span>Tentar novamente</span></button>
         </div>
       )}

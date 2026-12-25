@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import AppointmentForm from './AppointmentForm';
 import { AppointmentsList } from './AppointmentsList';
 import AppointmentDetails from './AppointmentDetails';
@@ -6,6 +6,8 @@ import ContactDetails from './ContactDetails';
 import { type DemoContact, type JourneyStage } from './demoContacts';
 import { type AppointmentStatus, type DemoAppointment } from './demoAppointments';
 import type { Link } from '../ui/links';
+import { Retry } from '../ui/Loaded';
+import { Refused } from '../ui/refusal';
 import './calendar.css';
 
 // Fixed demonstration clock, shared with the design reference and app shell.
@@ -80,6 +82,8 @@ export default function CalendarView({ query = '', opens, records, contacts = []
   const monthAppointments = appointments.filter((appointment) => appointment.date <= monthLast && appointment.lastDate >= monthStart);
   const search = normalizeSearch(query);
   const visibleAppointments = monthAppointments.filter((appointment) => normalizeSearch(`${appointment.contact} ${appointment.service}`).includes(search));
+  // While staff may not see the appointments, what is open and typed stays, but nothing shows them.
+  const refusal = useContext(Refused);
   const selectedAppointment = visibleAppointments.find((appointment) => appointment.id === selectedId);
   const visibleSelection = selectedAppointment?.id;
   if (awaited && visibleAppointments.some((appointment) => appointment.id === awaited)) {
@@ -165,7 +169,8 @@ export default function CalendarView({ query = '', opens, records, contacts = []
         </label>
         <p><i className="status-dot" aria-hidden="true" />Consultas · Europe/Lisbon</p>
       </div>
-      {agendaView === 'Lista' ? <AppointmentsList appointments={visibleAppointments} month={title} selectedId={selectedId} onSelect={selectAppointment} /> : <div className="month-scroll" role="region" aria-label="Calendário mensal, deslocável na horizontal" tabIndex={0}>
+      {refusal ? <div className="empty"><p role="alert">{refusal.reason}</p><Retry reading={refusal.reading} onRetry={refusal.onRetry} /></div>
+        : agendaView === 'Lista' ? <AppointmentsList appointments={visibleAppointments} month={title} selectedId={selectedId} onSelect={selectAppointment} /> : <div className="month-scroll" role="region" aria-label="Calendário mensal, deslocável na horizontal" tabIndex={0}>
         <table className="month-calendar" aria-labelledby="calendar-month">
           <thead>
             <tr>{['Dom.', 'Seg.', 'Ter.', 'Qua.', 'Qui.', 'Sex.', 'Sáb.'].map((day) => (

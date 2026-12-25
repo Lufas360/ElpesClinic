@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { ApiError, type Schemas } from '../api/client';
 import { useAds } from '../api/queries';
 import Loaded from '../ui/Loaded';
+import { Refused, refusalOf } from '../ui/refusal';
 import { EditAdCampaign, NewAdCampaign } from './AdCampaignForms';
 import AdStatusDialog from './AdStatusDialog';
 import { adState, adStateLabel, budgetLabel, objectiveLabel } from './labels';
@@ -64,9 +65,9 @@ export default function AdCampaigns() {
         <code>{'utm_source=meta&utm_medium=paid&utm_campaign={{campaign.id}}'}</code>
       </details>
     </>}</Loaded>
-    {account && asking?.what === 'new' && <NewAdCampaign account={account} onClose={() => setAsking(undefined)} onCreated={(made) =>
+    <Refused.Provider value={refusalOf(ads)}>{account && asking?.what === 'new' && <NewAdCampaign account={account} onClose={() => setAsking(undefined)} onCreated={(made) =>
       done(<>Campanha criada, em pausa. <a href={managerLink(account.account_id, made)} {...outside}>Criar o anúncio no Gestor de anúncios ↗</a></>)} />}
     {account && asked && asking?.what === 'edit' && <EditAdCampaign campaign={asked} account={account} onClose={() => setAsking(undefined)} onSaved={() => done('Campanha guardada.')} />}
-    {account && asked && asking?.what === 'status' && <AdStatusDialog campaign={asked} currency={account.currency} onClose={() => setAsking(undefined)} onDone={done} />}
+    {account && asked && asking?.what === 'status' && <AdStatusDialog campaign={asked} currency={account.currency} onClose={() => setAsking(undefined)} onDone={done} />}</Refused.Provider>
   </>;
 }

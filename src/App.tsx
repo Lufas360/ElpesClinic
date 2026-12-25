@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { Schemas } from './api/client';
+import { mayNotSee, type Schemas } from './api/client';
 import { useMe, useUnreadConversations } from './api/queries';
 import ConnectedAgenda from './calendar/ConnectedAgenda';
 import CampaignsPage from './campaigns/CampaignsPage';
@@ -80,7 +80,8 @@ const roleLabels: Record<Schemas['RoleEnum'], string> = {
 
 /** The signed-in staff member, or the preview identity while loading or without the API. */
 function useStaffIdentity() {
-  const { data } = useMe();
+  const { data, error } = useMe();
+  if (mayNotSee(error)) return { name: 'Sem sessão', detail: 'Inicie sessão', initials: '—' };
   if (!data) return { name: 'Equipa Elpes', detail: 'Pré-visualização', initials: 'EC' };
   const name = data.display_name || data.username;
   return { name, detail: roleLabels[data.role], initials: initials(name) };
