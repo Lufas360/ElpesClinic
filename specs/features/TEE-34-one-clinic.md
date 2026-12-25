@@ -30,6 +30,7 @@ Linear: https://linear.app/elpesclinic/issue/TEE-34 · Owner: Luís Henriques ·
 | 9 | One appointment or conversation, opened by a link | Staff reload, go back and forward, or open the link in another tab | The same one is shown. Any address that leads nowhere opens the Dashboard | 2 |
 | 10 | A page without a list to search: Dashboard, Mensagens, Campanhas | Staff search and press Enter | Contactos opens with that search. Agenda, Jornada and Contactos filter what they show, and stay. This replaces the second half of case 10 of [TEE-12](TEE-12-calendar-view.md), which is older than the contacts page | 2 |
 | 11 | A page full of conversations | Staff open Mensagens or choose one | On a computer the open conversation starts at the top, beside a list that scrolls by itself. With "Apenas não lidas" it stays there until they choose another, though it is read by then | 2 |
+| 12 | A fictional enquiry on WhatsApp | It goes from the first message to the recorded outcome, through the API and the task worker | After each step the contact list, the record, the board, the inbox, the agenda, Google's events, the tasks and the campaign numbers say the same about that person. What is delivered or sent twice counts once, a page from before gets a conflict, nothing is booked while Google refuses, and who isn't signed in sees none of it | 3 |
 
 ## Checkpoints
 
