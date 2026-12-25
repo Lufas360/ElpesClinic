@@ -7,7 +7,7 @@ from apps.core.models import BaseModel
 
 
 class Campaign(BaseModel):
-    """Where leads come from (RF-25, RF-27). Budgets and metrics wait for RF-28/RF-29."""
+    """Where leads come from (RF-25, RF-27). An ad's budget and numbers stay on Meta (RF-28)."""
 
     class SourceSystem(models.TextChoices):
         LANDING_PAGE = "LANDING_PAGE", "Landing page"
@@ -19,6 +19,7 @@ class Campaign(BaseModel):
     utm_campaign = models.CharField(max_length=150, null=True, blank=True)
     label = models.CharField(max_length=200)
     is_active = models.BooleanField(default=True)
+    lost_changes = models.JSONField(default=list, blank=True)  # those without Meta's answer
 
     class Meta:
         constraints = [
@@ -36,6 +37,19 @@ class Campaign(BaseModel):
 
     def __str__(self) -> str:
         return self.label
+
+
+class AdCampaignRequest(BaseModel):
+    """A new campaign that staff asked Meta for (RF-28), kept from before it is sent: the same
+    request again must not make a second one. Its id is the key that the page chose."""
+
+    asked = models.JSONField()
+    campaign = models.OneToOneField(
+        Campaign, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+
+    def __str__(self) -> str:
+        return str(self.id)
 
 
 class LeadSubmission(BaseModel):

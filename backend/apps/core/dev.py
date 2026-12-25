@@ -38,8 +38,8 @@ def development_calendar():
 
 
 def development_ads():
-    """Meta's side of the campaigns in the local database, made up again after each restart: paused,
-    10 € a day, and the same invented numbers for each day of the last year."""
+    """Meta's side of the campaigns in the local database, made up again after each restart: running
+    or paused as they were, 10 € a day, and the same invented numbers for each day of a year."""
     from apps.campaigns.models import Campaign
     from apps.integrations.ads import AdCampaign, CampaignInsight, FakeAds
 
@@ -47,12 +47,13 @@ def development_ads():
     provider, today = FakeAds(), timezone.localdate()
     for row in Campaign.objects.filter(source_system="META").exclude(external_campaign_id=None):
         campaign_id = row.external_campaign_id
+        status = "ACTIVE" if row.is_active else "PAUSED"
         provider.campaigns[campaign_id] = AdCampaign(
             campaign_id=campaign_id,
             name=row.label,
             objective="OUTCOME_LEADS",
-            status="PAUSED",
-            delivery="PAUSED",
+            status=status,
+            delivery=status,
             daily_budget_cents=1000,
             lifetime_budget_cents=None,
             created_at=row.created_at,

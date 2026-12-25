@@ -9,11 +9,15 @@ from apps.campaigns import selectors, services
 from apps.core.request import client_ip
 
 from .serializers import (
+    AdCampaignChangeSerializer,
+    AdCampaignListSerializer,
+    AdCampaignSerializer,
     CampaignSerializer,
     CampaignSummaryQuerySerializer,
     CampaignSummarySerializer,
     LeadReceiptSerializer,
     LeadSerializer,
+    NewAdCampaignSerializer,
 )
 
 
@@ -34,6 +38,44 @@ class CampaignSummaryView(APIView):
         query.is_valid(raise_exception=True)
         rows = selectors.campaign_summary(**query.validated_data)
         return Response(CampaignSummarySerializer(rows, many=True).data)
+
+
+class AdCampaignListView(APIView):
+    """The clinic's ad campaigns, as Meta has them now (RF-28)."""
+
+    @extend_schema(responses=AdCampaignListSerializer)
+    def get(self, request):
+        account, campaigns = services.refresh_ad_campaigns()
+        return Response(AdCampaignListSerializer({"account": account, "campaigns": campaigns}).data)
+
+    @extend_schema(request=NewAdCampaignSerializer, responses={201: AdCampaignSerializer})
+    def post(self, request):
+        data = NewAdCampaignSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        values = data.validated_data
+        campaign = services.create_ad_campaign(
+            request_key=values["id"],
+            name=values["name"],
+            objective=values["objective"],
+            daily_budget_cents=values["daily_budget_cents"],
+            actor=request.user,
+        )
+        return Response(AdCampaignSerializer(campaign).data, status=status.HTTP_201_CREATED)
+
+
+class AdCampaignView(APIView):
+    @extend_schema(request=AdCampaignChangeSerializer, responses=AdCampaignSerializer)
+    def patch(self, request, campaign_id):
+        data = AdCampaignChangeSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        changes = dict(data.validated_data)
+        campaign = services.change_ad_campaign(
+            campaign_id=campaign_id,
+            expected_version=changes.pop("version"),
+            changes=changes,
+            actor=request.user,
+        )
+        return Response(AdCampaignSerializer(campaign).data)
 
 
 class LeadThrottle(AnonRateThrottle):

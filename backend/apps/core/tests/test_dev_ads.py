@@ -6,9 +6,12 @@ from django.core.exceptions import ImproperlyConfigured
 from django.utils import timezone
 
 from apps.campaigns.models import Campaign
+from apps.campaigns.services import create_ad_campaign, refresh_ad_campaigns
 from apps.core.dev import development_ads, development_calendar
+from apps.core.errors import OutcomeUnknown
 from apps.integrations import providers
 from apps.integrations.ads import CampaignDraft
+from apps.integrations.errors import ProviderUnavailable
 
 pytestmark = pytest.mark.django_db
 
@@ -21,8 +24,12 @@ def campaign():
     )
 
 
-def test_after_a_restart_the_campaigns_are_there_with_the_same_numbers(settings, campaign):
+@pytest.mark.parametrize(("runs", "status"), [(True, "ACTIVE"), (False, "PAUSED")])
+def test_after_a_restart_the_campaigns_are_there_with_the_same_numbers(
+    settings, campaign, runs, status
+):
     settings.APP_ENV = "development"
+    Campaign.objects.filter(pk=campaign.pk).update(is_active=runs)
     week = {"start": date(2026, 9, 18), "end": date(2026, 9, 24)}
     providers.reset()
 
@@ -30,10 +37,11 @@ def test_after_a_restart_the_campaigns_are_there_with_the_same_numbers(settings,
 
     providers.reset()
     (known,) = ads.list_campaigns()
-    assert (known.campaign_id, known.name, known.status) == (
+    assert (known.campaign_id, known.name, known.status, known.delivery) == (
         campaign.external_campaign_id,
         campaign.label,
-        "PAUSED",
+        status,
+        status,
     )
     assert known.created_at == datetime(2026, 9, 24, 9, tzinfo=UTC)
     (numbers,) = ads.campaign_insights(**week)
@@ -41,6 +49,31 @@ def test_after_a_restart_the_campaigns_are_there_with_the_same_numbers(settings,
     assert development_ads().campaign_insights(**week) == [numbers]
     tomorrow = week["end"] + timedelta(days=1)
     assert ads.campaign_insights(start=tomorrow, end=tomorrow) == []
+
+
+def test_a_request_without_an_answer_is_confirmed_after_a_restart_too(settings, staff, monkeypatch):
+    settings.APP_ENV = "development"
+    request = {"request_key": uuid.uuid4(), "name": "Outono fictício", "actor": staff}
+    request |= {"objective": "OUTCOME_LEADS", "daily_budget_cents": 1500}
+    providers.reset()
+    before = providers.ads()
+    make = before.create_campaign
+
+    def lose_the_answer(**asked):
+        make(**asked)
+        raise ProviderUnavailable()
+
+    monkeypatch.setattr(before, "create_campaign", lose_the_answer)
+    with pytest.raises(OutcomeUnknown):
+        create_ad_campaign(**request)
+    refresh_ad_campaigns()  # the page reads its list again, and with it the campaign is kept here
+    providers.reset()  # as when the development server starts again
+
+    made = create_ad_campaign(**request)
+
+    after = [campaign.campaign_id for campaign in providers.ads().list_campaigns()]
+    providers.reset()
+    assert after == [made.campaign_id] == [Campaign.objects.get().external_campaign_id]
 
 
 def test_a_new_one_can_be_made_whatever_the_local_ones_are_called(settings, campaign):

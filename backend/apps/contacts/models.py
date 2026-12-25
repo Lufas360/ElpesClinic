@@ -46,6 +46,13 @@ class Contact(BaseModel):
     campaign = models.ForeignKey(
         "campaigns.Campaign", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
+    first_request = models.ForeignKey(  # what they came with, if it was a form
+        "campaigns.LeadSubmission",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
     entered_at = models.DateTimeField(default=timezone.now)
     last_activity_at = models.DateTimeField(default=timezone.now)
     merged_into = models.ForeignKey(

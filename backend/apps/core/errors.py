@@ -31,6 +31,15 @@ class DomainError(exceptions.APIException):
     default_code = "domain_error"
 
 
+class OutcomeUnknown(exceptions.APIException):
+    """A provider never said whether it did what was asked. Not a 4xx, which would say that it
+    didn't: the page has to ask for the very same thing again (R-PROVIDER-WRITES)."""
+
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_code = "outcome_unknown"
+    default_detail = "Não foi possível confirmar se ficou feito. Confirme antes de repetir."
+
+
 class NotImplementedYet(exceptions.APIException):
     status_code = status.HTTP_501_NOT_IMPLEMENTED
     default_code = "not_implemented"

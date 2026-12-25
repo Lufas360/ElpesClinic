@@ -48,6 +48,7 @@ def create_contact(
     phone: str | None = None,
     email: str | None = None,
     campaign_id: uuid.UUID | None = None,
+    first_request_id: uuid.UUID | None = None,
     service_of_interest: ClinicService | None = None,
     stage_source: StageHistory.Source = StageHistory.Source.MANUAL,
     actor: User | None = None,
@@ -93,6 +94,7 @@ def create_contact(
         phone=phone,
         email=email,
         campaign_id=campaign_id,
+        first_request_id=first_request_id,
         created_by=actor,
     )
     card = JourneyCard.objects.create(contact=contact, service_of_interest=service_of_interest)
@@ -357,11 +359,8 @@ def _merge(*, kept: Contact, left: Contact, actor: User) -> None:
     changes = {
         field: [before[field], after[field]] for field in after if before[field] != after[field]
     }
-    kept.source, kept.campaign_id, kept.entered_at = (
-        first.source,
-        first.campaign_id,
-        first.entered_at,
-    )
+    for field in ("source", "campaign_id", "first_request_id", "entered_at"):
+        setattr(kept, field, getattr(first, field))
     lacking = [
         field
         for field in ("phone", "email", "address")
@@ -371,7 +370,7 @@ def _merge(*, kept: Contact, left: Contact, actor: User) -> None:
         setattr(kept, field, getattr(left, field))
     left.merged_into = kept
     for contact, fields in (
-        (kept, ["source", "campaign", "entered_at", *lacking]),
+        (kept, ["source", "campaign", "first_request", "entered_at", *lacking]),
         (left, ["merged_into"]),
     ):
         contact.version += 1

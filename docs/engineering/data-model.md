@@ -62,6 +62,7 @@ It revises the TEE-39 model (`docs/engineering/data-model/onda-model.json`) afte
 | `address` 🔒 | encrypted text, null | only ADMIN changes it (rgpd-tecnico.md §2) |
 | `source` | `LeadSource`: LANDING_PAGE, WEBSITE_FORM, META_LEAD_FORM, WHATSAPP, INSTAGRAM, MESSENGER, MANUAL, GT_IMPORT | first touch (RF-03) |
 | `campaign` | FK Campaign, null | first touch |
+| `first_request` | FK LeadSubmission, null | the form they came with, if any; part of the first touch, so a merge keeps that of whoever came first |
 | `entered_at` | DateTime | entry date; differs from `created_at` for imports (RF-23) |
 | `last_activity_at` | DateTime | when the contact was created. What pages show as "Última atividade", and retention (RGPD §3.1), is the latest of this and what happened with them: messages in linked conversations, appointments booked, moved, cancelled or attended (also in Google, if the change is synced, or the appointment imported, while it is still ahead), stage history, tasks, notes and consent decisions (`contacts.selectors.last_activity`). An appointment that expires or is exported, a sync that finds an old or cancelled event again, and a merge are not activity |
 | `merged_into` | FK self, null | manual merges only (RF-04); always the contact that is still in the list, also after a second merge |
@@ -374,15 +375,24 @@ Only calls with a valid signature are stored (R-SECURITY).
 
 ## campaigns
 
-**Campaign** (budgets and metrics, RF-28 and RF-29, wait for client reconfirmation)
+**Campaign** (an ad's status, budget and numbers stay on Meta and are read from there: RF-28, RF-29)
 
 | Column | Type | Notes |
 | --- | --- | --- |
 | `source_system` | LANDING_PAGE, WEBSITE, META | |
-| `external_campaign_id` | Char(100), null | unique with `source_system` |
-| `utm_campaign` | Char(150), null | unique with `source_system`. A form's link names its campaign with it: one of the form's own system or an ad on Meta, which comes first when `utm_source` is Meta or one of its sites, and never when it is anything else |
-| `label` | Char(200) | |
-| `is_active` | Bool | |
+| `external_campaign_id` | Char(100), null | Meta's id; unique with `source_system`. A row appears when the app creates the campaign or first sees it in Meta's list, and then gets the leads that came before |
+| `utm_campaign` | Char(150), null | unique with `source_system`. A form's link names its campaign with it: one of the form's own system or an ad on Meta, which comes first when `utm_source` is Meta or one of its sites, and never when it is anything else. An ad's link can also name it by `external_campaign_id` |
+| `label` | Char(200) | for an ad, its name on Meta |
+| `is_active` | Bool | for an ad, whether it runs. The links of the others work only while active; an ad's always do, because people click first and write later |
+| `lost_changes` | JSON list | for an ad, the changes whose answer from Meta was lost, each with the old and new value of its fields. One is gone, and confirmed in the audit, once Meta shows all of it. A later change that Meta confirms settles what it sets itself: nothing is left to find out about a value that it replaced |
+
+**AdCampaignRequest** (a new ad campaign that staff asked Meta for, kept from before it is sent: RF-28, R-PROVIDER-WRITES)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | UUID | the key that the page chose, which Meta gets too: the same request again returns the same campaign |
+| `asked` | JSON | name, objective and daily budget; the same key with other values is refused (409) |
+| `campaign` | one-to-one Campaign, null | set once Meta has confirmed it, and then nothing is sent again. Until then the request can be repeated for six days from `created_at`, because Meta forgets its key after seven |
 
 **LeadSubmission** (every form or Meta lead, before and after it becomes a contact; RF-01, RF-18, RF-19, RF-25)
 
@@ -437,11 +447,11 @@ The background job queue (`django-tasks`) adds its own tables.
 | Unique keys for every provider ID and retry key; compare-and-swap versions | RNF-03, R-PROVIDER-WRITES |
 | Encryption for phone, email, CC, address, notes, submissions, consent proof and webhook payloads | RNF-09, RGPD §1.2 |
 | `PROTECT` everywhere instead of `CASCADE` | RF-22: history must survive |
-| No clinical, billing, photo or campaign metric tables | R-SCOPE; RF-28 and RF-29 pending |
+| No clinical, billing, photo or campaign metric tables | R-SCOPE; Meta keeps budgets and metrics (RF-28, RF-29) |
 
 ## Open questions (defaults in force until decided)
 
 1. **Which appointment is the first consultation?** Default: the service sets `is_first_consultation` when a card in NOVO_CONTACTO, PENDENCIA or ACOMPANHAMENTO gets an appointment and the contact has no ATTENDED or NO_SHOW appointment; staff can correct it. It does so when Google has the appointment, through the booking or a later export: a reservation that Google refused, or hasn't confirmed yet, isn't the first, and the next booking can be. A replacement after cancellation also qualifies while the card remains PRIMEIRA_CONSULTA_MARCADA, provided no active first consultation or recorded outcome exists.
 2. **Does "Confirmado" mean booked or confirmed by the patient?** Default: booked and synced. The patient's reply lives in `Message.appointment_reply`.
 3. **Retention of message bodies** (not listed in RGPD §1.2). Default: kept in plain text and anonymized with the contact.
-4. **Budget level for RF-28.** Default: no campaign tables beyond `Campaign` until the client reconfirms.
+4. **Budget level for RF-28.** Default: the campaign's own budget, daily when made here. Budgets of ad sets are changed in Ads Manager. No tables beyond `Campaign` and `AdCampaignRequest`.
