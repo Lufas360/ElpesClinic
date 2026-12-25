@@ -38,6 +38,14 @@ Linear: https://linear.app/elpesclinic/issue/TEE-54 · Owner: Luís Henriques ·
 | 12 | Meta doesn't answer a new campaign or a change | Staff send the same again | The first time the result is said to be unknown (503) and audited as such. The second time confirms it without doing it twice, and says that a campaign exists even when Meta can't be read then. A change that Meta turns out to have made is audited as confirmed, also when the list shows it, whatever else was changed or refused meanwhile | 2 |
 | 13 | Meta refuses, asks to wait, no longer allows the connection, doesn't have the campaign, or can't be reached | Staff read, create or change | Nothing was done, and they are told why: beside the value Meta blames and in Meta's words when it has them | 2 |
 | 14 | Wrong values, a value that can't be set or changed, nothing to change, or nobody signed in | Anything is asked | Nothing reaches Meta | 2 |
+| 15 | Campaigns on Meta | Staff open Anúncios na Meta | Each has its objective, state and budget in words, also those the app doesn't know, and a link to it in Ads Manager. Meta is asked only when this view is open, and again after a minute at the earliest | 3 |
+| 16 | A name, an objective and a daily budget | Staff create a campaign | It is made once and shown, paused, with a link to make its ad. An amount that could mean two things ("1.000") or is below the account's minimum isn't sent | 3 |
+| 17 | A new campaign whose answer was lost | Staff go on | They can only confirm the same request, also after Meta refuses it or asks to wait. When Meta names a wrong value nothing was made, and they can correct it. Leaving warns that it may exist | 3 |
+| 18 | A campaign | Staff edit it | Only what they changed is sent. A daily budget says the most it can spend in a week, a total one says that it is for the whole campaign, and one that the ad sets have is left to Ads Manager | 3 |
+| 19 | A campaign that someone changed meanwhile, or a change whose answer was lost | Staff save | The page looks at what Meta has. If it is what they asked for, it is done. If not, what they typed stays, with what the campaign has now beside it, and only saving again replaces that | 3 |
+| 20 | A campaign that runs or is paused | Staff pause or resume it | They are asked first, with what stops or what it can spend from now on. The question stays the same while someone else changes the campaign, and its amounts follow what Meta has. When Meta refuses, it says why | 3 |
+| 21 | Meta refuses a value | Staff create or edit | The reason is beside the value it blames, and what they typed is still there | 3 |
+| 22 | Meta can't be read, isn't set up, has no campaigns, or the ad account is off | Staff open the view | They are told which. Contactos por campanha works without Meta | 3 |
 
 ## Checkpoints
 

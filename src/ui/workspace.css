@@ -5,6 +5,7 @@
 .work-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 15px 0; font-size: 12px; }
 .work-toolbar:has(.segments) { flex-wrap: nowrap; }
 .toolbar-count { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 12px; white-space: nowrap; }
+.work-toolbar > .primary-button { margin-left: auto; }
 .segments { display: flex; gap: 3px; min-width: 0; padding: 3px; overflow-x: auto; border: 1px solid var(--line); background: var(--panel); }
 .segments button { flex: none; padding: 6px 13px; border: 0; background: none; color: var(--muted); font: 11px/1.5 var(--heading); cursor: pointer; }
 .segments button:hover { color: var(--strong); }
@@ -29,6 +30,7 @@ button.person:hover > :last-child { text-decoration: underline; }
 /* Goes with words that say so: a task past its date. */
 .late::before { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #be6c6c; content: ''; }
 .text-action { min-height: 24px; padding: 0; border: 0; background: none; color: var(--strong); cursor: pointer; text-align: left; }
+a.text-action { display: inline-flex; align-items: center; }
 .text-action:hover { text-decoration: underline; }
 .loaded:not([hidden]) { display: contents; }
 .empty { display: grid; justify-items: center; gap: 14px; padding: 45px; border: 1px dashed var(--line); color: var(--muted); text-align: center; }

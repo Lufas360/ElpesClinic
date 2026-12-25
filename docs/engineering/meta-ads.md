@@ -31,7 +31,7 @@ Every ad that leads to our page needs this in its URL parameters (Ads Manager, "
 utm_source=meta&utm_medium=paid&utm_campaign={{campaign.id}}
 ```
 
-Meta fills in the campaign's id ([URL tags](https://developers.facebook.com/documentation/ads-commerce/instagram/ads-api/guides/url-tags-for-tracking.md)). The id doesn't change when the campaign is renamed, while `{{campaign.name}}` keeps the name it had when it was published. The page has to send these fields on with its form (`POST /api/v1/leads`). `utm_source` can also be one of Meta's sites, by its name or by the short one that `{{site_source_name}}` gives. A link that says it is from elsewhere, such as a newsletter, is never credited to an ad. A lead whose ad the app doesn't know yet gets its campaign the next time someone opens Campanhas.
+Meta fills in the campaign's id ([URL tags](https://developers.facebook.com/documentation/ads-commerce/instagram/ads-api/guides/url-tags-for-tracking.md)). The id doesn't change when the campaign is renamed, while `{{campaign.name}}` keeps the name it had when it was published. The page has to send these fields on with its form (`POST /api/v1/leads`). `utm_source` can also be one of Meta's sites, by its name or by the short one that `{{site_source_name}}` gives. A link that says it is from elsewhere, such as a newsletter, is never credited to an ad. A lead whose ad the app doesn't know yet gets its campaign the next time someone opens Anúncios na Meta.
 
 Amounts are in cents of the account's currency. Days follow the account's own time zone, which should be Lisbon. Reach counts people and is never added up. Meta corrects its numbers for up to 28 days.
 

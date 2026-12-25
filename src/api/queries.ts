@@ -57,6 +57,7 @@ export const queryKeys = {
   followUps: ['follow-ups'] as const,
   contacts: (filters: ContactFilters = {}) => ['contacts', contactQuery(filters)] as const,
   contactSearch: (q: string, page: number) => ['contacts', { q, page, page_size: 20 }] as const,
+  ads: ['ad-campaigns'] as const,
   campaignSummary: (start: string, end: string) => ['campaign-summary', { start, end }] as const,
   board: ['journey-board'] as const,
   openTasks: ['follow-ups', { page_size: 200 }] as const,
@@ -172,6 +173,19 @@ export function useCampaignSummary(start: string, end: string) {
     queryKey: key,
     queryFn: () => unwrap(api.GET('/api/v1/campaigns/summary', { params: { query: key[1] } })),
     ...live,
+  });
+}
+
+/** The ad campaigns as Meta has them. Meta counts how often it is asked, so they are read again when
+ * staff come back to the window, not on a clock. */
+export function useAds() {
+  return useQuery({
+    queryKey: queryKeys.ads,
+    queryFn: () => unwrap(api.GET('/api/v1/campaigns/ads')),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    networkMode: 'always',
+    retry: false,
   });
 }
 

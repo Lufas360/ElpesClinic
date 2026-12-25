@@ -6,4 +6,15 @@
 .campaign-table td small { display: inline-block; min-width: 40px; margin-left: 6px; color: var(--muted); font-size: 11px; }
 .campaign-table .muted { color: var(--muted); }
 .campaign-note { max-width: 720px; margin-top: 14px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+/* The state of an ad campaign, always beside its name: the design's markers. */
+.ad-dot { width: 7px; height: 7px; border-radius: 50%; background: #899697; }
+.ad-dot[data-state='ACTIVE'] { background: #459579; }
+.ad-dot[data-state='IN_PROCESS'] { background: #aa8546; }
+.ad-dot[data-state='WITH_ISSUES'] { background: #be6c6c; }
+.ad-manager { margin-top: 4px; font-size: 12px; }
+.ad-link { max-width: 720px; margin-top: 6px; font-size: 12px; }
+.ad-link > summary { width: max-content; max-width: 100%; min-height: 24px; color: var(--strong); cursor: pointer; }
+.ad-link p { margin: 8px 0; color: var(--muted); }
+.ad-link code { display: block; padding: 10px 12px; border: 1px solid var(--line); background: var(--panel); overflow-wrap: anywhere; user-select: all; }
+@media (max-width: 767px), (pointer: coarse) { .ad-link > summary { min-height: 44px; padding-block: 12px; } }
 @media (max-width: 767px) { .work-toolbar.campaign-period { flex-wrap: wrap; } .stats.campaign-totals { gap: 8px; } .campaign-totals .stat { padding: 12px 9px; } .campaign-totals .stat-label { letter-spacing: 0; } }
