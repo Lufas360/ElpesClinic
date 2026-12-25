@@ -32,7 +32,7 @@ Linear: https://linear.app/sumcap/issue/TEE-12 · Owner: Gonçalo · Status: app
 | 7 | A month has fictional appointments or none | The user navigates between months | Cards show their Lisbon date/time; an empty month remains honest | 2 |
 | 8 | A fictional appointment is selected | Details are opened and closed with keyboard or Escape | Calendar context remains visible and focus returns to its trigger | 5 |
 | 9 | Agenda has appointments | A contact or service is searched | Only matching cards remain; matching ignores accents/case and surrounding spaces; no match has a distinct empty state | 3 |
-| 10 | The app is open | Slash is pressed outside editable fields, or a search is submitted from another route | Slash focuses the header search; Enter opens Agenda with the query; typing slash in an editable field remains normal | 3 |
+| 10 | The app is open | Slash is pressed outside editable fields, or a search is submitted from another route | Slash focuses the header search; Enter opens Agenda with the query (since [TEE-34](TEE-34-one-clinic.md), Contactos); typing slash in an editable field remains normal | 3 |
 | 11 | A query is active | It is cleared or the month changes | Clearing restores cards; navigation preserves the query and correctly distinguishes empty-month from filtered-empty | 3 |
 | 12 | Either theme is active | Toggle is used by keyboard and the app reloads | Palette and accessible toggle label update; preference survives reload; unavailable storage does not prevent toggling | 4 |
 
@@ -46,7 +46,7 @@ Linear: https://linear.app/sumcap/issue/TEE-12 · Owner: Gonçalo · Status: app
 
 ## Approved header behavior
 
-- Header search filters the current Agenda month live. On other routes, submitting with Enter opens Agenda with the query. It searches fictional appointment contact names and services; it does not introduce contact management or provider calls. Query stays available across month/page navigation and is not persisted.
+- Header search filters the current Agenda month live. On other routes, submitting with Enter opens Agenda with the query; since [TEE-34](TEE-34-one-clinic.md) it opens Contactos, and Jornada and Contactos filter their own lists. It searches fictional appointment contact names and services; it does not introduce contact management or provider calls. Query stays available across month/page navigation and is not persisted.
 - The slash shortcut does not intercept modified keys or typing in input, textarea, select or contenteditable elements. Search remains labeled and keyboard operable, with a truthful filtered-empty message.
 - Theme uses the preview's white/teal and dark/orange palettes. Default is light; a saved valid preference overrides it (versioned local key `elpes-clinic:theme:v1`, values `light`/`dark`). Storage failures are tolerated. The root exposes `data-theme` for the selected palette. The icon button names the action “Ativar modo escuro” or “Ativar modo claro”, indicates whether dark mode is pressed, and has a visible focus ring and a 44px mobile target. Changing theme preserves the current query/month.
 

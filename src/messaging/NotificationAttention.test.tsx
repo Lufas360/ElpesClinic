@@ -32,6 +32,11 @@ function renderPanel(fetcher: (request: Request) => Promise<Response>, client = 
 afterEach(() => { cleanup(); onlineManager.setOnline(true); focusManager.setFocused(undefined); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/'); });
 
 describe('NotificationAttention', () => {
+  it('leads to the appointment that each notification is about', async () => {
+    renderPanel(async (request) => json(request.url.endsWith('/me') ? me : page()));
+
+    expect(await screen.findByRole('link', { name: 'Ver na agenda: marcação de Contacto fictício' })).toHaveAttribute('href', `#agenda/2026-09/${row.appointment}`);
+  });
   it('explains an outdated reminder review without offering recovery', async () => {
     renderPanel(async (request) => json(request.url.endsWith('/me') ? me : page([{ ...row, reason: 'REMINDER_REVIEW_OBSOLETE', can_recheck: false }])));
     expect(await screen.findByText('A marcação foi alterada ou cancelada; esta revisão é antiga.')).toBeInTheDocument();

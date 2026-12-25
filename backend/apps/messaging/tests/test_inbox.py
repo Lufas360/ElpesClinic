@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 
@@ -75,6 +76,21 @@ def test_filters_combine_with_and(staff_client, accounts):
     )
 
     assert ids(response) == [str(wanted.id)]
+
+
+def test_one_that_a_link_asks_for_leads_the_list_whatever_the_filters(staff_client, accounts):
+    others = [conversation(accounts["WHATSAPP"], str(n), unread=1) for n in range(3)]
+    asked = conversation(accounts["INSTAGRAM"], "9", at=None, state="ARCHIVED")
+
+    def found(first=asked.id, **query):
+        query = {"provider": "WHATSAPP", "unread_only": "true", "page_size": 2, **query}
+        return ids(staff_client.get("/api/v1/conversations", {"first": str(first), **query}))
+
+    newest = sorted((str(other.id) for other in others), reverse=True)
+    assert [*found(), *found(page=2)] == [str(asked.id), *newest]
+    assert found(others[0].id, page_size=20)[0] == str(others[0].id)
+    assert found(uuid4(), page_size=20) == newest
+    assert staff_client.get("/api/v1/conversations", {"first": "ana"}).status_code == 400
 
 
 def test_an_empty_inbox_is_an_empty_page(staff_client):

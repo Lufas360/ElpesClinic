@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { Schemas } from '../api/client';
-import { useConversations, useMe } from '../api/queries';
+import { queryKeys, useConversations, useMe } from '../api/queries';
 import ContactRecord from '../contacts/ContactRecord';
+import type { Link } from '../ui/links';
 import { MessageHistory } from './MessageHistory';
 import ContactLinkDialog, { type ContactLinkContext } from './ContactLinkDialog';
 import ContactUnlinkDialog from './ContactUnlinkDialog';
@@ -90,8 +92,9 @@ function ConversationRow({
   );
 }
 
-/** Inbox sidebar backed only by the provider-neutral conversation endpoint. */
-export function ConversationList() {
+/** Inbox sidebar backed only by the provider-neutral conversation endpoint. `opens` is the
+ * conversation that a link asked for. */
+export function ConversationList({ opens }: { opens?: Link }) {
   const replyAttempts = useReplyAttempts();
   const [activeDialog, setActiveDialog] = useState<InboxDialog>();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -110,7 +113,7 @@ export function ConversationList() {
   } : undefined, [dialogOpen]);
   return <>
     {Object.keys(replyAttempts.attempts).length > 0 && <p className="conversation-refresh-status" role="status">Envios por confirmar: {Object.keys(replyAttempts.attempts).length}. Consulte a respetiva conversa antes de tentar outro envio.</p>}
-    <InboxContent inboxRef={inbox} contactLinkActive={Boolean(activeDialog)} replyAttempts={replyAttempts}
+    <InboxContent opens={opens} inboxRef={inbox} contactLinkActive={Boolean(activeDialog)} replyAttempts={replyAttempts}
       onContactOpen={(contactId, button) => {
         if (activeDialog) return;
         trigger.current = button; setActiveDialog({ action: 'contact', contactId });
@@ -139,7 +142,8 @@ export function ConversationList() {
 }
 
 /** The stable parent owns dialogs even when polling replaces the selected row. */
-function InboxContent({ inboxRef, contactLinkActive, onContactOpen, onContactCreate, onContactLink, onContactUnlink, onHandleReply, appointmentReplyActive, replyAttempts }: {
+function InboxContent({ opens, inboxRef, contactLinkActive, onContactOpen, onContactCreate, onContactLink, onContactUnlink, onHandleReply, appointmentReplyActive, replyAttempts }: {
+  opens?: Link;
   inboxRef: RefObject<HTMLElement | null>;
   contactLinkActive: boolean;
   onContactOpen: (contactId: string, trigger: HTMLButtonElement) => void;
@@ -154,27 +158,55 @@ function InboxContent({ inboxRef, contactLinkActive, onContactOpen, onContactCre
   const [state, setState] = useState<'OPEN' | 'ARCHIVED'>('OPEN');
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [page, setPage] = useState(1);
-  const { data, dataUpdatedAt, isPending, isError, fetchStatus, refetch } = useConversations({
+  const [first, setFirst] = useState(opens?.id);
+  const client = useQueryClient();
+  const wanted = {
     provider: provider || undefined,
     state,
     unreadOnly: unreadOnly || undefined,
     page,
     pageSize: 20,
-  });
+    first,
+  };
+  const { data, dataUpdatedAt, isPending, isError, fetchStatus, refetch } = useConversations(wanted);
   const me = useMe();
   const conversations = data?.results;
   const [selectedId, setSelectedId] = useState<string>();
   const selected = conversations?.find((conversation) => conversation.id === selectedId) ?? conversations?.[0];
   // The first conversation is shown by itself. Only choosing one tells the team that it was read, and
   // only until another one is shown: later it may come back by itself.
-  const [chosenId, setChosenId] = useState<string>();
+  const [chosenId, setChosenId] = useState(opens?.id);
+  const bring = useCallback((selector: string) => { // phones have the conversation below the list
+    const part = inboxRef.current?.querySelector(selector);
+    if (part && part.getBoundingClientRect().top > window.innerHeight / 2) part.scrollIntoView({ block: 'start' });
+  }, [inboxRef]);
   if (chosenId && conversations && chosenId !== selected?.id) setChosenId(undefined);
   function choose(id: string) {
     setSelectedId(id);
     setChosenId(id);
-    const stage = inboxRef.current?.querySelector('.conversation-stage');
-    if (stage && stage.getBoundingClientRect().top > window.innerHeight / 2) stage.scrollIntoView({ block: 'start' }); // phones have it below the list
+    bring('.conversation-stage');
+    if (!unreadOnly || id === first) return;
+    // Now that it is read it isn't among the unread any more, but it stays while staff look at it.
+    client.setQueryData(queryKeys.conversations({ ...wanted, page: 1, first: id }), data);
+    refilter(id);
   }
+  // Following a link is choosing. The list is only asked for a conversation that it doesn't have, or
+  // won't have once it is read.
+  const [followed, setFollowed] = useState(opens);
+  if (opens !== followed) {
+    setFollowed(opens);
+    if (opens) {
+      setSelectedId(opens.id);
+      setChosenId(opens.id);
+      if (unreadOnly || !conversations?.some(({ id }) => id === opens.id)) refilter(opens.id);
+    }
+  }
+  const brought = useRef<typeof opens>(undefined);
+  useEffect(() => {
+    if (!opens || !conversations || brought.current === opens) return;
+    brought.current = opens;
+    bring(conversations.some(({ id }) => id === opens.id) ? '.conversation-stage' : '.conversation-list');
+  }, [opens, conversations, bring]);
   const [assignmentRefreshVersion, setAssignmentRefreshVersion] = useState(0);
   const [conversationRefreshVersion, setConversationRefreshVersion] = useState(0);
   const lastConversationDataUpdate = useRef(dataUpdatedAt);
@@ -202,12 +234,17 @@ function InboxContent({ inboxRef, contactLinkActive, onContactOpen, onContactCre
     }
   }, [conversations, selectedId]);
 
+  function refilter(asked?: string) {
+    setPage(1);
+    setFirst(asked);
+  }
+
   const hasFilters = Boolean(provider || state === 'ARCHIVED' || unreadOnly);
   function clearFilters() {
     setProvider('');
     setState('OPEN');
     setUnreadOnly(false);
-    setPage(1);
+    refilter();
   }
 
   const filters = (
@@ -218,7 +255,7 @@ function InboxContent({ inboxRef, contactLinkActive, onContactOpen, onContactCre
           value={provider}
           onChange={(event) => {
             setProvider(event.target.value as typeof provider);
-            setPage(1);
+            refilter();
           }}
         >
           <option value="">Todos os canais</option>
@@ -233,7 +270,7 @@ function InboxContent({ inboxRef, contactLinkActive, onContactOpen, onContactCre
           value={state}
           onChange={(event) => {
             setState(event.target.value as typeof state);
-            setPage(1);
+            refilter();
           }}
         >
           <option value="OPEN">Abertas</option>
@@ -246,7 +283,7 @@ function InboxContent({ inboxRef, contactLinkActive, onContactOpen, onContactCre
           checked={unreadOnly}
           onChange={(event) => {
             setUnreadOnly(event.target.checked);
-            setPage(1);
+            refilter();
           }}
         />
         Apenas não lidas
@@ -299,6 +336,7 @@ function InboxContent({ inboxRef, contactLinkActive, onContactOpen, onContactCre
             <button className="secondary-button" type="button" onClick={() => void refreshAssignmentState()}><span>Tentar novamente</span></button>
           </div>
         )}
+        {first && page === 1 && !conversations.some(({ id }) => id === first) && <p className="conversation-refresh-status" role="status">A conversa pedida já não existe.</p>}
         {conversations.map((conversation) => (
           <ConversationRow
             conversation={conversation}

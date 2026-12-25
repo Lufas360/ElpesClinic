@@ -4,6 +4,7 @@ import { useContacts, useDuplicates, type LeadSource } from '../api/queries';
 import ConnectedBookingForm from '../calendar/ConnectedBookingForm';
 import { useBookingDrafts } from '../calendar/useBookingDrafts';
 import { initials } from '../ui/initials';
+import { appointmentLink } from '../ui/links';
 import Loaded from '../ui/Loaded';
 import Pagination from '../ui/Pagination';
 import { Refused, refusalOf } from '../ui/refusal';
@@ -108,7 +109,6 @@ export default function ContactsPage({ query, onSearch }: { query: string; onSea
     {opened && <ContactRecord contactId={opened} onClose={() => setOpened(undefined)} />}
     {booking && <ConnectedBookingForm key={booking.id} contact={booking} draft={draftFor(booking.id)} today={lisbonDay()}
       onDismiss={() => setBooking(undefined)}
-      // The search goes with staff to the agenda, which only looks at names.
-      onCreated={async (day) => setNotice(<>Consulta marcada para {shownDay(day)}. <a href="#agenda" onClick={() => onSearch('')}>Ver na agenda ↗</a></>)} />}</Refused.Provider>
+      onCreated={async (booked) => setNotice(<>Consulta marcada para {shownDay(lisbonDay(Date.parse(booked.starts_at)))}. <a href={appointmentLink(booked)}>Ver na agenda ↗</a></>)} />}</Refused.Provider>
   </section>;
 }

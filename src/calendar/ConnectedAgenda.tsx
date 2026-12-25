@@ -4,6 +4,8 @@ import { syncCalendars, syncPersonalCalendars } from '../api/booking';
 import { queryKeys, useAgendaOptions, useAppointments, useExternalEvents, useGoogleConnection, useMe, usePersonalReconciliationInventory, useReconciliationInventory } from '../api/queries';
 import { lisbonInstant } from '../api/booking';
 import { ApiError, mayNotSee } from '../api/client';
+import type { Link } from '../ui/links';
+import { lisbonDay } from '../ui/time';
 import type { DemoAppointment } from './demoAppointments';
 import { appointmentView, stateLabels } from './agendaView';
 import CalendarView from './CalendarView';
@@ -19,10 +21,10 @@ const differenceLabels: Record<string, string | undefined> = {
   CANCELLED_IN_GOOGLE: 'Cancelada no Google', CANCELLED_IN_BACKEND: 'Cancelada no backend',
 };
 
-export default function ConnectedAgenda({ query = '' }: { query?: string }) {
+export default function ConnectedAgenda({ query = '', opens }: { query?: string; opens?: Link }) {
   const client = useQueryClient();
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Lisbon' }).format(new Date());
-  const [month, setMonth] = useState(today.slice(0, 7));
+  const [month, setMonth] = useState(opens?.month ?? today.slice(0, 7));
   const [showConnection, setShowConnection] = useState(false);
   const [showReview, setShowReview] = useState(false);
   const [clinicSyncFailed, setClinicSyncFailed] = useState(false);
@@ -107,8 +109,8 @@ export default function ConnectedAgenda({ query = '' }: { query?: string }) {
   }));
   const reviewItems: ReviewItem[] = [...clinicReviewItems, ...personalReviewItems];
   const actionable = reviewItems.some((item) => item.status === 'GOOGLE_ONLY' || (item.status === 'BACKEND_ONLY' && (item.sync_state === 'SYNCED' || item.sync_state === 'FAILED')));
-  return <><CalendarView query={query} today={today} records={records} onMonthChange={setMonth}
-    unavailable={loading || !!error || (!!disconnected && !personalConnected)}
+  return <><CalendarView query={query} opens={opens} today={today} records={records} onMonthChange={setMonth}
+    unavailable={loading || !inventory.isSuccess || !!error || (!!disconnected && !personalConnected)}
     bookingUnavailable={loading || !!appointments.error || !!options.error || (!!disconnected && !personalConnected)}
     banner={<div className="connected-agenda-status">
       <div className="agenda-notices">{!refused && <>
@@ -136,7 +138,7 @@ export default function ConnectedAgenda({ query = '' }: { query?: string }) {
         <button className="calendar-control" disabled={sync.isPending} onClick={() => sync.mutate()}>{sync.isPending ? 'A atualizar…' : 'Atualizar agenda'}</button>
       </div>
     </div>}
-    renderBooking={(dismiss, created) => <ConnectedBookingForm draft={draft.current} today={today} onDismiss={dismiss} onCreated={async (date) => { created(date); await refresh(); }} />}
+    renderBooking={(dismiss, created) => <ConnectedBookingForm draft={draft.current} today={today} onDismiss={dismiss} onCreated={async ({ starts_at }) => { created(lisbonDay(Date.parse(starts_at))); await refresh(); }} />}
     renderDetails={(appointment, close) => { const row = appointments.data?.find((item) => item.id === appointment.id); const clinicItem = inventory.data?.items.find((item) => item.appointment_id === appointment.id); const canRecover = clinicItem?.status === 'BACKEND_ONLY' && (row?.sync_state === 'FAILED' || row?.sync_state === 'PENDING'); return row && (!clinicItem || clinicItem.status === 'MATCHED' || canRecover) ? <ConnectedAppointmentDetails key={row.id} row={row} appointment={appointment} onClose={close} refresh={refresh} /> : <AppointmentDetails appointment={appointment} onClose={close} connected />; }}
   />{showConnection && <CalendarConnectionDialog demonstration={options.data?.integrations === 'fake'} connected={personalConnected} reconnectRequired={reconnectRequired} onDismiss={() => { setShowConnection(false); connectionTrigger.current?.focus(); }} />}
   {showReview && <ReconciliationReviewDialog items={reviewItems} contacts={options.data?.contacts ?? []} calendars={options.data?.calendars ?? []} onSaved={refresh} onDismiss={() => { setShowReview(false); reviewTrigger.current?.focus(); }} />}</>;

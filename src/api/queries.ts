@@ -9,6 +9,8 @@ export type ConversationFilters = {
   provider?: 'WHATSAPP' | 'INSTAGRAM' | 'MESSENGER';
   state?: 'OPEN' | 'ARCHIVED';
   unreadOnly?: boolean;
+  /** Leads the list whatever the filters. */
+  first?: string;
 };
 
 /** The page controls common to inbox history and conversation lists. */
@@ -32,13 +34,14 @@ function contactQuery({ q = '', source, page = 1, first }: ContactFilters) {
   return { q, page, page_size: 20, ...(source === undefined ? {} : { source }), ...(first === undefined ? {} : { first }) };
 }
 
-function inboxQuery({ page, pageSize, provider, state, unreadOnly }: ConversationFilters) {
+function inboxQuery({ page, pageSize, provider, state, unreadOnly, first }: ConversationFilters) {
   return {
     ...(page === undefined ? {} : { page }),
     ...(pageSize === undefined ? {} : { page_size: pageSize }),
     ...(provider === undefined ? {} : { provider }),
     ...(state === undefined ? {} : { state }),
     ...(unreadOnly === undefined ? {} : { unread_only: unreadOnly }),
+    ...(first === undefined ? {} : { first }),
   };
 }
 

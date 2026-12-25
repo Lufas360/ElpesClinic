@@ -56,7 +56,7 @@ beforeEach(() => {
   fakeDialogs();
   vi.useFakeTimers({ now: new Date('2026-09-24T09:00:00Z'), shouldAdvanceTime: true });
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/'); });
 
 describe('contact record', () => {
   it('shows who it is, where they are in the journey, their appointments and conversations', async () => {
@@ -80,6 +80,41 @@ describe('contact record', () => {
     expect(within(dialog).getByText('Consulta de avaliação · Confirmado')).toBeInTheDocument();
     expect(within(dialog).getByText('WhatsApp')).toBeInTheDocument();
     expect(within(dialog).getByText('Ana WA · Aguarda clínica')).toBeInTheDocument();
+  });
+
+  const known = { [READ]: record({
+    appointments: [{ id: 'a-1', starts_at: '2026-09-25T09:00:00Z', service_name: 'Consulta de avaliação', state: 'CONFIRMED' }],
+    conversations: [{ id: 'c-1', provider: 'WHATSAPP', handle: 'Ana WA', waiting_on: 'CLINIC' }],
+  }) };
+
+  it('leads to the agenda and to Mensagens, and leaves another tab to the browser', async () => {
+    const { dialog } = await open(known);
+    const appointment = screen.getByRole('link', { name: 'Ver na agenda: 25/09/2026, 10:00' });
+    const conversation = screen.getByRole('link', { name: 'Abrir conversa: WhatsApp, Ana WA' });
+    expect(appointment).toHaveAttribute('href', '#agenda/2026-09/a-1');
+    expect(conversation).toHaveAttribute('href', '#mensagens/c-1');
+
+    for (const key of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey']) expect(fireEvent.click(appointment, { [key]: true })).toBe(true);
+    expect(dialog).toBeInTheDocument();
+    expect(fireEvent.click(conversation)).toBe(false); // the app goes there, once the dialog is gone
+    expect(dialog).not.toBeInTheDocument();
+    expect(window.location.hash).toBe('#mensagens/c-1');
+  });
+
+  it('asks before a link leaves something typed behind', async () => {
+    const { dialog } = await open(known);
+    show('Tarefas e notas');
+    choose('Nova nota', 'Prefere a tarde.');
+    show('Resumo');
+    const link = screen.getByRole('link', { name: 'Abrir conversa: WhatsApp, Ana WA' });
+    fireEvent.click(link);
+    press('Continuar a editar');
+    expect(window.location.hash).toBe('');
+
+    fireEvent.click(link);
+    press('Descartar alterações');
+    expect(dialog).not.toBeInTheDocument();
+    expect(window.location.hash).toBe('#mensagens/c-1');
   });
 
   it('keeps showing an owner and an interest that can no longer be chosen', async () => {

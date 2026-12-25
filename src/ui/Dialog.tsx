@@ -1,5 +1,6 @@
-import { useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import '../calendar/appointment-form.css';
+import { follow } from './back';
 import NoAccess from './NoAccess';
 import { Refused } from './refusal';
 import { useModal, useStay } from './useModal';
@@ -45,6 +46,14 @@ export default function Dialog({ eyebrow, title, onClose, busy: saving = false, 
     else then();
   };
 
+  /** A link to a page leaves the dialog like anything else. The browser opens the other tabs. */
+  function followLink(event: MouseEvent<HTMLElement>) {
+    const link = (event.target as Element).closest<HTMLAnchorElement>('a[href^="#"]');
+    if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    leave(() => { onClose(); follow(link.hash); });
+  }
+
   const question = asking && <div className="booking-notice message-discard-prompt" role="status">
     <p>{warning}</p>
     <div className="booking-actions">
@@ -61,7 +70,7 @@ export default function Dialog({ eyebrow, title, onClose, busy: saving = false, 
       <button className="booking-close" type="button" aria-label="Fechar janela" disabled={busy} onClick={() => leave()}>×</button>
       <p className="eyebrow">{eyebrow}</p>
       <h2 id={refusal ? undefined : titleId}>{title}</h2>
-      <div className="dialog-body"><Forms.Provider value={report}>{children(leave)}</Forms.Provider></div>
+      <div className="dialog-body" onClick={followLink}><Forms.Provider value={report}>{children(leave)}</Forms.Provider></div>
       {!refusal && question}
     </div>
   </dialog>;

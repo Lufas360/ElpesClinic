@@ -23,11 +23,19 @@ Linear: https://linear.app/elpesclinic/issue/TEE-34 · Owner: Luís Henriques ·
 | 2 | Unread conversations | Staff open Mensagens | The first one is shown but stays unread for the team, also while the page stays open | 1 |
 | 3 | An unread conversation | Staff choose it, also when it is the one already shown | It is marked read, and so is what arrives while it is the chosen one. On a phone it comes into view. When it leaves the list, the next one shown stays unread, and so does the same one when it comes back by itself | 1 |
 | 4 | Any page | Staff look at the top of it | Today's date in Lisbon, and no mention of demonstration data | 1 |
+| 5 | A contact's record, opened from any page | Staff follow "Ver na agenda" beside an appointment, or "Abrir conversa" beside a conversation | The record closes, and asks first about anything typed. The agenda opens in that month with the appointment's details, or Mensagens with that conversation, in view, also when it is archived or far down the list. It then counts as chosen (case 3) | 2 |
+| 6 | Cards on the board | Staff press the conversation icon | The contact's latest conversation opens. A contact without one has no icon | 2 |
+| 7 | The dashboard's next appointment, the notice after a booking, a notification | Staff follow its link | That appointment opens, whatever was searched before | 2 |
+| 8 | A link to an appointment or a conversation that is no longer there | Staff follow it | The page opens and says so. Nothing is chosen in its place | 2 |
+| 9 | One appointment or conversation, opened by a link | Staff reload, go back and forward, or open the link in another tab | The same one is shown. Any address that leads nowhere opens the Dashboard | 2 |
+| 10 | A page without a list to search: Dashboard, Mensagens, Campanhas | Staff search and press Enter | Contactos opens with that search. Agenda, Jornada and Contactos filter what they show, and stay. This replaces the second half of case 10 of [TEE-12](TEE-12-calendar-view.md), which is older than the contacts page | 2 |
+| 11 | A page full of conversations | Staff open Mensagens or choose one | On a computer the open conversation starts at the top, beside a list that scrolls by itself. With "Apenas não lidas" it stays there until they choose another, though it is read by then | 2 |
 
 ## Checkpoints
 
 1. `tee-34/1-live-sync`: read by choice, live Agenda, real date everywhere (UI)
-2. `tee-34/2-cross-links`: links between pages, search, and the whole journey of an enquiry as a test (UI)
+2. `tee-34/2-cross-links`: links between pages, and a search that finds people (UI)
+3. `tee-34/3-end-to-end`: the journey of a fictional enquiry as a test
 
 ## Out of scope and open questions
 

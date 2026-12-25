@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import type { Schemas } from '../api/client';
 import { useMessagingSession, useNotificationAttention, useRecheckNotificationFollowUp, type NotificationAttentionScope } from '../api/queries';
+import { appointmentLink } from '../ui/links';
+import '../ui/workspace.css';
 import './notification-attention.css';
 
 const reasons = new Map<string, string>([
@@ -94,12 +96,15 @@ function AttentionContent({ staffId, confirmation, sessionReady, checking, retry
               {taskStates.get(row.task_state ?? '') ?? 'Tarefa registada'} · {ownerLabel(row, staffId)}
             </p>}
             {row.due_at && <p className="notification-attention-detail">Prazo: <time dateTime={row.due_at}>{dateLabel(row.due_at)}</time></p>}
-            {row.can_recheck && <button className="secondary-button" type="button"
-              aria-label={`Verificar tarefa de ${row.contact_name}`}
-              disabled={Boolean(pendingJob) || attention.fetchStatus !== 'idle'}
-              onClick={() => verifyTask(row.id)}>
-              <span>{pendingJob === row.id ? 'A verificar…' : 'Verificar tarefa'}</span>
-            </button>}
+            <div className="notification-attention-actions">
+              {!Number.isNaN(Date.parse(row.starts_at)) && <a className="text-action" href={appointmentLink({ id: row.appointment, starts_at: row.starts_at })} aria-label={`Ver na agenda: marcação de ${row.contact_name}`}>Ver na agenda ↗</a>}
+              {row.can_recheck && <button className="secondary-button" type="button"
+                aria-label={`Verificar tarefa de ${row.contact_name}`}
+                disabled={Boolean(pendingJob) || attention.fetchStatus !== 'idle'}
+                onClick={() => verifyTask(row.id)}>
+                <span>{pendingJob === row.id ? 'A verificar…' : 'Verificar tarefa'}</span>
+              </button>}
+            </div>
           </li>)}
         </ul>}
       <nav className="notification-attention-pagination history-pagination" aria-label="Paginação dos avisos">

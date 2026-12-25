@@ -12,6 +12,7 @@ import { ConversationList } from './messaging/ConversationList';
 import NotificationAttention from './messaging/NotificationAttention';
 import { wentBack } from './ui/back';
 import { initials } from './ui/initials';
+import { readLink, type Link } from './ui/links';
 import { longDay } from './ui/time';
 
 const pages = [
@@ -42,12 +43,21 @@ function Icon({ page }: { page: Page }) {
   );
 }
 
-function getPage(): Page {
-  const route = window.location.hash.slice(1);
-  return pages.some(([key]) => key === route) ? (route as Page) : 'dashboard';
+/** Where the address leads: a page, or one thing on it. */
+function readRoute() {
+  const address = window.location.hash, link = readLink(address);
+  const page: Page = link?.page ?? pages.find(([key]) => `#${key}` === address)?.[0] ?? 'dashboard';
+  return { address, page, link };
 }
 
-function Messages() {
+/** What the header's search looks for on the pages that have a list. */
+const searches: Partial<Record<Page, string>> = {
+  agenda: 'Pesquisar consultas por contacto ou serviço.',
+  jornada: 'Pesquisar oportunidades por nome ou interesse.',
+  contactos: 'Pesquisar contactos por nome, telefone ou e-mail.',
+};
+
+function Messages({ opens }: { opens?: Link }) {
   return (
     <>
       <div className="page-heading">
@@ -58,7 +68,7 @@ function Messages() {
         </div>
       </div>
       <NotificationAttention />
-      <ConversationList />
+      <ConversationList opens={opens} />
     </>
   );
 }
@@ -78,24 +88,32 @@ function useStaffIdentity() {
 
 export default function App({ renderAgenda }: { renderAgenda?: (query: string) => ReactNode }) {
   const staff = useStaffIdentity();
-  const [page, setPage] = useState<Page>(getPage);
+  const [{ address, page, link }, setRoute] = useState(readRoute);
   const [query, setQuery] = useState('');
   const { data: unread, isError: unreadError } = useUnreadConversations();
   const unreadCount = unreadError ? undefined : unread?.conversations;
 
   useEffect(() => {
+    const arrive = () => {
+      const route = readRoute();
+      setRoute(route);
+      if (!route.link) return;
+      window.scrollTo(0, 0);
+      if (route.page === 'agenda') setQuery(''); // it could hide the appointment
+    };
     // Back leaves an open dialog first, so nobody loses what they typed or how a save ended.
-    const onPopState = () => wentBack(getPage() === page ? undefined : `#${page}`);
-    const onHashChange = () => setPage(getPage());
+    const onPopState = () => wentBack(window.location.hash === address ? undefined : address || `#${page}`);
+    const onHashChange = () => { if (window.location.hash !== address) arrive(); };
     window.addEventListener('popstate', onPopState);
     window.addEventListener('hashchange', onHashChange);
+    window.addEventListener('follow', arrive);
     return () => {
       window.removeEventListener('popstate', onPopState);
       window.removeEventListener('hashchange', onHashChange);
+      window.removeEventListener('follow', arrive);
     };
-  }, [page]);
+  }, [address, page]);
 
-  const searchesContacts = page === 'contactos' || page === 'jornada';
   const currentPage = pages.find(([key]) => key === page) ?? pages[0];
 
   return (
@@ -141,8 +159,8 @@ export default function App({ renderAgenda }: { renderAgenda?: (query: string) =
 
       <div className="workspace">
         <header className="topbar frame">
-          <HeaderSearch query={query} onChange={setQuery} contactsOnly={searchesContacts}
-            onSubmit={() => { if (!searchesContacts) window.location.hash = 'agenda'; }} />
+          <HeaderSearch query={query} onChange={setQuery} name={page === 'agenda' ? 'Pesquisa de consultas' : 'Pesquisa de contactos'}
+            title={searches[page] ?? `${searches.contactos} Enter abre os Contactos.`} onSubmit={() => { if (!searches[page]) window.location.hash = 'contactos'; }} />
           <span className="demo-tag">ESPAÇO DA EQUIPA</span>
           <ThemeToggle />
           <span className="avatar top-avatar" role="img" aria-label={staff.name}>
@@ -163,9 +181,9 @@ export default function App({ renderAgenda }: { renderAgenda?: (query: string) =
           {page === 'dashboard' ? (
             <Dashboard />
           ) : page === 'agenda' ? (
-            renderAgenda ? renderAgenda(query) : <ConnectedAgenda query={query} />
+            renderAgenda ? renderAgenda(query) : <ConnectedAgenda query={query} opens={link} />
           ) : page === 'mensagens' ? (
-            <Messages />
+            <Messages opens={link} />
           ) : page === 'contactos' ? (
             <ContactsPage query={query} onSearch={setQuery} />
           ) : page === 'jornada' ? (

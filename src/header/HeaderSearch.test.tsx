@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../test/TestApp';
 
@@ -157,18 +157,30 @@ describe('header search and calendar filtering', () => {
     cards().forEach((card) => expect(card).toHaveAccessibleName(/João Mendes$/));
   });
 
-  it('opens Agenda with the query when search is submitted on Dashboard', async () => {
-    window.history.replaceState(null, '', '/#dashboard');
+  it.each(['dashboard', 'mensagens', 'campanhas'])('looks for people from #%s, which has no list of them: Enter opens Contactos', async (page) => {
+    window.history.replaceState(null, '', `/#${page}`);
     render(<App />);
     searchFor('  Joao  ');
-    expect(screen.getByRole('heading', { level: 1, name: 'Uma visão de cada cuidado.' })).toBeInTheDocument();
-    fireEvent.submit(searchInput().closest('form')!);
-    await waitFor(() => {
-      expect(window.location.hash).toBe('#agenda');
-      expect(screen.getByRole('heading', { level: 1, name: 'Calendários' })).toBeInTheDocument();
-    });
+    expect(searchInput()).toHaveAttribute('title', 'Pesquisar contactos por nome, telefone ou e-mail. Enter abre os Contactos.');
+    fireEvent.submit(screen.getByRole('search', { name: 'Pesquisa de contactos' }));
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Contactos' })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#contactos');
     expect(searchInput()).toHaveValue('  Joao  ');
-    expect(cards()).toHaveLength(3);
-    cards().forEach((card) => expect(card).toHaveAccessibleName(/João Mendes$/));
+  });
+
+  it.each([
+    ['agenda', 'Pesquisa de consultas', 'Pesquisar consultas por contacto ou serviço.'],
+    ['jornada', 'Pesquisa de contactos', 'Pesquisar oportunidades por nome ou interesse.'],
+    ['contactos', 'Pesquisa de contactos', 'Pesquisar contactos por nome, telefone ou e-mail.'],
+  ])('filters what is on #%s, and says by what', async (page, name, title) => {
+    window.history.replaceState(null, '', `/#${page}`);
+    render(<App />);
+    searchFor('Joao');
+    expect(searchInput()).toHaveAttribute('title', title);
+    fireEvent.submit(screen.getByRole('search', { name }));
+
+    await new Promise((resolve) => { setTimeout(resolve, 20); }); // it would leave the page now
+    expect(window.location.hash).toBe(`#${page}`);
   });
 });

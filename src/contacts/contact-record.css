@@ -21,6 +21,9 @@
 .entries li { display: grid; justify-items: start; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 12px; overflow-wrap: anywhere; }
 .entries li:first-child { padding-top: 0; }
 .entries li:last-child { padding-bottom: 0; border-bottom: 0; }
+/* The link beside what it leads to. */
+.entries li:has(> a) { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
+.entries li > a { grid-area: 1 / 2 / span 2; align-self: center; }
 .entries strong { color: var(--strong); }
 .entries span { color: var(--muted); }
 .entries .note-body { color: var(--ink); white-space: pre-wrap; }

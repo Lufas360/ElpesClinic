@@ -124,7 +124,7 @@ describe('numbers of the day', () => {
 });
 
 describe('next appointment', () => {
-  it('is the first one that is not over, and opens its contact', async () => {
+  it('is the first one that is not over, opens its contact and leads to it in the agenda', async () => {
     const { api } = open({ [DAY]: [
       appointment({ id: 'over', contact_name: 'Quem já veio', starts_at: '2026-09-24T07:00:00Z', ends_at: '2026-09-24T07:45:00Z' }), appointment({ id: 'off', contact_name: 'Quem cancelou', state: 'CANCELLED', starts_at: '2026-09-24T10:00:00Z', ends_at: '2026-09-24T10:30:00Z' }),
       appointment({ id: 'now', starts_at: '2026-09-24T08:45:00Z', ends_at: '2026-09-24T09:30:00Z' }), appointment({ contact_name: 'Quem vem a seguir' }),
@@ -136,6 +136,7 @@ describe('next appointment', () => {
     expect(next()).toHaveTextContent('09:45 45 MIN · CONSULTA');
     expect(next()).toHaveTextContent('Consulta de avaliação');
     expect(next()).toHaveTextContent('Equipa Receção · Clínica');
+    expect(within(next()).getByRole('link', { name: 'Ver na agenda ↗' })).toHaveAttribute('href', '#agenda/2026-09/now');
     fireEvent.click(within(next()).getByRole('button', { name: 'Ana Teste' }));
     await waitFor(() => expect(api.to('GET /contacts/ana/record')).toHaveLength(1));
   });

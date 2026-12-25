@@ -798,6 +798,8 @@ describe('booking from the list', () => {
     'GET /agenda/options': { calendars: [{ id: 'calendar-1', label: 'Clínica' }], personal_calendars: [], contacts: [], services, integrations: 'fake', connection_state: 'DEMO' },
   };
 
+  const booked = { id: 'appointment-1', starts_at: '2026-09-25T09:00:00Z', state: 'CONFIRMED', sync_state: 'SYNCED' };
+
   async function book(changes: Record<string, object> = {}) {
     const api = fakeApi({ ...answers, ...changes });
     open();
@@ -815,7 +817,7 @@ describe('booking from the list', () => {
   }
 
   it('books for that contact, says when, and reads the list again', async () => {
-    const { api, trigger, dialog } = await book({ 'POST /appointments': { id: 'appointment-1', state: 'CONFIRMED', sync_state: 'SYNCED' } });
+    const { api, trigger, dialog } = await book({ 'POST /appointments': booked });
     expect(within(dialog).getByText('Rui Fictício')).toBeInTheDocument();
     expect(within(dialog).queryByLabelText('Nome')).not.toBeInTheDocument();
     expect(within(dialog).getByLabelText('Data')).toHaveFocus();
@@ -823,19 +825,10 @@ describe('booking from the list', () => {
     save(dialog);
 
     expect(await screen.findByText('Consulta marcada para 25/09/2026.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Ver na agenda ↗' })).toHaveAttribute('href', '#agenda');
+    expect(screen.getByRole('link', { name: 'Ver na agenda ↗' })).toHaveAttribute('href', '#agenda/2026-09/appointment-1');
     expect(api.to('POST /appointments')[0].body).toMatchObject({ contact: 'contact-2', starts_at: '2026-09-25T09:00:00.000Z' });
     expect(trigger).toHaveFocus();
     await waitFor(() => expect(api.to('GET /contacts').length).toBeGreaterThan(reads));
-  });
-
-  it('shows the whole agenda afterwards, not what a search for the contact would find there', async () => {
-    const { dialog } = await book({ 'POST /appointments': { id: 'appointment-1', state: 'CONFIRMED', sync_state: 'SYNCED' } });
-    search('912 345 678');
-    save(dialog);
-    fireEvent.click(await screen.findByRole('link', { name: 'Ver na agenda ↗' }));
-
-    expect(screen.getByLabelText('Pesquisa')).toHaveValue('');
   });
 
   it('stays open while it saves, also when the browser closes it, and then says what failed', async () => {
@@ -956,7 +949,7 @@ describe('booking from the list', () => {
 
     fireEvent.change(within(again).getByLabelText('Consulta'), { target: { value: 'service-2' } });
     expect(within(again).queryByRole('option', { name: /já não disponível/ })).not.toBeInTheDocument();
-    api.answers['POST /appointments'] = { id: 'appointment-1', state: 'CONFIRMED', sync_state: 'SYNCED' };
+    api.answers['POST /appointments'] = booked;
     save(again);
     expect(await screen.findByText('Consulta marcada para 25/09/2026.')).toBeInTheDocument();
     expect(api.to('POST /appointments').map(({ body }) => (body as { service: string }).service)).toEqual(['service-1', 'service-2']);
@@ -1028,7 +1021,7 @@ describe('booking from the list', () => {
     expect(leaves()).toBe(false);
     save(screen.getByRole('dialog'));
     await screen.findByRole('button', { name: 'A guardar…' });
-    await answer({ id: 'appointment-1', sync_state: 'SYNCED', state: 'CONFIRMED' });
+    await answer(booked);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(leaves()).toBe(true);
   });

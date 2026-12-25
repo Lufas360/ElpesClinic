@@ -735,6 +735,18 @@ button.secondary-button {
   background: radial-gradient(150% 150% at 0 0, var(--wash), transparent 90%);
 }
 
+/* The open conversation starts at the top, however long the list beside it is. */
+.conversation-stage:has(.conversation-header) {
+  align-content: start;
+}
+
+@media (min-width: 768px) {
+  .conversation-list {
+    max-height: calc(100vh - 30px);
+    overflow-y: auto;
+  }
+}
+
 .conversation-stage h2 {
   font-size: 22px;
 }
@@ -1189,6 +1201,11 @@ div.reply-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 1
 
   .conversation-stage {
     padding: 20px;
+  }
+
+  /* Room for it to come to the top of the screen while its messages load. */
+  .conversation-stage:has(.conversation-header) {
+    min-height: calc(100vh - 92px);
   }
 
   .message-history {

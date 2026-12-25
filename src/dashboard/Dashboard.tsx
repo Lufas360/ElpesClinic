@@ -5,6 +5,7 @@ import { useAppointments, useBoard, useOpenTasks, useUnreadConversations, type L
 import ContactRecord from '../contacts/ContactRecord';
 import { sourceLabel, stageLabel } from '../contacts/labels';
 import { initials } from '../ui/initials';
+import { appointmentLink } from '../ui/links';
 import { StaleNotice } from '../ui/Loaded';
 import { Refused } from '../ui/refusal';
 import { lisbonDay, nearDay, soon, timeOfDay, since } from '../ui/time';
@@ -110,7 +111,7 @@ function NextAppointment({ appointments, now, failed, onOpen }: { appointments?:
     </div>
     <div className="appointment-footer">
       <p>Google Calendar <small>{synced ? 'Sincronizada' : 'Por confirmar no Google Calendar'}</small></p>
-      <a className="secondary-button" href="#agenda"><span>Ver na agenda ↗</span></a>
+      <a className="secondary-button" href={appointmentLink(next)}><span>Ver na agenda ↗</span></a>
     </div>
   </article>;
 }

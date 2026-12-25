@@ -4,6 +4,7 @@ import { revealCitizenCard } from '../api/contacts';
 import { useMe } from '../api/queries';
 import { useSave } from '../api/useSave';
 import { channelLabel, waitingOnLabel } from '../messaging/labels';
+import { appointmentLink, conversationLink } from '../ui/links';
 import { dayAndTime, lisbonDay, shownDay, since } from '../ui/time';
 import { appointmentStateLabel } from './labels';
 
@@ -31,6 +32,7 @@ export default function ContactSummary({ contact, conversations, appointments, r
       {appointments.length ? <ul className="entries">{appointments.map((appointment) => <li key={appointment.id}>
         <strong>{dayAndTime(appointment.starts_at)}</strong>
         <span>{appointment.service_name || 'Consulta'} · {appointmentStateLabel(appointment.state)}</span>
+        <a className="text-action" href={appointmentLink(appointment)} aria-label={`Ver na agenda: ${dayAndTime(appointment.starts_at)}`}>Ver na agenda ↗</a>
       </li>)}</ul> : <p className="booking-note">Sem consultas.</p>}
     </section>
     <section aria-labelledby="record-conversations">
@@ -38,6 +40,7 @@ export default function ContactSummary({ contact, conversations, appointments, r
       {conversations.length ? <ul className="entries">{conversations.map((conversation) => <li key={conversation.id}>
         <strong>{channelLabel(conversation.provider)}</strong>
         <span>{conversation.handle} · {waitingOnLabel(conversation.waiting_on)}</span>
+        <a className="text-action" href={conversationLink(conversation.id)} aria-label={`Abrir conversa: ${channelLabel(conversation.provider)}, ${conversation.handle}`}>Abrir conversa ↗</a>
       </li>)}</ul> : <p className="booking-note">Sem conversas associadas.</p>}
     </section>
   </>;

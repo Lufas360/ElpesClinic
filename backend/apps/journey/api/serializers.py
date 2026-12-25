@@ -27,6 +27,9 @@ class CardSerializer(serializers.ModelSerializer):
         source="contact.source", choices=LeadSource.choices, read_only=True
     )
     last_activity_at = serializers.DateTimeField(source="last_activity", read_only=True)
+    conversation = serializers.UUIDField(
+        allow_null=True, read_only=True, help_text="Of this contact, where something was said last"
+    )
     service_of_interest = ClinicServiceSerializer(read_only=True, allow_null=True)
     owner_name = serializers.CharField(source="owner", allow_null=True, read_only=True)
 
@@ -38,6 +41,7 @@ class CardSerializer(serializers.ModelSerializer):
             "contact_name",
             "contact_source",
             "last_activity_at",
+            "conversation",
             "stage",
             "stage_entered_at",
             "service_of_interest",

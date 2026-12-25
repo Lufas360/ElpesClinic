@@ -73,6 +73,13 @@ describe('journey board', () => {
     expect(cardOf('Rui Teste')).not.toHaveTextContent('Tarefa em atraso');
   });
 
+  it('leads to the latest conversation of who has one', async () => {
+    await open({ [BOARD]: [card({ conversation: 'c-1' }), rui({ conversation: null })] });
+
+    expect(within(cardOf('Ana Teste')).getByRole('link', { name: 'Abrir conversa com Ana Teste' })).toHaveAttribute('href', '#mensagens/c-1');
+    expect(within(cardOf('Rui Teste')).queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('says that it is loading, then what failed, and tries again', async () => {
     const { api } = await open({ [BOARD]: failure(500, 'server_error', 'Erro.') }, false);
 
@@ -144,21 +151,20 @@ describe('journey board', () => {
     expect(screen.getByRole('dialog', { name: 'Novo contacto' })).toBeInTheDocument();
   });
 
-  it('shows the whole agenda after a booking, not what a search for the contact would find there', async () => {
+  it('says when someone was booked, and leads there', async () => {
     await open({
       'GET /me': { id: 'staff-1', role: 'STAFF' }, 'GET /google-calendar/connection': { state: 'DISCONNECTED' },
       'GET /agenda/options': { calendars: [{ id: 'calendar-1', label: 'Clínica' }], personal_calendars: [], contacts: [], services: [{ id: 'service-1', label: 'Consulta' }], integrations: 'fake', connection_state: 'DEMO' },
-      'POST /appointments': { id: 'appointment-1', state: 'CONFIRMED', sync_state: 'SYNCED' },
+      'POST /appointments': { id: 'appointment-1', starts_at: '2026-09-25T09:00:00Z', state: 'CONFIRMED', sync_state: 'SYNCED' },
     });
-    choose('Pesquisa', 'Rui');
     press('Marcar consulta para Rui Teste');
     await screen.findByRole('option', { name: 'Consulta' });
     choose('Data', '2026-09-25');
     choose('Hora', '10:00');
     press('Guardar consulta');
-    fireEvent.click(await screen.findByRole('link', { name: 'Ver na agenda ↗' }));
 
-    expect(screen.getByLabelText('Pesquisa')).toHaveValue('');
+    expect(await screen.findByText('Consulta marcada para 25/09/2026.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ver na agenda ↗' })).toHaveAttribute('href', '#agenda/2026-09/appointment-1');
   });
 
   it('shows a new contact whatever was being looked for', async () => {

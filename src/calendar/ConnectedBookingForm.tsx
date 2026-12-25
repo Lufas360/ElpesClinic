@@ -1,5 +1,5 @@
 import { useContext, useRef, useState } from 'react';
-import { ApiError } from '../api/client';
+import { ApiError, type Schemas } from '../api/client';
 import { bookAppointment, bookingRequest, lisbonInstant } from '../api/booking';
 import { useAgendaOptions, useContact, useGoogleConnection, useMe } from '../api/queries';
 import NoAccess from '../ui/NoAccess';
@@ -15,7 +15,7 @@ type Props = {
   contact?: { id: string; display_name: string };
   draft: BookingDraft;
   today: string;
-  onDismiss: () => void; onCreated: (date: string) => Promise<void>;
+  onDismiss: () => void; onCreated: (booked: Schemas['Appointment']) => Promise<void>;
 };
 
 /** With `contact`, books for that person only. The form names contacts by itself, so it is hidden
@@ -82,7 +82,7 @@ function BookingForm({ contact, onDismiss, onCreated, draft, today }: Props) {
           const request = await bookingRequest(JSON.stringify(details), me.data.id, personalConnected ? null : calendar!.id, legacy);
           const result = await bookAppointment({ ...details, ...(request.calendar ? { calendar: request.calendar } : {}), client_request_key: request.requestKey });
           if (result.sync_state !== 'SYNCED' || result.state !== 'CONFIRMED') throw new Error('A sincronização está por confirmar. Repita a mesma tentativa.');
-          request.confirmed(); draft.fields = null; draft.locked = false; draft.name = ''; await onCreated(date); onDismiss();
+          request.confirmed(); draft.fields = null; draft.locked = false; draft.name = ''; await onCreated(result); onDismiss();
         } catch (failure) {
           const definite = failure instanceof ApiError && ['validation_error', 'conflict', 'not_found', 'domain_error'].includes(failure.code);
           draft.locked = !definite; setLocked(!definite);

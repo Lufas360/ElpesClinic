@@ -5,7 +5,7 @@ import { ApiProvider } from './api/provider';
 import { createQueryClient } from './api/queryClient';
 import { queryKeys } from './api/queries';
 import { failure, fakeApi, fakeDialogs, later, pageOf } from './test/fakeApi';
-import { wentBack } from './ui/back';
+import { follow, wentBack } from './ui/back';
 
 function renderApp(client = createQueryClient()) {
   render(
@@ -35,6 +35,13 @@ const destinations = [
   ['campanhas', 'Campanhas', 'Campanhas'],
 ] as const;
 
+/** Goes to an address as a plain link does. */
+const visit = (address: string) => act(async () => {
+  const arrived = new Promise((resolve) => { window.addEventListener('hashchange', resolve, { once: true }); });
+  window.location.hash = address;
+  await arrived;
+});
+
 describe('application shell', () => {
   beforeEach(() => {
     window.history.replaceState(null, '', '/');
@@ -43,6 +50,7 @@ describe('application shell', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('renders the dashboard as the main page', () => {
@@ -114,13 +122,44 @@ describe('application shell', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Uma visão de cada cuidado.' })).toBeInTheDocument();
   });
 
-  it.each(['#unknown', '#AGENDA', '#agenda/extra'])('falls back to Dashboard for unsupported route %s', (hash) => {
+  it.each(['#unknown', '#AGENDA', '#agenda/extra', '#agenda/2026-13/00000000-0000-4000-8000-000000000001', '#mensagens/ana'])('falls back to Dashboard for unsupported route %s', (hash) => {
     window.history.replaceState(null, '', `/${hash}`);
     renderApp();
     expect(screen.getByRole('heading', { level: 1, name: 'Uma visão de cada cuidado.' })).toBeInTheDocument();
     for (const nav of screen.getAllByRole('navigation')) {
       expect(within(nav).getByRole('link', { name: /^Dashboard/ })).toHaveAttribute('aria-current', 'page');
     }
+  });
+
+  it('keeps a search for the page it goes to, except the agenda of an appointment, which it could hide', async () => {
+    renderApp();
+    const search = screen.getByRole('searchbox', { name: 'Pesquisar contactos e consultas' });
+    const go = async (address: string) => {
+      await visit(address);
+      expect(screen.getAllByRole('link', { current: 'page' }).map((link) => link.getAttribute('href'))).toEqual(Array(2).fill(address.split('/')[0]));
+      return (search as HTMLInputElement).value;
+    };
+    fireEvent.change(search, { target: { value: '912 345 678' } });
+
+    expect(await go('#mensagens/00000000-0000-4000-8000-000000000001')).toBe('912 345 678');
+    expect(await go('#agenda/2026-09/00000000-0000-4000-8000-000000000001')).toBe('');
+  });
+
+  it('goes to what a link opens, from the top, also a second time without another entry', async () => {
+    const address = '#agenda/2026-09/00000000-0000-4000-8000-000000000001';
+    const scroll = vi.spyOn(window, 'scrollTo');
+    renderApp();
+    act(() => follow(address));
+    expect(screen.getByRole('heading', { level: 2, name: 'Setembro de 2026' })).toBeInTheDocument();
+    const entries = window.history.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Mês seguinte' }));
+    act(() => follow(address));
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Setembro de 2026' })).toBeInTheDocument();
+    expect(window.location.hash).toBe(address);
+    expect(window.history.length).toBe(entries);
+    await visit('#jornada'); // the browser scrolls pages itself, also on the way back
+    expect(scroll.mock.calls).toEqual([[0, 0], [0, 0]]);
   });
 
   it('offers an honest agenda destination instead of an inert booking action', async () => {
@@ -167,8 +206,7 @@ describe('going back with a dialog open', () => {
     await new Promise((resolve) => { setTimeout(resolve, 20); }); // the app may move on from there
   });
 
-  /** From the dashboard, or straight from another site. */
-  async function book(answers: Record<string, object> = {}, { from = '/#dashboard' } = {}) {
+  function open(from: string, answers: Record<string, object>) {
     fakeDialogs();
     fakeApi({
       'GET /contacts': pageOf([{ id: 'contact-1', display_name: 'Ana Fictícia', source: 'WHATSAPP', service_of_interest: null, last_activity_at: '2026-09-24T08:55:00Z' }]),
@@ -179,6 +217,11 @@ describe('going back with a dialog open', () => {
     });
     window.history.replaceState(null, '', from);
     renderApp();
+  }
+
+  /** From the dashboard, or straight from another site. */
+  async function book(answers: Record<string, object> = {}, { from = '/#dashboard' } = {}) {
+    open(from, answers);
     window.location.hash = 'contactos';
     fireEvent.click(await screen.findByRole('button', { name: 'Marcar consulta para Ana Fictícia' }));
     const dialog = screen.getByRole('dialog', { name: 'Nova consulta' });
@@ -262,6 +305,23 @@ describe('going back with a dialog open', () => {
     expect(window.location.hash).toBe('#contactos');
     expect(left).not.toHaveBeenCalled();
     window.removeEventListener('hashchange', left);
+  });
+
+  it('keeps the page as staff left it when the address changes under a dialog, also where a link led', async () => {
+    const address = '#agenda/2026-09/00000000-0000-4000-8000-000000000001';
+    open(`/${address}`, { 'GET /appointments': [], 'GET /calendar-events': [], 'GET /appointments/reconciliation': { items: [], unavailable_calendars: [] } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nova consulta' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Mês seguinte' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nova consulta' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Nova consulta' }));
+    fireEvent.change(await screen.findByLabelText('Nome'), { target: { value: 'Eva a meio' } });
+    await visit('#contactos');
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(window.location.hash).toBe(address);
+    expect(screen.getByRole('heading', { level: 2, name: 'Outubro de 2026' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Nova consulta' }));
+    expect(await screen.findByLabelText('Nome')).toHaveValue('Eva a meio');
   });
 
   it('keeps the page under a dialog when the address changes', async () => {

@@ -243,6 +243,9 @@ class InboxQuerySerializer(serializers.Serializer):
     state = serializers.ChoiceField(choices=Conversation.State.choices, default="OPEN")
     provider = serializers.ChoiceField(choices=Provider.choices, required=False)
     unread_only = serializers.BooleanField(default=False)
+    first = serializers.UUIDField(
+        required=False, help_text="One that a link asked for: leads the list whatever the filters"
+    )
 
 
 class SendSerializer(serializers.Serializer):

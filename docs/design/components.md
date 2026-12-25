@@ -31,7 +31,7 @@ The app differs from the preview:
 - The button at the top is "Ver agenda" instead of "Nova consulta": bookings are made there.
 - The four numbers are links, with the meanings in [the spec](../../specs/features/TEE-32-dashboard.md). While a number isn't known it shows "…", and "—" if it can't be read.
 - "A acompanhar" lists real tasks by date, with the missed marker on late ones, and stays on phones, where the preview hides it.
-- The next appointment says whether Google has it. The contact's name, a task and a card open the shared contact modal.
+- The next appointment says whether Google has it, and "Ver na agenda" opens it there. The contact's name, a task and a card open the shared contact modal.
 
 ### Jornada / Oportunidades
 
@@ -40,7 +40,7 @@ Top view tabs, pipeline label, count, board/list switch, channel filter and sort
 The app differs from the preview:
 
 - It has the seven stages of RF-06 and one card per contact, so the button is "Adicionar contacto" and the pipeline label is gone.
-- The card's title is the contact and opens their record, so the preview's "Contacto" line and its first icon give way to "Responsável" and to "Mover". The icon for the conversation waits for links between pages. A late task shows the missed marker and "Tarefa em atraso".
+- The card's title is the contact and opens their record, so the preview's "Contacto" line and its first icon give way to "Responsável" and to "Mover". The icon for the conversation comes last, because only some contacts have one. A late task shows the missed marker and "Tarefa em atraso".
 - The filters are "Origem" (every source, not only channels) and "Responsável". "Limpar filtros" appears after them once a filter or a search is on.
 - Cards move by dragging, and the stage under the card is highlighted. "Mover" opens the shared dialog with the other stages, which is how it works by keyboard and on phones. Desistiu always asks for the reason there.
 - On phones the icons are 44px.
@@ -80,6 +80,7 @@ The shared contact modal keeps the preview's dialog (name, interest and origin, 
 - Moving to Desistiu shows a required "Motivo" under the stage.
 - When a colleague saved something else in a field being changed, the field says so underneath ("Alterado entretanto para: …").
 - A late task has the missed marker and the words "Em atraso".
+- Each appointment and conversation has its link on the right.
 - It is longer than the preview's, so only its contents scroll: the title, the close button and the question about unsaved changes stay in sight. The new-contact dialog works the same way.
 - "Nova tarefa" is folded until staff open it, so the notes stay near.
 - It opens from the name in Contactos, "Ver contacto" in a conversation and "Abrir contacto" in an appointment. "Criar contacto", in a conversation without one, asks only for the name and then opens it.
@@ -87,6 +88,8 @@ The shared contact modal keeps the preview's dialog (name, interest and origin, 
 ### Mensagens
 
 Conversation list and conversation pane. Preserve the channel and contact context. A reply box must visibly distinguish demo mode from real sending. Production must represent unsupported replies, expired messaging windows, delivery failure, assignment and pending response.
+
+The open conversation starts at the top of its pane, as in the preview, however many there are: from 768px the list beside it is never taller than the window and scrolls by itself. On phones, a conversation that staff choose comes to the top of the screen.
 
 Appointment-reply handling extends the existing standard dialog (mobile bottom sheet),
 without a new overlay design. Select a contact-linked appointment and explicit reply;
@@ -122,6 +125,15 @@ The app's page shows numbers instead of the preview's landing-page study, which 
 - What only Ads Manager can do is a note under the table with a link. The text that ads need, so that contacts show their campaign, is folded below it.
 
 The preview: landing-page content and intake preview. Publication, approved copy/images, privacy text and CTA require WEB-01. Do not expose implementation details in the public landing page. No public self-booking is implied.
+
+## Links between pages
+
+"Ver na agenda ↗" and "Abrir conversa ↗" lead to one appointment or conversation, from wherever it is named: the contact modal, the board's cards, the dashboard, the notifications and the notice after a booking.
+
+- They are ordinary links with an address of their own, so they also open in another tab, and a reload shows the same.
+- In a dialog a link leaves it first, like the close button, and asks about anything typed.
+- What the link leads to is opened as if staff had chosen it there. If it isn't there any more, a notice says so, and nothing is chosen in its place.
+- The header's search filters the page it is on: Agenda, Jornada or Contactos. The other pages have nothing to filter, so Enter opens Contactos with it. The field's tooltip says which.
 
 ## Required states before production
 

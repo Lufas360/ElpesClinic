@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404
 
 from apps.contacts.models import Contact
 from apps.contacts.selectors import last_activity, private_contact_fields, survivor
+from apps.messaging.selectors import latest_conversation
 
 from .models import ClinicService, FollowUp, JourneyCard, JourneyStage, Note, StageHistory
 
@@ -21,7 +22,10 @@ def _cards() -> QuerySet[JourneyCard]:
     return (
         JourneyCard.objects.select_related("contact", "service_of_interest", "owner")
         .defer(*PRIVATE)
-        .annotate(last_activity=last_activity(contact="contact_id"))
+        .annotate(
+            last_activity=last_activity(contact="contact_id"),
+            conversation=latest_conversation(contact="contact"),
+        )
     )
 
 

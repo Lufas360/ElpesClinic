@@ -16,6 +16,14 @@ export function addDialogEntry() {
   below = pageBelow();
 }
 
+/** Goes where a link inside a dialog leads. When the browser does it, that counts as leaving the page
+ * with the dialog open. */
+export function follow(link: string) {
+  if (window.location.hash !== link) window.history.pushState(null, '', link);
+  below = pageBelow();
+  window.dispatchEvent(new Event('follow'));
+}
+
 /** After the browser moved in its history. An open dialog is asked to leave, as Escape does: it can
  * ask first, or stay. Until then the page stays too, so the browser goes back to its entry, or to
  * the address that it `left`. */

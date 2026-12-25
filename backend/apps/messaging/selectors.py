@@ -24,22 +24,36 @@ LATEST_FIRST = (F("last_message_at").desc(nulls_last=True), "-id")
 
 
 def inbox(
-    *, state: str = "OPEN", provider: str | None = None, unread_only: bool = False
+    *,
+    state: str = "OPEN",
+    provider: str | None = None,
+    unread_only: bool = False,
+    first: UUID | None = None,
 ) -> QuerySet[Conversation]:
     """Conversations for the Mensagens screen (RF-12), most recent activity first with the id
-    as tie-breaker. Filters combine with AND."""
+    as tie-breaker. Filters combine with AND. `first` leads the others whatever the filters."""
     conversations = Conversation.objects.filter(state=state)
     if provider:
         conversations = conversations.filter(channel_identity__channel_account__provider=provider)
     if unread_only:
         conversations = conversations.filter(unread_count__gt=0)
-    return _with_last_message(conversations).order_by(*LATEST_FIRST)
+    leads = []
+    if first:
+        conversations |= Conversation.objects.filter(pk=first)
+        leads = [Case(When(pk=first, then=0), default=1)]
+    return _with_last_message(conversations).order_by(*leads, *LATEST_FIRST)
 
 
 def contact_conversations(*, contact_id: UUID) -> QuerySet[Conversation]:
     """The conversations linked to one contact, shaped and ordered like the inbox."""
     conversations = Conversation.objects.filter(channel_identity__contact_id=contact_id)
     return _with_last_message(conversations).order_by(*LATEST_FIRST)
+
+
+def latest_conversation(*, contact: str) -> Subquery:
+    """For rows about a `contact`: their conversation where something was said last."""
+    conversations = Conversation.objects.filter(channel_identity__contact=OuterRef(contact))
+    return Subquery(conversations.order_by(*LATEST_FIRST).values("pk")[:1])
 
 
 def get_inbox_conversation(*, conversation_id: UUID) -> Conversation:

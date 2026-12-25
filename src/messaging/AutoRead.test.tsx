@@ -77,6 +77,36 @@ it('does not take the chosen one as read when it left the list and comes back by
   expect(api.to(ANA)).toHaveLength(1);
 });
 
+it('stays on the chosen one among the unread, where it no longer belongs', async () => {
+  const { api } = open();
+  let ana = conversation('ana', 'Ana WA', { assigned_to: 'staff-1' });
+  const all = () => [conversation('rui', 'Rui WA'), ana];
+  Object.assign(api.answers, {
+    [LIST]: ({ query }: { query: Record<string, string> }) => pageOf([...all().filter(({ id }) => id === query.first), ...all().filter(({ id, unread_count }) => id !== query.first && unread_count)]),
+    [ANA]: () => (ana = { ...ana, unread_count: 0 }),
+  });
+  fireEvent.click(await screen.findByLabelText('Apenas não lidas'));
+  await screen.findByText('Olá.');
+  fireEvent.click(await screen.findByRole('button', { name: /^Ana WA/ }));
+  expect(screen.queryByText('A carregar conversas…')).not.toBeInTheDocument();
+  fireEvent.change(await screen.findByLabelText('Resposta'), { target: { value: 'A meio' } });
+  await waitFor(() => expect(api.to(ANA)).toHaveLength(1));
+  await act(async () => { await vi.advanceTimersByTimeAsync(11_000); });
+
+  expect(row('Ana WA')).toHaveAttribute('aria-current', 'true');
+  expect(screen.getByLabelText('Resposta')).toHaveValue('A meio');
+  expect(api.to(RUI)).toHaveLength(0);
+});
+
+it('leaves the list in its order when all are shown', async () => {
+  const { api } = open();
+  fireEvent.click(await screen.findByRole('button', { name: /^Rui WA/ }));
+  await waitFor(() => expect(api.to(RUI)).toHaveLength(1));
+  await act(async () => { await vi.advanceTimersByTimeAsync(11_000); });
+
+  expect(api.to(LIST).every(({ query }) => query.first === undefined)).toBe(true);
+});
+
 it('does not take the next one as read when the chosen one leaves the list', async () => {
   const { api, client } = open();
   await screen.findByText('Bom dia, têm vagas?');

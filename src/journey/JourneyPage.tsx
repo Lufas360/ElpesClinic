@@ -7,6 +7,7 @@ import ContactRecord from '../contacts/ContactRecord';
 import { sourceLabel, sourceOptions, stageLabel, stageOptions } from '../contacts/labels';
 import NewContactDialog from '../contacts/NewContactDialog';
 import { initials } from '../ui/initials';
+import { appointmentLink } from '../ui/links';
 import Loaded from '../ui/Loaded';
 import Options from '../ui/Options';
 import { Refused, refusalOf } from '../ui/refusal';
@@ -135,7 +136,7 @@ export default function JourneyPage({ query, onClearQuery }: { query: string; on
       onMoved={(stage) => { setAsking(undefined); setNotice(`Movido para ${stageLabel(stage)}.`); void readAgain().then(() => setLanded(asked.id)); }} />}
     {booking && <ConnectedBookingForm key={booking.id} contact={{ id: booking.contact, display_name: booking.contact_name }} draft={draftFor(booking.contact)} today={lisbonDay()}
       onDismiss={() => setBooking(undefined)}
-      onCreated={async (day) => setNotice(<>Consulta marcada para {shownDay(day)}. <a href="#agenda" onClick={onClearQuery}>Ver na agenda ↗</a></>)} />}</Refused.Provider>
+      onCreated={async (booked) => setNotice(<>Consulta marcada para {shownDay(lisbonDay(Date.parse(booked.starts_at)))}. <a href={appointmentLink(booked)}>Ver na agenda ↗</a></>)} />}</Refused.Provider>
   </section>;
 }
 

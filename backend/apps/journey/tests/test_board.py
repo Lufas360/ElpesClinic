@@ -13,6 +13,7 @@ from apps.contacts.models import ANONYMIZED_NAME, Contact
 from apps.contacts.services import create_contact
 from apps.journey.models import ClinicService, JourneyCard, JourneyStage
 from apps.journey.services import move_card
+from apps.messaging.models import ChannelAccount, ChannelIdentity, Conversation
 from apps.scheduling.models import Appointment, Calendar
 
 pytestmark = pytest.mark.django_db
@@ -58,6 +59,7 @@ def test_a_card_shows_what_the_board_needs(staff_client, staff):
         "contact_name": "Ana Teste",
         "contact_source": "INSTAGRAM",
         "last_activity_at": "2026-09-24T10:00:00+01:00",
+        "conversation": None,
         "stage": "NOVO_CONTACTO",
         "stage_entered_at": "2026-09-22T10:00:00+01:00",
         "service_of_interest": {
@@ -70,6 +72,29 @@ def test_a_card_shows_what_the_board_needs(staff_client, staff):
         "withdrawal_reason": "",
         "version": 1,
     }
+
+
+def test_a_card_leads_to_the_conversation_where_something_was_said_last(staff_client):
+    account = ChannelAccount.objects.create(provider="WHATSAPP", external_account_id="1", label="W")
+
+    def conversation(contact, sender, hours):
+        identity = ChannelIdentity.objects.create(
+            channel_account=account,
+            external_identity_id=sender,
+            contact=contact,
+            link_state="LINKED",
+        )
+        at = hours and timezone.now() - timedelta(hours=hours)
+        return Conversation.objects.create(channel_identity=identity, last_message_at=at)
+
+    ana, rui = card("Ana Teste", hours=2).contact, card("Rui Teste", hours=1).contact
+    conversation(ana, "silent", None)
+    latest = conversation(ana, "latest", 1)
+    conversation(ana, "older", 5)
+    other = conversation(rui, "other", 9)
+
+    shown = [row["conversation"] for row in staff_client.get(BOARD).json()]
+    assert shown == [str(latest.id), str(other.id)]
 
 
 def test_contacts_that_left_the_contact_list_are_not_on_the_board(staff_client):
