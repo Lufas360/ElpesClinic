@@ -66,6 +66,19 @@ class AdCampaignListSerializer(serializers.Serializer):
     campaigns = AdCampaignSerializer(many=True)
 
 
+class AdCampaignMetricsSerializer(serializers.Serializer):
+    external_campaign_id = serializers.CharField(source="campaign_id")
+    name = serializers.CharField()
+    spend_cents = serializers.IntegerField()
+    reach = serializers.IntegerField(help_text="People, so it can't be added up")
+    clicks = serializers.IntegerField(help_text="On the ad's link")
+
+
+class AdMetricsSerializer(serializers.Serializer):
+    currency = serializers.CharField()
+    campaigns = AdCampaignMetricsSerializer(many=True)
+
+
 class NothingElseSerializer(serializers.Serializer):
     """Refuses what it doesn't know. Dropping it would look as if it had been done."""
 

@@ -1,4 +1,5 @@
-"""Reading and changing ad campaigns on Meta (RF-28). Fictional records only."""
+"""Ad campaigns on Meta: reading and changing them (RF-28), and their numbers (RF-29). Fictional
+records only."""
 
 import itertools
 import json
@@ -19,7 +20,14 @@ from apps.core.errors import OutcomeUnknown
 from apps.core.models import AuditEvent
 from apps.core.tests.races import finish, in_thread, is_blocked
 from apps.integrations import meta_ads, providers
-from apps.integrations.ads import AdsRejected, AdsThrottled, CampaignDraft, FakeAds, check_key
+from apps.integrations.ads import (
+    AdsRejected,
+    AdsThrottled,
+    CampaignDraft,
+    CampaignInsight,
+    FakeAds,
+    check_key,
+)
 from apps.integrations.errors import ProviderNotFound, ProviderUnavailable
 from apps.integrations.meta_client import MetaAuthorizationRequired, MetaNotConfigured
 
@@ -47,6 +55,10 @@ class Ads(FakeAds):
     def get_campaign(self, *, campaign_id):
         self._fail("read")
         return super().get_campaign(campaign_id=campaign_id)
+
+    def campaign_insights(self, *, start, end):
+        self._fail("numbers")
+        return super().campaign_insights(start=start, end=end)
 
     def _write(self, sent, write):
         self._fail("write")
@@ -933,8 +945,85 @@ def test_nothing_was_done_when_the_campaign_could_not_be_read(staff_client, meta
     assert meta.writes == [] and not AuditEvent.objects.exists()
 
 
+# Numbers
+
+
+def numbers(client, start="2026-09-01", end="2026-09-24"):
+    return client.get(f"{URL}/metrics", {"start": start, "end": end})
+
+
+def test_each_campaign_has_what_meta_counted_on_those_days(staff_client, meta, running):
+    unseen = in_ads_manager(meta, name="Outono fictício")
+    for day, spent in ((date(2026, 8, 31), 1), (date(2026, 9, 1), 1000), (date(2026, 9, 24), 250)):
+        meta.add_day(day=day, insight=CampaignInsight(running.campaign_id, spent, 90, clicks=4))
+
+    body = numbers(staff_client).json()
+
+    assert body["currency"] == "EUR"
+    assert sorted(body["campaigns"], key=lambda campaign: -campaign["spend_cents"]) == [
+        {
+            "external_campaign_id": running.campaign_id,
+            "name": "Verão fictício",
+            "spend_cents": 1250,
+            "reach": 90,
+            "clicks": 8,
+        },
+        # Meta leaves out a campaign that it showed to nobody.
+        {
+            "external_campaign_id": unseen.campaign_id,
+            "name": "Outono fictício",
+            "spend_cents": 0,
+            "reach": 0,
+            "clicks": 0,
+        },
+    ]
+
+
+def test_with_the_numbers_come_new_campaigns_and_the_people_they_brought(staff_client, running):
+    came = lead(utm_campaign=running.campaign_id)
+
+    assert numbers(staff_client).status_code == 200
+
+    came.refresh_from_db()
+    assert came.campaign.external_campaign_id == running.campaign_id
+
+
+@pytest.mark.parametrize("asked", ["read", "numbers"])
+@pytest.mark.parametrize(
+    ("failure", "code", "says"),
+    [
+        (AdsThrottled(), "ads_throttled", "daqui a alguns minutos"),
+        (MetaAuthorizationRequired(), "meta_authorization_required", "autoriz"),
+        (MetaNotConfigured(), "meta_not_configured", "configurada"),
+        (ProviderUnavailable(), "provider_unavailable", "não respondeu"),
+        (AdsRejected(), "ads_rejected", "não aceitou o pedido"),
+    ],
+)
+def test_numbers_that_meta_does_not_give_are_not_zero(
+    staff_client, meta, running, asked, failure, code, says
+):
+    meta.fails[asked] = failure
+
+    response = numbers(staff_client)
+
+    assert (response.status_code, error(response)["code"]) == (400, code)
+    assert says in error(response)["message"]
+
+
+def test_meta_is_not_asked_for_days_that_make_no_sense(staff_client, meta):
+    meta.fails["read"] = AssertionError("asked")
+
+    for start, end in (("2026-09-24", "2026-09-01"), ("ontem", "2026-09-24")):
+        assert error(numbers(staff_client, start, end))["code"] == "validation_error"
+
+
 def test_campaigns_need_sign_in(client, meta, running):
-    for response in (client.get(URL), create(client, new()), change(client, running, name="X")):
+    for response in (
+        client.get(URL),
+        numbers(client),
+        create(client, new()),
+        change(client, running, name="X"),
+    ):
         assert response.status_code in (401, 403)
     assert meta.writes == [] and not Campaign.objects.exists()
 

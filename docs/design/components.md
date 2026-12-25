@@ -115,7 +115,8 @@ The app's page shows numbers instead of the preview's landing-page study, which 
 
 - A period (Este mês, Mês passado, Últimos 90 dias) with its first and last day in words.
 - Three totals in the dashboard's boxes, then a table like the one in Contactos: campaign, source, contacts, and how many booked and came, with their share. A campaign has a line for each source, in the words of Contactos, and an ad has "Meta" beside its name. People without a campaign are under "Sem campanha".
-- A line under the table says what is counted.
+- With ads, the table also has the spend, reach, clicks and cost per contact of each one, once for all its lines, and a fourth total has the spend. "…" is a number that is on its way, "–" one that doesn't exist or is unknown. When Meta can't be read, a notice above the totals says so and the contacts stay.
+- A line under the table says what is counted, and another one when Meta's numbers were read.
 - Local tabs, as in Contactos: "Contactos por campanha" and "Anúncios na Meta". The second lists the ad campaigns with objective, state, budget and text actions (Editar, Pausar or Retomar, and "Gestor ↗", which opens that campaign in Ads Manager). A state has the design's marker beside its name.
 - A new campaign, an edit, and the question before pausing or resuming use the shared dialog. Next to a daily budget it says the most it can spend in a week, because Meta treats it as an average.
 - What only Ads Manager can do is a note under the table with a link. The text that ads need, so that contacts show their campaign, is folded below it.

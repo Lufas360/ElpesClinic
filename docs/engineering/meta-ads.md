@@ -31,9 +31,9 @@ Every ad that leads to our page needs this in its URL parameters (Ads Manager, "
 utm_source=meta&utm_medium=paid&utm_campaign={{campaign.id}}
 ```
 
-Meta fills in the campaign's id ([URL tags](https://developers.facebook.com/documentation/ads-commerce/instagram/ads-api/guides/url-tags-for-tracking.md)). The id doesn't change when the campaign is renamed, while `{{campaign.name}}` keeps the name it had when it was published. The page has to send these fields on with its form (`POST /api/v1/leads`). `utm_source` can also be one of Meta's sites, by its name or by the short one that `{{site_source_name}}` gives. A link that says it is from elsewhere, such as a newsletter, is never credited to an ad. A lead whose ad the app doesn't know yet gets its campaign the next time someone opens Anúncios na Meta.
+Meta fills in the campaign's id ([URL tags](https://developers.facebook.com/documentation/ads-commerce/instagram/ads-api/guides/url-tags-for-tracking.md)). The id doesn't change when the campaign is renamed, while `{{campaign.name}}` keeps the name it had when it was published. The page has to send these fields on with its form (`POST /api/v1/leads`). `utm_source` can also be one of Meta's sites, by its name or by the short one that `{{site_source_name}}` gives. A link that says it is from elsewhere, such as a newsletter, is never credited to an ad. A lead whose ad the app doesn't know yet gets its campaign the next time someone opens Campanhas.
 
-Amounts are in cents of the account's currency. Days follow the account's own time zone, which should be Lisbon. Reach counts people and is never added up. Meta corrects its numbers for up to 28 days.
+Amounts are in cents of the account's currency. Days follow the account's own time zone, which should be Lisbon. Reach counts people and is never added up. Meta corrects its numbers for up to 28 days. It leaves archived and deleted campaigns out of a list by campaign, though they count in the account's own total ([status](https://developers.facebook.com/documentation/ads-commerce/marketing-api/best-practices/manage-your-ad-object-status.md)), so the page has no numbers for them.
 
 ## When Meta refuses
 
@@ -49,7 +49,7 @@ Amounts are in cents of the account's currency. Days follow the account's own ti
 
 The page on idempotent requests leaves room for an error about a new campaign that was made all the same: it would show in the list, paused.
 
-An app with limited access has 60 points per 5 minutes; a read costs one and a write three.
+An app with limited access has 60 points per 5 minutes; a read costs one and a write three. Opening Campanhas costs three, and so does each refresh of its numbers: every 15 minutes while the page is open, or when staff come back to it after five.
 
 ## What was checked
 

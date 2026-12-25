@@ -12,6 +12,7 @@ from .serializers import (
     AdCampaignChangeSerializer,
     AdCampaignListSerializer,
     AdCampaignSerializer,
+    AdMetricsSerializer,
     CampaignSerializer,
     CampaignSummaryQuerySerializer,
     CampaignSummarySerializer,
@@ -61,6 +62,17 @@ class AdCampaignListView(APIView):
             actor=request.user,
         )
         return Response(AdCampaignSerializer(campaign).data, status=status.HTTP_201_CREATED)
+
+
+class AdMetricsView(APIView):
+    """What the clinic's ad campaigns spent and did, as Meta counts it (RF-29)."""
+
+    @extend_schema(parameters=[CampaignSummaryQuerySerializer], responses=AdMetricsSerializer)
+    def get(self, request):
+        query = CampaignSummaryQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        metrics = services.ad_metrics(**query.validated_data)
+        return Response(AdMetricsSerializer(metrics).data)
 
 
 class AdCampaignView(APIView):

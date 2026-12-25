@@ -58,6 +58,7 @@ export const queryKeys = {
   contacts: (filters: ContactFilters = {}) => ['contacts', contactQuery(filters)] as const,
   contactSearch: (q: string, page: number) => ['contacts', { q, page, page_size: 20 }] as const,
   ads: ['ad-campaigns'] as const,
+  adMetrics: (start: string, end: string) => ['ad-metrics', { start, end }] as const,
   campaignSummary: (start: string, end: string) => ['campaign-summary', { start, end }] as const,
   board: ['journey-board'] as const,
   openTasks: ['follow-ups', { page_size: 200 }] as const,
@@ -183,6 +184,26 @@ export function useAds() {
     queryKey: queryKeys.ads,
     queryFn: () => unwrap(api.GET('/api/v1/campaigns/ads')),
     staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    networkMode: 'always',
+    retry: false,
+  });
+}
+
+/** What the ad campaigns spent and did from `start` to `end`. Meta counts again every 15 minutes. */
+export function useAdMetrics(start: string, end: string) {
+  const client = useQueryClient();
+  const key = queryKeys.adMetrics(start, end);
+  return useQuery({
+    queryKey: key,
+    queryFn: async () => {
+      const metrics = await readNow(unwrap(api.GET('/api/v1/campaigns/ads/metrics', { params: { query: key[1] } })));
+      // With them, people who came from a campaign that is new here were put under its name.
+      void client.invalidateQueries({ queryKey: queryKeys.campaignSummary(start, end) });
+      return metrics;
+    },
+    staleTime: 5 * 60_000,
+    refetchInterval: 15 * 60_000,
     refetchOnWindowFocus: true,
     networkMode: 'always',
     retry: false,

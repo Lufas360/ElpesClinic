@@ -1,4 +1,5 @@
-"""Lead intake (RF-01, RF-18, RF-19, RF-25, RF-26, RNF-03) and the clinic's ad campaigns (RF-28).
+"""Lead intake (RF-01, RF-18, RF-19, RF-25, RF-26, RNF-03) and the clinic's ad campaigns (RF-28,
+RF-29).
 
 `submit_lead` is the reference implementation for features: validated input in, one atomic
 service call, idempotent per key, personal data encrypted, everything audited.
@@ -12,6 +13,7 @@ import json
 import uuid
 from collections.abc import Collection, Iterable
 from dataclasses import asdict, dataclass
+from datetime import date
 
 from django.db import IntegrityError, transaction
 from django.db.models import OuterRef, Q, Subquery, Value
@@ -266,6 +268,27 @@ def refresh_ad_campaigns() -> tuple[AdAccount, list[AdCampaign]]:
         _follow(row, on_meta.get(row.external_campaign_id))
     _credit_earlier_leads()
     return account, sorted(campaigns, key=lambda campaign: campaign.created_at, reverse=True)
+
+
+def ad_metrics(*, start: date, end: date) -> dict:
+    """What each ad campaign spent and did between the two days, both included, by the account's
+    clock (RF-29). Meta leaves out a campaign that it showed to nobody, and that one gets zeros. An
+    archived campaign isn't in Meta's list, nor here."""
+    account, campaigns = refresh_ad_campaigns()
+    try:
+        counted = providers.ads().campaign_insights(start=start, end=end)
+    except ProviderError as error:
+        raise _ads_failure(error) from error
+    numbers = {insight.campaign_id: asdict(insight) for insight in counted}
+    unseen = {"spend_cents": 0, "reach": 0, "clicks": 0}
+    return {
+        "currency": account.currency,
+        "campaigns": [
+            {"name": campaign.name, "campaign_id": campaign.campaign_id}
+            | numbers.get(campaign.campaign_id, unseen)
+            for campaign in campaigns
+        ],
+    }
 
 
 def create_ad_campaign(

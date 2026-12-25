@@ -11,7 +11,7 @@ const campaign = (changes: object = {}) => ({
   created_at: '2026-09-01T09:00:00Z', version: 'v1', ...changes,
 });
 const list = (...campaigns: object[]) => ({ account: account(), campaigns });
-const SUMMARY = 'GET /campaigns/summary', ADS = 'GET /campaigns/ads', CREATE = 'POST /campaigns/ads', CHANGE = 'PATCH /campaigns/ads/2385';
+const SUMMARY = 'GET /campaigns/summary', METRICS = 'GET /campaigns/ads/metrics', ADS = 'GET /campaigns/ads', CREATE = 'POST /campaigns/ads', CHANGE = 'PATCH /campaigns/ads/2385';
 const lost = () => failure(503, 'outcome_unknown', 'Não foi possível confirmar o resultado.');
 
 async function open(answers: Parameters<typeof fakeApi>[0] = {}) {
@@ -334,6 +334,21 @@ describe('changing a campaign', () => {
     press('Guardar', dialog);
     expect(await screen.findByText('Campanha guardada.')).toBeInTheDocument();
     expect(api.to(CHANGE).map((call) => call.body)).toEqual(Array(2).fill({ version: 'v1', name: 'Verão 2026' }));
+  });
+
+  it.each([['is confirmed', () => campaign({ name: 'Verão 2', version: 'v2' })], ['gets lost', lost]])('is also what the numbers of Meta are called when staff go back to them (the answer %s)', async (_, answer) => {
+    const numbers = (name: string) => ({ currency: 'EUR', campaigns: [{ external_campaign_id: '2385', name, spend_cents: 4550, reach: 100, clicks: 9 }] });
+    const { api } = await open({ [METRICS]: numbers('Verão'), [CHANGE]: answer() });
+    await ask('Editar');
+    type('Nome', 'Verão 2');
+    Object.assign(api.answers, { [METRICS]: numbers('Verão 2'), [ADS]: list(campaign({ name: 'Verão 2', version: 'v2' })) });
+    press('Guardar');
+    await screen.findByText('Campanha guardada.');
+    // What is on screen is read again shortly after any change. These numbers aren't, yet.
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    press('Contactos por campanha');
+
+    expect(await screen.findByRole('row', { name: /^Verão 2/ })).toBeInTheDocument();
   });
 
   it('closes without asking Meta when nothing changed', async () => {
