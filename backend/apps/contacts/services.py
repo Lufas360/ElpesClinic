@@ -91,6 +91,12 @@ def record_consent(
     actor: User | None = None,
 ) -> ConsentRecord:
     """Append a consent decision (RF-26), audited in the same transaction. Never edits one."""
+    if contact is not None and purpose in {
+        ConsentRecord.Purpose.MESSAGING,
+        ConsentRecord.Purpose.REMINDERS,
+    }:
+        # Serialize with notification admission until its durable delivery claim.
+        Contact.objects.select_for_update(no_key=True).get(pk=contact.pk)
     consent = ConsentRecord.objects.create(
         contact=contact,
         lead_submission_id=lead_submission_id,

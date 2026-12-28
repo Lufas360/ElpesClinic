@@ -117,6 +117,7 @@ class ConsentRecord(UUIDModel):
         PRIVACY_TERMS = "PRIVACY_TERMS", "Termos de privacidade"
         MARKETING = "MARKETING", "Marketing"
         MESSAGING = "MESSAGING", "Mensagens da clínica"
+        REMINDERS = "REMINDERS", "Lembretes de marcações"
 
     class Decision(models.TextChoices):
         GRANTED = "GRANTED", "Aceite"

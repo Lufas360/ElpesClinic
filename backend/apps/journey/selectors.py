@@ -17,7 +17,14 @@ def card_history(*, card_id: UUID) -> QuerySet[StageHistory]:
 
 def due_follow_ups(*, owner_id: UUID | None = None) -> QuerySet[FollowUp]:
     """Open follow-ups by due date, for the dashboard (RF-20) and the board."""
-    raise NotImplementedError("TEE-58")
+    tasks = FollowUp.objects.filter(
+        state=FollowUp.State.OPEN,
+        contact__anonymized_at__isnull=True,
+        contact__merged_into__isnull=True,
+    )
+    if owner_id is not None:
+        tasks = tasks.filter(owner_id=owner_id)
+    return tasks.order_by("due_at", "id")
 
 
 def active_services() -> QuerySet[ClinicService]:

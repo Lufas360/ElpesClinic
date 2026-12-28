@@ -1,6 +1,9 @@
+from django.utils import timezone
 from rest_framework import serializers
+from rest_framework.exceptions import NotFound
 
 from apps.accounts.models import User
+from apps.contacts.models import Contact
 from apps.core.api.serializers import VersionedSerializer
 from apps.journey.models import (
     ClinicService,
@@ -93,7 +96,27 @@ class NoteSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "author", "author_name", "created_at"]
 
 
+class FollowUpDueField(serializers.DateTimeField):
+    def enforce_timezone(self, value):
+        if timezone.is_naive(value):
+            raise serializers.ValidationError("Indique a data com fuso horário.")
+        return super().enforce_timezone(value)
+
+
+class FollowUpContactField(serializers.PrimaryKeyRelatedField):
+    def to_internal_value(self, data):
+        try:
+            return super().to_internal_value(data)
+        except serializers.ValidationError as error:
+            if error.get_codes() == ["does_not_exist"]:
+                raise NotFound() from error
+            raise
+
+
 class FollowUpSerializer(serializers.ModelSerializer):
+    contact = FollowUpContactField(queryset=Contact.objects.all())
+    due_at = FollowUpDueField()
+
     class Meta:
         model = FollowUp
         fields = [

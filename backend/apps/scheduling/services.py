@@ -33,6 +33,19 @@ from . import selectors
 from .models import Appointment, AppointmentHistory, Calendar, NotificationJob
 
 
+def _queue_confirmation(appointment, actor=None, *, only_if_tracked=False):
+    """The sole booking-to-Messaging boundary; work is committed with booking success."""
+    from apps.messaging.services import queue_booking_confirmation, queue_booking_reminder
+
+    confirmation = queue_booking_confirmation(
+        appointment_id=appointment.id, requested_by=actor, only_if_tracked=only_if_tracked
+    )
+    if confirmation is not None:
+        queue_booking_reminder(
+            appointment_id=appointment.id, booked_at=timezone.now(), requested_by=actor
+        )
+
+
 def book_appointment(
     *,
     contact_id: UUID | None = None,
@@ -196,6 +209,7 @@ def book_appointment(
         if appointment.google_event_id:
             # A later change may be pending/failed. Replaying its original booking must
             # return that honest current state, not create another CREATED history row.
+            _queue_confirmation(appointment, actor)
             return appointment
         try:
             provider = (
@@ -244,6 +258,7 @@ def book_appointment(
             appointment.save()
             _history(appointment, "CREATED", actor)
             record_audit(actor=actor, action=AuditEvent.Action.CREATE, entity=appointment)
+            _queue_confirmation(appointment, actor)
             # Booking is an explicit staff action; attendance remains its own transition.
             if appointment.is_first_consultation:
                 card = JourneyCard.objects.select_for_update().filter(contact=contact).first()
@@ -519,6 +534,7 @@ def _change(appointment, version, actor, action, *, starts_at=None, ends_at=None
             # so staff can choose another slot instead of being stuck in this attempt.
             row.pending_change, row.sync_state, row.sync_error = None, "SYNCED", None
             row.save(update_fields=["pending_change", "sync_state", "sync_error", "updated_at"])
+            _queue_confirmation(row, actor, only_if_tracked=True)
             failure = error
         else:
             row.starts_at, row.ends_at = start, end
@@ -531,6 +547,7 @@ def _change(appointment, version, actor, action, *, starts_at=None, ends_at=None
             _history(row, action, actor, reason)
             record_audit(actor=actor, action=AuditEvent.Action.UPDATE, entity=row)
             row.notification_jobs.filter(state="SCHEDULED").update(state="SUPERSEDED")
+            _queue_confirmation(row, actor, only_if_tracked=True)
     if failure:
         if isinstance(failure, DomainError | ConflictError):
             raise failure
@@ -693,6 +710,7 @@ def sync_calendar(*, calendar_id: UUID) -> int:
             _history(row, "UPDATED_FROM_GOOGLE")
             row.notification_jobs.filter(state="SCHEDULED").update(state="SUPERSEDED")
             record_audit(actor=None, action=AuditEvent.Action.UPDATE, entity=row)
+            _queue_confirmation(row, only_if_tracked=True)
             changed += 1
         # Don't consume a change belonging to a pending write: its retry must reconcile first.
         if not deferred:
@@ -754,9 +772,10 @@ def sync_personal_appointments(*, user=None) -> int:
 
 
 def dispatch_notification(*, job: NotificationJob) -> NotificationJob:
-    """Lock the job; send only if the appointment version still matches and it is CONFIRMED,
-    otherwise SUPERSEDED (RNF-04). Reminder kinds stay off until DEC-02."""
-    raise NotImplementedError("TEE-57")
+    """Messaging owns notification admission and honest provider outcomes."""
+    from apps.messaging.services import dispatch_notification as dispatch_message_notification
+
+    return dispatch_message_notification(job=job)
 
 
 def dispatch_due_notifications(*, now: datetime) -> int:
@@ -795,6 +814,7 @@ def retry_appointment(
             if intent["actor"] != str(actor.id):
                 raise ConflictError("Só o autor pode retomar esta alteração.")
         elif row.sync_state == "SYNCED":
+            _queue_confirmation(row, actor, only_if_tracked=True)
             return row
         elif row.google_event_id:
             raise ConflictError("Atualize a agenda antes de voltar a alterar esta consulta.")
@@ -857,6 +877,7 @@ def export_backend_appointment(
                 appointment_version=row.version, event_type="EXPORTED_TO_GOOGLE"
             ).exists()
         ):
+            _queue_confirmation(row, actor)
             return row
         if row.version != expected_version:
             raise ConflictError()
@@ -951,6 +972,7 @@ def export_backend_appointment(
             row.save()
             _history(row, "EXPORTED_TO_GOOGLE", actor)
             record_audit(actor=actor, action=AuditEvent.Action.UPDATE, entity=row)
+            _queue_confirmation(row, actor)
     if failure:
         if isinstance(failure, ProviderError):
             raise _provider_failure(failure)

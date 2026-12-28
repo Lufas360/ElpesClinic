@@ -3,18 +3,33 @@
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from django.shortcuts import get_object_or_404
 
 from apps.core.crypto import blind_index
 
 from .models import ConsentRecord, Contact, DuplicateCandidate
-from .normalize import normalize_phone
+from .normalize import normalize_email, normalize_phone
 
 
 def search_contacts(*, query: str = "", include_archived: bool = False) -> QuerySet[Contact]:
     """Contacts screen: by name (trigram), or exact phone/email via blind index (RF-04)."""
-    raise NotImplementedError("TEE-58")
+    contacts = Contact.objects.filter(
+        anonymized_at__isnull=True, merged_into__isnull=True
+    ).select_related("journey_card")
+    if not include_archived:
+        contacts = contacts.filter(archived_at__isnull=True)
+    query = query.strip()
+    if query:
+        matches = Q(display_name__icontains=query)
+        phone = normalize_phone(query)
+        email = normalize_email(query)
+        if phone:
+            matches |= Q(phone_index=blind_index(phone, purpose="phone"))
+        if email:
+            matches |= Q(email_index=blind_index(email, purpose="email"))
+        contacts = contacts.filter(matches)
+    return contacts.order_by("display_name", "id")
 
 
 def find_by_phone(*, phone: str) -> QuerySet[Contact]:
@@ -54,6 +69,16 @@ def has_opted_out(*, contact_id: UUID, purpose: ConsentRecord.Purpose) -> bool:
     """True when the contact's latest decision for the purpose is a refusal or withdrawal."""
     latest = contact_consents(contact_id=contact_id).filter(purpose=purpose).first()
     return latest is not None and latest.decision != ConsentRecord.Decision.GRANTED
+
+
+def has_reminder_opt_out(*, contact_id: UUID) -> bool:
+    """Treat tied latest refusals conservatively; their append order is unknown."""
+    for purpose in (ConsentRecord.Purpose.MESSAGING, ConsentRecord.Purpose.REMINDERS):
+        decisions = ConsentRecord.objects.filter(contact_id=contact_id, purpose=purpose)
+        latest = decisions.order_by("-recorded_at").values_list("recorded_at", flat=True).first()
+        if latest and decisions.filter(recorded_at=latest).exclude(decision="GRANTED").exists():
+            return True
+    return False
 
 
 def get_duplicate(*, duplicate_id: UUID) -> DuplicateCandidate:

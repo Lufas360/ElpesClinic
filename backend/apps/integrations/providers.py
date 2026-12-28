@@ -10,7 +10,16 @@ from django.conf import settings
 
 from .calendar import CalendarProvider, FakeCalendar
 from .google_calendar import GoogleCalendar
-from .meta import AdsProvider, FakeAds, FakeLeads, FakeMessaging, LeadsProvider, MessagingProvider
+from .meta import (
+    AdsProvider,
+    FakeAds,
+    FakeInstagramMessaging,
+    FakeLeads,
+    FakeMessaging,
+    FakeMessengerMessaging,
+    LeadsProvider,
+    MessagingProvider,
+)
 from .meta_client import MetaMessaging
 
 
@@ -42,16 +51,27 @@ def calendar_for_connection(connection):
     )
 
 
+def messaging(provider: str | None = None) -> MessagingProvider:
+    """Return a channel-specific fake or the configured live Meta adapter."""
+    return _messaging(provider or "WHATSAPP")
+
+
 @cache
-def messaging() -> MessagingProvider:
-    if settings.INTEGRATIONS == "fake":
+def _messaging(provider: str) -> MessagingProvider:
+    if settings.INTEGRATIONS != "fake":
+        return MetaMessaging(
+            access_token=settings.META_ACCESS_TOKEN,
+            graph_version=settings.META_GRAPH_VERSION,
+            page_id=settings.META_PAGE_ID,
+            page_access_token=settings.META_PAGE_ACCESS_TOKEN,
+        )
+    if provider == "WHATSAPP":
         return FakeMessaging()
-    return MetaMessaging(
-        access_token=settings.META_ACCESS_TOKEN,
-        graph_version=settings.META_GRAPH_VERSION,
-        page_id=settings.META_PAGE_ID,
-        page_access_token=settings.META_PAGE_ACCESS_TOKEN,
-    )
+    if provider == "INSTAGRAM":
+        return FakeInstagramMessaging()
+    if provider == "MESSENGER":
+        return FakeMessengerMessaging()
+    raise ValueError(f"No messaging adapter is configured for {provider}.")
 
 
 @cache
@@ -66,5 +86,5 @@ def ads() -> AdsProvider:
 
 def reset() -> None:
     """Forget cached clients (tests use this to start from empty fakes)."""
-    for provider in (calendar, messaging, leads, ads):
+    for provider in (calendar, _messaging, leads, ads):
         provider.cache_clear()

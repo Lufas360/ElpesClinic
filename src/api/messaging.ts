@@ -2,10 +2,15 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap, type Schemas } from './client';
 import type { paths } from './schema';
+import { queryKeys } from './queries';
 
 async function refreshMessaging(queryClient: QueryClient) {
   await queryClient.cancelQueries({ queryKey: messagingKeys.all });
-  await queryClient.invalidateQueries({ queryKey: messagingKeys.all });
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: messagingKeys.all }),
+    queryClient.invalidateQueries({ queryKey: ['conversations'] }),
+    queryClient.invalidateQueries({ queryKey: ['conversation-messages'] }),
+  ]);
 }
 
 export type ConversationListFilters = NonNullable<
@@ -22,7 +27,7 @@ export const messagingKeys = {
   all: ['messaging'] as const,
   conversations: (filters: ConversationListFilters = {}) =>
     [...messagingKeys.all, 'conversations', filters] as const,
-  unread: ['messaging', 'unread'] as const,
+  unread: queryKeys.unreadConversations,
   messages: (conversationId: string, page?: PageQuery) =>
     [...messagingKeys.all, 'messages', conversationId, page ?? {}] as const,
   reviewIdentities: (page?: PageQuery) =>
@@ -64,10 +69,11 @@ export function sendConversationMessage(
   );
 }
 
-export function markConversationRead(conversationId: string) {
+export function markConversationRead(conversationId: string, payload: Schemas['MarkReadRequest']) {
   return unwrap(
     api.POST('/api/v1/conversations/{conversation_id}/read', {
       params: { path: { conversation_id: conversationId } },
+      body: payload,
     }),
   );
 }
@@ -124,7 +130,7 @@ export function useConversations(filters: ConversationListFilters = {}) {
   });
 }
 
-export const UNREAD_POLL_MS = 30_000;
+export const UNREAD_POLL_MS = 10_000;
 
 export function useUnreadCount(refetchInterval: number | false = UNREAD_POLL_MS) {
   return useQuery({
@@ -166,7 +172,8 @@ export function useSendMessage(conversationId: string) {
 export function useMarkConversationRead() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (conversationId: string) => markConversationRead(conversationId),
+    mutationFn: ({ conversationId, unreadRevision }: { conversationId: string; unreadRevision: number }) =>
+      markConversationRead(conversationId, { unread_revision: unreadRevision }),
     onSuccess: () => {
       void refreshMessaging(queryClient);
     },

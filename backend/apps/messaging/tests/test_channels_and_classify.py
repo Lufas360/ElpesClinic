@@ -29,6 +29,15 @@ FROZEN_NOW = datetime(2026, 9, 24, 10, 0, tzinfo=UTC)
 APP_SECRET = "fictional-meta-app-secret"
 
 
+@pytest.fixture(autouse=True)
+def official_parser_contract(settings):
+    # These merged tests exercise the official payload parser, never the text-only fake.
+    settings.INTEGRATIONS = "live"
+    providers.reset()
+    yield
+    providers.reset()
+
+
 def _sign(body: bytes) -> str:
     return "sha256=" + hmac.new(APP_SECRET.encode(), body, hashlib.sha256).hexdigest()
 
@@ -328,7 +337,9 @@ def test_live_send_text_posts_meta_send_api_and_reconciles_lost_response_via_ech
         channel_account=account, external_identity_id="recipient-123"
     )
     conversation = Conversation.objects.create(
-        channel_identity=identity, last_inbound_at=FROZEN_NOW - timedelta(minutes=10)
+        channel_identity=identity,
+        assigned_to=actor,
+        last_inbound_at=FROZEN_NOW - timedelta(minutes=10),
     )
 
     calls = []
@@ -343,7 +354,7 @@ def test_live_send_text_posts_meta_send_api_and_reconciles_lost_response_via_ech
     monkeypatch.setattr(
         providers,
         "messaging",
-        lambda: meta_client.MetaMessaging(
+        lambda provider=None: meta_client.MetaMessaging(
             access_token="fictional-meta-token",
             graph_version="v22.0",
             page_id="page-linked-99",
@@ -392,7 +403,7 @@ def test_live_send_text_posts_meta_send_api_and_reconciles_lost_response_via_ech
         client_request_key=lost_key,
         actor=actor,
     )
-    assert pending.state == Message.State.PENDING
+    assert pending.state == Message.State.UNKNOWN
     assert len(lost_calls) == 1
 
     # Same-key retry makes 0 additional POSTs.
@@ -460,8 +471,9 @@ def test_live_send_text_posts_meta_send_api_and_reconciles_lost_response_via_ech
 
 @pytest.mark.django_db
 def test_classify_reply_enforces_shared_visibility_contact_match_and_leaves_appointment_unchanged(
-    staff_client, ig_account
+    staff_client, ig_account, time_machine
 ):
+    time_machine.move_to(FROZEN_NOW, tick=False)
     staff = User.objects.first()
     other_staff = User.objects.create_user(
         username="other-staff-classify", password="fictional-password-1"
@@ -531,7 +543,12 @@ def test_classify_reply_enforces_shared_visibility_contact_match_and_leaves_appo
     # Happy path: shared clinic appointment for the same contact.
     res = staff_client.post(
         f"/api/v1/messages/{inbound.id}/classify",
-        {"appointment": str(shared_appt.id), "reply": "CHANGE_REQUEST"},
+        {
+            "appointment": str(shared_appt.id),
+            "reply": "CHANGE_REQUEST",
+            "follow_up_owner": str(staff.id),
+            "follow_up_due_at": (FROZEN_NOW + timedelta(hours=1)).isoformat(),
+        },
         content_type="application/json",
     )
     assert res.status_code == 200
@@ -562,7 +579,7 @@ def test_classify_reply_enforces_shared_visibility_contact_match_and_leaves_appo
         content_type="application/json",
     )
     assert res_wrong_contact.status_code == 400
-    assert res_wrong_contact.json()["error"]["code"] == "contact_mismatch"
+    assert res_wrong_contact.json()["error"]["code"] == "appointment_contact_mismatch"
 
     # Outbound message refused.
     res_out = staff_client.post(
@@ -571,7 +588,7 @@ def test_classify_reply_enforces_shared_visibility_contact_match_and_leaves_appo
         content_type="application/json",
     )
     assert res_out.status_code == 400
-    assert res_out.json()["error"]["code"] == "not_inbound"
+    assert res_out.json()["error"]["code"] == "inbound_message_required"
 
     # Unknown appointment returns 404.
     res_missing = staff_client.post(

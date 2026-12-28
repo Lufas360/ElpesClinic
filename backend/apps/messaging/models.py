@@ -108,6 +108,8 @@ class Conversation(BaseModel):
     state = models.CharField(max_length=10, choices=State.choices, default=State.OPEN)
     waiting_on = models.CharField(max_length=10, choices=WaitingOn.choices, default=WaitingOn.NONE)
     unread_count = models.PositiveIntegerField(default=0)
+    unread_revision = models.PositiveBigIntegerField(default=0)
+    assignment_version = models.PositiveBigIntegerField(default=1)
     last_message_at = models.DateTimeField(null=True, blank=True)
     last_inbound_at = models.DateTimeField(null=True, blank=True)
     assigned_to = models.ForeignKey(
@@ -146,6 +148,7 @@ class Message(BaseModel):
     class State(models.TextChoices):
         RECEIVED = "RECEIVED", "Recebida"
         PENDING = "PENDING", "A enviar"
+        UNKNOWN = "UNKNOWN", "Resultado desconhecido"
         SENT = "SENT", "Enviada"
         DELIVERED = "DELIVERED", "Entregue"
         READ = "READ", "Lida"
@@ -164,6 +167,7 @@ class Message(BaseModel):
     kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.TEXT)
     body = models.TextField(blank=True)
     template_name = models.CharField(max_length=100, null=True, blank=True)
+    template_payload = EncryptedJSONField(null=True, blank=True)
     media = models.JSONField(null=True, blank=True)
     state = models.CharField(max_length=10, choices=State.choices)
     provider_message_id = models.CharField(max_length=200, null=True, blank=True)
@@ -218,6 +222,43 @@ class Message(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.direction} {self.kind} {self.state}"
+
+
+class MessageFollowUp(BaseModel):
+    """Immutable source context for one task; the generic task stays in Journey."""
+
+    class Reason(models.TextChoices):
+        CHANGE_REQUEST = "CHANGE_REQUEST", "Pedido de alteração"
+        CANCEL_REQUEST = "CANCEL_REQUEST", "Pedido de cancelamento"
+        DELIVERY_FAILURE = "DELIVERY_FAILURE", "Falha de entrega"
+
+    message = models.OneToOneField(
+        Message, on_delete=models.PROTECT, related_name="follow_up_source"
+    )
+    task = models.OneToOneField(
+        "journey.FollowUp", on_delete=models.PROTECT, related_name="message_source"
+    )
+    appointment = models.ForeignKey(
+        "scheduling.Appointment", on_delete=models.PROTECT, related_name="+"
+    )
+    reason = models.CharField(max_length=16, choices=Reason.choices)
+
+
+class NotificationFollowUp(BaseModel):
+    """Durable failed-job source, including failures with no Message destination."""
+
+    job = models.OneToOneField(
+        "scheduling.NotificationJob", on_delete=models.PROTECT, related_name="follow_up_source"
+    )
+    task = models.OneToOneField(
+        "journey.FollowUp",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="notification_source",
+    )
+    due_at = models.DateTimeField()
+    error_code = models.CharField(max_length=100, null=True, blank=True)
 
 
 class MessageEvent(UUIDModel):

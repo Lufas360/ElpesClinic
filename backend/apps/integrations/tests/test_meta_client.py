@@ -427,6 +427,7 @@ def test_live_send_retry_across_restart_and_window_expiry_never_reposts(monkeypa
     conversation = Conversation.objects.create(
         channel_identity=identity, last_inbound_at=FROZEN_NOW - timedelta(hours=23)
     )
+    Conversation.objects.filter(id=conversation.id).update(assigned_to=actor)
 
     posts = []
 
@@ -439,14 +440,14 @@ def test_live_send_retry_across_restart_and_window_expiry_never_reposts(monkeypa
     monkeypatch.setattr(
         providers,
         "messaging",
-        lambda: meta_client.MetaMessaging(
+        lambda provider=None: meta_client.MetaMessaging(
             access_token="fictional-meta-token", graph_version="v22.0", now=lambda: FROZEN_NOW
         ),
     )
 
     key = uuid.uuid4()
     first = send_message(conversation=conversation, body="Olá", client_request_key=key, actor=actor)
-    assert (first.state, first.error_code) == ("PENDING", "provider_unavailable")
+    assert (first.state, first.error_code) == ("UNKNOWN", "provider_unavailable")
     assert len(posts) == 1
 
     # Retry while still inside the 24h window with a fresh client instance: zero extra POSTs.
@@ -455,7 +456,7 @@ def test_live_send_retry_across_restart_and_window_expiry_never_reposts(monkeypa
     )
     assert (in_window_retry.id, in_window_retry.state, in_window_retry.error_code) == (
         first.id,
-        "PENDING",
+        "UNKNOWN",
         "provider_unavailable",
     )
     assert len(posts) == 1
@@ -466,7 +467,7 @@ def test_live_send_retry_across_restart_and_window_expiry_never_reposts(monkeypa
     monkeypatch.setattr(
         providers,
         "messaging",
-        lambda: meta_client.MetaMessaging(
+        lambda provider=None: meta_client.MetaMessaging(
             access_token="fictional-meta-token", graph_version="v22.0", now=lambda: after_window
         ),
     )
@@ -475,7 +476,7 @@ def test_live_send_retry_across_restart_and_window_expiry_never_reposts(monkeypa
     )
     assert (retried.id, retried.state, retried.error_code) == (
         first.id,
-        "PENDING",
+        "UNKNOWN",
         "provider_unavailable",
     )
     assert len(posts) == 1
@@ -533,6 +534,7 @@ def test_concurrent_live_send_with_same_key_issues_at_most_one_post(monkeypatch,
     conversation = Conversation.objects.create(
         channel_identity=identity, last_inbound_at=FROZEN_NOW - timedelta(minutes=5)
     )
+    Conversation.objects.filter(id=conversation.id).update(assigned_to=actor)
 
     entered = threading.Event()
     release = threading.Event()
@@ -548,7 +550,7 @@ def test_concurrent_live_send_with_same_key_issues_at_most_one_post(monkeypatch,
     monkeypatch.setattr(
         providers,
         "messaging",
-        lambda: meta_client.MetaMessaging(
+        lambda provider=None: meta_client.MetaMessaging(
             access_token="fictional-meta-token", graph_version="v22.0", now=lambda: FROZEN_NOW
         ),
     )
@@ -613,6 +615,7 @@ def test_unmatched_status_preceding_correlated_callback_reconciles_message(
     conversation = Conversation.objects.create(
         channel_identity=identity, last_inbound_at=FROZEN_NOW - timedelta(minutes=5)
     )
+    Conversation.objects.filter(id=conversation.id).update(assigned_to=actor)
 
     posts = []
 
@@ -624,7 +627,7 @@ def test_unmatched_status_preceding_correlated_callback_reconciles_message(
     monkeypatch.setattr(
         providers,
         "messaging",
-        lambda: meta_client.MetaMessaging(
+        lambda provider=None: meta_client.MetaMessaging(
             access_token="fictional-meta-token", graph_version="v22.0", now=lambda: FROZEN_NOW
         ),
     )
@@ -633,7 +636,7 @@ def test_unmatched_status_preceding_correlated_callback_reconciles_message(
     pending = send_message(
         conversation=conversation, body="Olá", client_request_key=key, actor=actor
     )
-    assert pending.state == "PENDING"
+    assert pending.state == "UNKNOWN"
 
     # First webhook: DELIVERED without biz_opaque_callback_data -> stored unmatched.
     uncorrelated = WebhookDelivery.objects.create(
@@ -721,11 +724,12 @@ def test_pre_dispatch_dns_failure_allows_one_recovery_send_after_dns_recovers(
     conversation = Conversation.objects.create(
         channel_identity=identity, last_inbound_at=FROZEN_NOW - timedelta(minutes=5)
     )
+    Conversation.objects.filter(id=conversation.id).update(assigned_to=actor)
 
     monkeypatch.setattr(
         providers,
         "messaging",
-        lambda: meta_client.MetaMessaging(
+        lambda provider=None: meta_client.MetaMessaging(
             access_token="fictional-meta-token", graph_version="v22.0", now=lambda: FROZEN_NOW
         ),
     )
@@ -810,10 +814,11 @@ def test_pre_dispatch_connect_error_allows_recovery_or_blocks_after_window(
     conversation = Conversation.objects.create(
         channel_identity=identity, last_inbound_at=FROZEN_NOW - timedelta(hours=23)
     )
+    Conversation.objects.filter(id=conversation.id).update(assigned_to=actor)
     monkeypatch.setattr(
         providers,
         "messaging",
-        lambda: meta_client.MetaMessaging(
+        lambda provider=None: meta_client.MetaMessaging(
             access_token="fictional-meta-token", graph_version="v22.0", now=lambda: FROZEN_NOW
         ),
     )
@@ -880,11 +885,12 @@ def test_correlated_failed_mid_dispatch_and_cross_account_status_callbacks(
         waiting_on=Conversation.WaitingOn.CLINIC,
         last_inbound_at=FROZEN_NOW - timedelta(minutes=5),
     )
+    Conversation.objects.filter(id=conversation.id).update(assigned_to=actor)
 
     monkeypatch.setattr(
         providers,
         "messaging",
-        lambda: meta_client.MetaMessaging(
+        lambda provider=None: meta_client.MetaMessaging(
             access_token="fictional-meta-token", graph_version="v22.0", now=lambda: FROZEN_NOW
         ),
     )
@@ -895,7 +901,7 @@ def test_correlated_failed_mid_dispatch_and_cross_account_status_callbacks(
     failed_msg = send_message(
         conversation=conversation, body="Falha", client_request_key=failed_key, actor=actor
     )
-    assert failed_msg.state == "PENDING"
+    assert failed_msg.state == "UNKNOWN"
 
     # Cross-account callback with the same key must NOT bind account_a's message.
     cross = WebhookDelivery.objects.create(
@@ -927,7 +933,7 @@ def test_correlated_failed_mid_dispatch_and_cross_account_status_callbacks(
     )
     process_webhook(delivery=cross)
     failed_msg.refresh_from_db()
-    assert failed_msg.state == "PENDING"
+    assert failed_msg.state == "UNKNOWN"
     assert failed_msg.provider_message_id is None
     assert (
         MessageEvent.objects.get(
@@ -1038,6 +1044,7 @@ def test_concurrent_uncorrelated_delivered_and_correlated_sent_reconcile(monkeyp
     conversation = Conversation.objects.create(
         channel_identity=identity, last_inbound_at=FROZEN_NOW - timedelta(minutes=5)
     )
+    Conversation.objects.filter(id=conversation.id).update(assigned_to=actor)
     key = uuid.uuid4()
     msg = Message.objects.create(
         conversation=conversation,
@@ -1146,11 +1153,12 @@ def test_recovered_pre_dispatch_send_updates_sent_at_after_intervening_inbound(
         waiting_on=Conversation.WaitingOn.CLINIC,
         last_inbound_at=FROZEN_NOW - timedelta(minutes=5),
     )
+    Conversation.objects.filter(id=conversation.id).update(assigned_to=actor)
 
     monkeypatch.setattr(
         providers,
         "messaging",
-        lambda: meta_client.MetaMessaging(
+        lambda provider=None: meta_client.MetaMessaging(
             access_token="fictional-meta-token", graph_version="v22.0", now=lambda: FROZEN_NOW
         ),
     )
@@ -1169,7 +1177,7 @@ def test_recovered_pre_dispatch_send_updates_sent_at_after_intervening_inbound(
     monkeypatch.setattr(
         providers,
         "messaging",
-        lambda: meta_client.MetaMessaging(
+        lambda provider=None: meta_client.MetaMessaging(
             access_token="fictional-meta-token", graph_version="v22.0", now=lambda: retry_time
         ),
     )
@@ -1309,6 +1317,7 @@ def test_failed_callback_before_http_success_keeps_waiting_on_clinic_and_seriali
         waiting_on=Conversation.WaitingOn.CLINIC,
         last_inbound_at=FROZEN_NOW - timedelta(minutes=5),
     )
+    Conversation.objects.filter(id=conversation.id).update(assigned_to=actor)
 
     key = uuid.uuid4()
 
@@ -1349,7 +1358,7 @@ def test_failed_callback_before_http_success_keeps_waiting_on_clinic_and_seriali
     monkeypatch.setattr(
         providers,
         "messaging",
-        lambda: meta_client.MetaMessaging(
+        lambda provider=None: meta_client.MetaMessaging(
             access_token="fictional-meta-token", graph_version="v22.0", now=lambda: FROZEN_NOW
         ),
     )
@@ -1461,6 +1470,7 @@ def test_rate_limit_429_allows_same_key_retry(monkeypatch, settings):
             channel_identity=identity, last_inbound_at=timezone.now()
         )
         actor = User.objects.create_user(username="staff-429", password="x")
+        Conversation.objects.filter(id=conversation.id).update(assigned_to=actor)
         key = uuid.uuid4()
         responses = [
             (429, b'{"error": {"message": "rate limited"}}'),
@@ -1503,6 +1513,7 @@ def test_first_live_claim_updates_sent_at(monkeypatch, settings):
             channel_identity=identity, last_inbound_at=earlier, last_message_at=earlier
         )
         actor = User.objects.create_user(username="staff-long", password="x")
+        Conversation.objects.filter(id=conversation.id).update(assigned_to=actor)
         key = uuid.uuid4()
         pending = Message.objects.create(
             conversation=conversation,

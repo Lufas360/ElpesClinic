@@ -144,7 +144,7 @@ Indexes: `(stage, stage_entered_at)`, `(owner, stage)`.
 | `waiting_on` | CLINIC, CONTACT | "clinic must reply" vs "waiting for the contact" |
 | `state` | OPEN, DONE, CANCELLED | `completed_at` is set exactly when DONE |
 | `completed_at` | DateTime, null | |
-| `created_by` | FK User | |
+| `created_by` | FK User, null | NULL only for trusted system-created follow-ups; staff HTTP/service uses the authenticated active actor. Historical authors are preserved. |
 | `version` | PosInt | |
 
 Indexes: `due_at` where OPEN, `(owner, state, due_at)`, `(contact, state)`.
@@ -220,7 +220,7 @@ Indexes: `(calendar, starts_at)` and `(personal_connection, starts_at)` includin
 | `kind` | CONFIRMATION, REMINDER_48H, REMINDER_24H | reminders stay disabled until DEC-02 |
 | `channel_identity` | FK ChannelIdentity, null | resolved at dispatch if empty |
 | `due_at` | DateTime | |
-| `state` | SCHEDULED, SENT, CANCELLED, SUPERSEDED, FAILED | |
+| `state` | SCHEDULED, SENDING, UNKNOWN, SENT, CANCELLED, SUPERSEDED, FAILED | SENDING is an admitted attempt; UNKNOWN requires reconciliation, never blind resend |
 | `message` | OneToOne Message, null | the message it sent |
 | `requested_by` | FK User, null | |
 | `attempts` | PosInt | |
@@ -228,6 +228,12 @@ Indexes: `(calendar, starts_at)` and `(personal_connection, starts_at)` includin
 | `dispatched_at` | DateTime, null | |
 
 Constraints: unique `(appointment, kind, appointment_version)`; one SCHEDULED job per `(appointment, kind)`. Dispatch locks the row and sends only if the appointment's version still matches and its state is CONFIRMED; otherwise the job becomes SUPERSEDED.
+
+SENDING and UNKNOWN prepare the messaging dispatch boundary. Both retain their
+message/source and stay outside the due-SCHEDULED selector; the choices alone do
+not implement dispatch or scheduling. The choice-only migration never rewrites
+existing rows, including on reversal. Older code must not reinterpret unresolved
+rows as scheduled retries.
 
 ## messaging
 
@@ -264,8 +270,10 @@ Credentials live in the environment, never in the database.
 | `state` | OPEN, ARCHIVED | |
 | `waiting_on` | CLINIC, CONTACT, NONE | RF-07, RF-12 pending state |
 | `unread_count` | PosInt | shared by the team |
+| `unread_revision` | PosBigInt | starts at 0; inbound/read services compare and advance it to prevent stale read acknowledgements |
+| `assignment_version` | PosBigInt | starts at 1; claim/release commands compare and advance it so a stale staff view cannot overwrite a newer owner |
 | `last_message_at`, `last_inbound_at` | DateTime, null | `last_inbound_at` decides between free text and a template on WhatsApp |
-| `assigned_to` | FK User, null | |
+| `assigned_to` | FK User, null | current staff owner; only the requester can claim an unassigned conversation or release their own claim |
 
 Indexes: `(state, last_message_at)`, `last_message_at` where unread, `(assigned_to, state)`.
 
@@ -279,8 +287,9 @@ Indexes: `(state, last_message_at)`, `last_message_at` where unread, `(assigned_
 | `kind` | TEXT, TEMPLATE, MEDIA, INTERACTIVE_REPLY, UNSUPPORTED | |
 | `body` | Text | |
 | `template_name` | Char(100), null | |
+| `template_payload` | Encrypted JSON, null | Immutable outbound template language and parameters; idempotency compares the stored payload. |
 | `media` | JSON, null | provider media IDs and MIME types, never files |
-| `state` | RECEIVED, PENDING, SENT, DELIVERED, READ, FAILED | inbound messages are always RECEIVED |
+| `state` | RECEIVED, PENDING, UNKNOWN, SENT, DELIVERED, READ, FAILED | inbound messages are always RECEIVED; UNKNOWN means an outbound result needs reconciliation, never a blind resend |
 | `provider_message_id` | Char(200), null | unique with `channel_account` |
 | `client_request_key` | UUID, null | unique; required for outbound |
 | `sent_by` | FK User, null | |
@@ -291,6 +300,42 @@ Indexes: `(state, last_message_at)`, `last_message_at` where unread, `(assigned_
 | `provider_confirmed_at` | DateTime, null | |
 
 Indexes: `(conversation, sent_at)`, `appointment`, `sent_at` where FAILED.
+
+These safety fields prepare the later read/dispatch services; they do not themselves enforce
+revision comparison or timeout handling. A schema downgrade maps UNKNOWN to PENDING with
+`error_code=dispatch_outcome_unknown`, retaining the nonretryable ambiguity marker. Runtime
+dispatch/recovery must honor that marker as well as UNKNOWN; rollback is not a resend instruction.
+
+**MessageFollowUp** (messaging-owned source context for a Journey task)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `message` | OneToOne Message | One follow-up source per message, protected from deletion |
+| `task` | OneToOne journey.FollowUp | Reuse the generic task; no parallel task system |
+| `appointment` | FK Appointment | Appointment captured when the task was created |
+| `reason` | CHANGE_REQUEST, CANCEL_REQUEST, DELIVERY_FAILURE | Historical source reason |
+
+The source command locks Contact before Message/Identity and reuses the Agenda access boundary.
+Matching retries return one task; changed appointment/reason/owner/deadline conflicts. Classification
+and provider outcomes may later change, but do not silently rewrite this captured task context.
+
+**NotificationFollowUp** (messaging-owned failed-notification work)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `job` | OneToOne scheduling.NotificationJob | Protected immutable failure source, including jobs without a Message |
+| `task` | OneToOne journey.FollowUp, null | Existing shared task; NULL until creation succeeds or an eligible owner is available |
+| `due_at` | DateTime | First detected failure + one hour, capped at appointment start; recovery cannot extend it |
+| `error_code` | Char(100), null | Fixed safe operational creation/routing refusal |
+
+created_at records the first durable detection of FAILED. Repeated work preserves
+the source/deadline, including a persisted earlier-start clamp during refused recovery.
+System tasks have no staff creator; active owner routing is
+conversation owner, send requester, then booking creator. Manual and automatic
+Message/Notification sources may share one Journey task. Source creation and DB
+work enqueue are atomic with the failure outcome. UNKNOWN is not a failure.
+Task-related Message writes and notification dispatch take Contact first, using
+NO KEY UPDATE for that initial lock to permit identity-link FK key-share checks.
 
 **MessageEvent** (delivery status from the provider)
 
