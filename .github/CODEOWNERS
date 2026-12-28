@@ -1,4 +1,4 @@
-# Code owners give the first human review (G4b) before maintainer review. See docs/engineering/workflow.md.
+# Code owners give the first human review before maintainer review. See docs/engineering/workflow.md.
 # GitHub Free doesn't request or enforce code owners on private repos; scripts/ci/codeowners.mjs does.
 # The last matching line wins. Use GitHub usernames.
 

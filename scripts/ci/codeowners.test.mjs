@@ -51,7 +51,7 @@ test('older approvals and later comments are distinguished', () => {
 
 test('the repository CODEOWNERS parses and owns the process files', () => {
   const repoRules = parseCodeowners(readFileSync(new URL('../../.github/CODEOWNERS', import.meta.url), 'utf8'));
-  for (const path of ['AGENTS.md', '.github/workflows/pr-gates.yml', 'scripts/ci/pr-policy.mjs', 'docs/engineering/lessons/x.md', '.agents/skills/build-checkpoint/SKILL.md']) {
+  for (const path of ['AGENTS.md', '.github/workflows/codeowners.yml', 'scripts/ci/merge-audit.mjs', 'docs/engineering/lessons/x.md', '.agents/skills/build-checkpoint/SKILL.md']) {
     assert.deepEqual(ownersFor(repoRules, path), ['Lufas360'], path);
   }
 });

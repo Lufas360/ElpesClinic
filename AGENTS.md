@@ -13,26 +13,27 @@ Elpes Clinic: a responsive staff dashboard (Google Calendar, a unified WhatsApp,
 - **Backend rules:** the stack is fixed by [ADR 0001](docs/engineering/adr/0001-backend-stack.md) and the schema by [data-model.md](docs/engineering/data-model.md). Build features with [backend-guide.md](docs/engineering/backend-guide.md); don't add frameworks, libraries or layers it doesn't name.
 - **Task tracking:** Linear (`TEE-<n>`).
 
-## How work flows: Checkpoints & Gates
+## How work flows
 
-A first attempt may be wrong, but it can't merge until it's right. For every Linear issue:
+For every Linear issue:
 
 1. **Plan.** Propose ordered checkpoints (a few words each) and get the human's approval before writing code. Use the `plan-checkpoints` skill.
 2. **Build one checkpoint at a time** with the `build-checkpoint` skill:
    1. Write tests first.
-   2. **G1 Behavior:** `npm run gate`.
-   3. **G2 UI review** against the reference (UI changes only).
-   4. **G3 Two independent adversarial reviews** against the rules (`review-gates` skill).
-   5. Human sign-off. You commit on the checkpoint's stacked branch early (the gates need a diff) and amend fixes into it; sign-off makes the checkpoint final.
-3. **Publish** the stack as draft PRs with the evidence filled in, and mark them ready when the human says so.
-4. **Address feedback** from the codeowner and maintainer: fix, rerun the gates, record lessons.
+   2. Run `npm run gate`. It must pass.
+   3. For UI changes, compare the result with the reference on desktop and mobile.
+   4. Commit on the checkpoint's stacked branch.
+
+   AI reviews (`review-gates` skill) are optional: run them when the human asks.
+3. **Publish** the stack as draft PRs and mark them ready when the human says so.
+4. **Address feedback** from the codeowner and maintainer: fix, rerun `npm run gate`, record lessons.
 5. **Maintainers only** (`maintainer-review` skill): run the authoritative review and merge.
 
 Skills are plain Markdown at `.agents/skills/<name>/SKILL.md`. If your agent doesn't load skills automatically, read the one for the step you're on before acting.
 
 ## Hard rules
 
-- **Never waive a gate.** You may retry as often as needed. If you believe a gate is wrong, say so in the PR evidence and let a human decide. Never mark a gate passed that didn't pass.
+- **Never skip `npm run gate`** or weaken a test to make it pass. If you believe the gate is wrong, say so in the PR and let a human decide. Never report a check as passed that didn't pass.
 - **Read the rules before building or reviewing:** [docs/engineering/review-rules.md](docs/engineering/review-rules.md) and [docs/engineering/lessons/](docs/engineering/lessons).
 - **Keep checkpoints small.** One checkpoint = one branch = one PR. Tests go in the same branch as the behavior they prove. No unrelated changes.
 - **Use fictional data only.** Never write real names, phone numbers, emails, messages or patient information into code, fixtures, screenshots or PR text. No secrets in the repository.
@@ -44,7 +45,7 @@ Skills are plain Markdown at `.agents/skills/<name>/SKILL.md`. If your agent doe
 - **Branch:** `tee-<n>/<k>-<slug>`, for example `tee-40/1-app-shell`.
 - **Commit and PR title:** `type(scope): summary (TEE-<n>)`. Types are `feat`, `fix`, `refactor`, `test`, `docs`, `chore` and `ci`.
 - **Feature spec:** `specs/features/TEE-<n>-<slug>.md` from [the template](specs/features/_template.md), added in checkpoint 1.
-- **Gate artifacts** (screenshots, review JSON) go in `.gates/<branch-with-slashes-as-dashes>/`, for example `.gates/tee-40-2-sidebar-nav/`. The directory is gitignored. Summarize the artifacts in the PR's "Gate evidence" section.
+- **Local artifacts** (screenshots, review JSON) go in `.gates/<branch-with-slashes-as-dashes>/`, for example `.gates/tee-40-2-sidebar-nav/`. The directory is gitignored.
 - **Language:** code, docs and commit messages are in English. User-facing UI copy is in Portuguese (pt-PT).
 
 ## Commands
@@ -52,9 +53,8 @@ Skills are plain Markdown at `.agents/skills/<name>/SKILL.md`. If your agent doe
 | Purpose | Command |
 | --- | --- |
 | Run the app | `./dev.sh` (Postgres in Docker, API, task worker and web app) |
-| G1 behavior gate | `npm run gate`: web typecheck, lint, tests and build, then backend ruff, Django checks, migration drift, pytest and API contract drift |
+| Gate | `npm run gate`: web typecheck, lint, tests and build, then backend ruff, Django checks, migration drift, pytest and API contract drift |
 | API contract | `npm run api:schema` generates `backend/openapi.json` and `src/api/schema.d.ts` (gitignored, never committed) |
-| G2 screenshots | `npm run shots -- <state>` (added by TEE-40; see workflow.md §2 until then) |
 | Reference preview | `python3 -m http.server 4173 --bind 127.0.0.1 --directory frontend-preview` |
 | Workflow script tests | `npm run test:scripts` (part of `npm run gate`) |
 

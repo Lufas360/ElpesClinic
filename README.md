@@ -66,4 +66,4 @@ GitButler manages focused branches and dependent stacks. Hosting and live integr
 
 ## How we build: Checkpoints & Gates
 
-Every change goes through small stacked checkpoints and review gates: tests, UI review, two adversarial reviews, then codeowner and maintainer approval. Start with the [workflow guide](docs/engineering/workflow.md). Agents start from [AGENTS.md](AGENTS.md).
+Every change goes through small stacked checkpoints: tests, `npm run gate`, then maintainer review. Start with the [workflow guide](docs/engineering/workflow.md). Agents start from [AGENTS.md](AGENTS.md).

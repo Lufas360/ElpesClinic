@@ -1,8 +1,8 @@
-# Checkpoints & Gates
+# Checkpoints and review
 
 How code for Elpes Clinic is planned, tested, reviewed and merged. Owner: Luis H. · Linear [TEE-5](https://linear.app/sumcap/issue/TEE-5) (DEL-01).
 
-Adapted from Shopify's [Helix](https://shopify.engineering/helix). We don't expect an agent's first attempt to be right. We split work into checkpoints small enough to review at a glance, and each checkpoint has to pass gates in order before the next one builds on it. **An attempt is allowed to be wrong. It is not allowed to merge until it isn't.**
+We split work into small checkpoints. Each PR needs two things to merge: a passing `npm run gate` in CI and the maintainer's review.
 
 The workflow is the same whichever coding agent you use. Agents start from [AGENTS.md](../../AGENTS.md), and the step-by-step instructions live in [`.agents/skills/`](../../.agents/skills).
 
@@ -11,32 +11,16 @@ The workflow is the same whichever coding agent you use. Agents start from [AGEN
 | Role | Who | Responsibility |
 | --- | --- | --- |
 | Author | Owner of the Linear issue, working with any agent | Plans checkpoints, runs the inner loop, publishes the stack, addresses feedback |
-| Codeowner | Owner of the touched paths in [`.github/CODEOWNERS`](../../.github/CODEOWNERS) | First human review (G4b): domain correctness, spec fit and meaningful tests |
-| Maintainer | Luis (tech lead) plus one delegate, listed in the `MAINTAINERS` repo variable | Authoritative G3 review, final approval (G4c), merging |
+| Codeowner | Owner of the touched paths in [`.github/CODEOWNERS`](../../.github/CODEOWNERS) | First human review: domain correctness, spec fit and meaningful tests |
+| Maintainer | Luis (tech lead), João and António, listed in the `MAINTAINERS` repo variable | Final review and approval, merging |
 
 ## The loop
 
-```mermaid
-flowchart TD
-  I[Linear issue] --> P[Checkpoint plan<br/>author approves]
-  P --> T[Tests first]
-  T --> G1[G1 Behavior]
-  G1 --> G2[G2 UI review<br/>UI changes only]
-  G2 --> G3[G3 Two adversarial reviews]
-  G3 --> A[G4a Author sign-off<br/>commit on stacked branch]
-  G1 -. fail .-> X[Fix]
-  G2 -. fail .-> X
-  G3 -. findings .-> X
-  X --> G1
-  A -->|next checkpoint| T
-  A --> R[Publish stack<br/>draft → ready]
-  R --> C[G4b Codeowner approval]
-  C --> M[G4c Maintainer review]
-  M -. changes requested .-> X
-  M --> L[Maintainer merges bottom-up]
-```
-
-The **inner loop** (tests → G1 → G2 → G3 → sign-off) runs on the author's machine for every checkpoint. The **outer loop** (codeowner → maintainer → merge) runs once per published stack.
+1. Plan the checkpoints; the author approves them.
+2. For each checkpoint: tests first, implement, `npm run gate`, commit on its stacked branch.
+3. Publish the stack: draft, then ready.
+4. A codeowner or the maintainer reviews. Fix what they ask for.
+5. The maintainer merges, bottom-up.
 
 ## 1. Checkpoints
 
@@ -53,52 +37,23 @@ A checkpoint is a small, ordered slice of an issue. It should take a reviewer mi
 | Commit and PR title | `type(scope): summary (TEE-<n>)` | `feat(web): add app shell and sidebar (TEE-40)` |
 | Types | `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `ci` | |
 
-## 2. Gates
+## 2. The gate
 
-| Gate | Proves | Run by | Passes when | Evidence in PR |
-| --- | --- | --- | --- | --- |
-| G1 Behavior | It works | Author's agent; CI repeats it | `npm run gate` exits 0 and the checkpoint's test cases pass | `PASS` with command and commit, or `N/A` |
-| G2 UI | It matches the reference | Author's agent; maintainer spot-checks | A fresh-context vision reviewer returns PASS | Verdict and state pairs compared; screenshots stay in `.gates/` |
-| G3 Adversarial review | The code meets our rules | Two isolated reviewers for the author; the maintainer runs the authoritative pair | Both reviewers APPROVE | Verdicts and rounds per reviewer |
-| G4 Human | Scope, judgment and taste | (a) author, (b) codeowner, (c) maintainer | Sign-off, then GitHub approvals | Checkbox and PR reviews |
+`npm run gate` at the repository root runs typecheck, lint, tests, the production build and the backend checks. The author runs it before publishing, and the `G1 behavior` CI job repeats it on every ready PR. Fix a failure; never weaken a test or report a failed check as passed.
 
-Rules that make these gates rather than advice:
+For UI changes, compare the result with the [reference](../../frontend-preview) on desktop (1440×900) and mobile (390×844), with fictional data.
 
-1. **Order matters.** When a gate fails, fix the problem and run the affected gates again. G1 always reruns. G2 reruns if anything visible changed. G3 then reviews the new code.
-2. **Only a gate can pass itself.** An agent may retry as often as it needs to. It may not declare a failed gate "good enough". If a gate itself seems wrong (a flaky test, an incorrect finding), record that in the evidence and a human decides.
-3. **Findings are enforceable.** G2 and G3 reviewers check against [review-rules.md](review-rules.md) and [lessons/](lessons). A blocking finding must cite a rule or lesson ID. Every finding is fixed or explicitly rebutted in the evidence. A blocking finding closes when it's fixed, or when the reviewer who raised it accepts the rebuttal; AI reviewers rule on rebuttals in their next round. A maintainer settles any disagreement that remains.
-4. **Independent reviewers.** The two G3 reviewers start with fresh context, see only the diff, the spec and the rules, and preferably come from different model families. Neither sees the other's output. On later rounds, each reviewer gets only its own earlier findings and the rebuttals to them.
-5. **G2 applies only to UI.** A checkpoint that changes no UI files skips G2 and states "N/A: logic-only".
-
-### G1 contract
-
-`npm run gate` at the repository root runs typecheck, lint, the unit and integration tests, and the production build. It must be fast and use no network. [TEE-40](https://linear.app/sumcap/issue/TEE-40) creates it in its first checkpoint. That checkpoint sets up the test runner first, then writes its failing tests. The `G1 behavior` CI job runs it on every ready PR once `package.json` exists.
-
-G1 is `N/A` only for changes with no executable code: docs, config, templates and schemas. Code without `npm run gate` (for example, these workflow scripts) records the command that tested it instead, such as `node --test …`.
-
-### G2 contract
-
-Screenshots compare the reference and the implementation in **matched states**:
-
-- same screen and data state
-- clock frozen at 24 September 2026, Europe/Lisbon
-- synthetic fixtures only
-- desktop at 1440×900 and mobile at 390×844
-
-The reference preview runs with `python3 -m http.server 4173 --bind 127.0.0.1 --directory frontend-preview`, and its screens are the hash routes `#dashboard`, `#agenda`, `#mensagens`, `#jornada`, `#contactos` and `#campanhas`.
-
-The preview's demo date is already fixed at 24 September 2026. The app needs a fixed-clock hook for captures, which TEE-40 chooses. TEE-40 adds `npm run shots -- <state>`, which captures both apps into `.gates/<gate-dir>/ui/` from a shared state list (name, reference URL, app route and setup steps). Until it exists, capture with Playwright (`--timezone Europe/Lisbon`) or your agent's browser tool under the same rules. The preview's Google Fonts need a network connection. The reviewer compares only what the checkpoint built, lists every difference with a severity and an on-screen location, and returns INVALID if the two screenshots show different states.
+AI reviews are optional. The `review-gates` skill has the protocols for a UI comparison and for two independent code reviews. Use them for risky changes such as authentication, personal data and money.
 
 ## 3. Publish and review
 
-1. **Publish:** `but pr new <top-branch> --draft -t` creates PRs for the whole stack, bottom-up. Fill each body from the [PR template](../../.github/pull_request_template.md) with evidence, then mark the PRs ready with `but pr set-ready <branch>`. Gate artifacts stay on the author's machine in `.gates/`, so for UI checkpoints the author drags the key screenshot pairs into the PR description on GitHub.
+1. **Publish:** `but pr new <top-branch> --draft -t` creates PRs for the whole stack, bottom-up. Fill each body from the [PR template](../../.github/pull_request_template.md), then mark the PRs ready with `but pr set-ready <branch>`. For UI changes, add screenshots to the description.
 2. **CI** (on ready PRs):
-   - `pr-policy` checks the title, the Linear ID and the evidence.
    - `codeowners` requests review from the owners of the changed paths.
-   - `G1` runs the behavior gate.
-3. **Codeowner (G4b)** reviews what the rules can't: the behavior matches the spec, the domain logic is right, and the tests prove something.
-4. **Maintainer (G4c)** runs the `maintainer-review` skill once per stack. It checks the preconditions, runs two independent reviewers, and posts one review per PR: approve or request changes.
-5. **Feedback:** the author's agent fixes each problem in the checkpoint it belongs to, reruns the gates, updates the evidence, pushes with `but push <top-branch>`, and asks for review again. Feedback that generalizes becomes a lesson (§5).
+   - `G1 behavior` runs `npm run gate`.
+3. **Codeowner** checks that the behavior matches the spec, the domain logic is right, and the tests prove something.
+4. **Maintainer** reviews each PR and approves it or requests changes. The `maintainer-review` skill helps.
+5. **Feedback:** the author's agent fixes each problem in the checkpoint it belongs to, reruns `npm run gate`, pushes with `but push <top-branch>`, and asks for review again. Feedback that generalizes becomes a lesson (§5).
 
 ## 4. Merge
 
@@ -106,7 +61,7 @@ The preview's demo date is already fixed at 24 September 2026. The app needs a f
 - **Bottom-up, with merge commits, in one sitting:** `gh pr merge <n> --merge --match-head-commit <approved-sha>`. GitHub deletes the merged branch and retargets the next PR to `main`. Commit SHAs survive, so nothing needs restacking between merges.
 - **An approval covers only the commit it was given on.** If the head moved, the maintainer reviews the change. A pure rebase (same patch) is re-approved without a new review.
 - **Afterwards,** authors run `but pull` to drop the merged branches and restack the rest.
-- **Maintainer-authored PRs** need the other maintainer's approval once a delegate is named. Until then, the sole maintainer merges their own PR after both AI reviewers approve, and `merge-audit` records it.
+- **Maintainer-authored PRs** need another maintainer's approval.
 
 ## 5. Memory: lessons
 
@@ -122,7 +77,7 @@ Every implementer and reviewer reads `review-rules.md` and `lessons/` before wor
 | Batch | The agent builds up to 3 checkpoints in a row; the author reviews them together | Any author, per issue |
 | Unattended | The agent runs for hours or overnight | Not yet: only once CI runs G1 for real |
 
-The gates stay the same in every mode.
+`npm run gate` must pass in every mode.
 
 ## 7. Status definitions
 
@@ -139,16 +94,15 @@ Merged doesn't mean done: a Linear issue closes only at the state its acceptance
 
 ## 8. What enforces what
 
-The repository is private on GitHub Free, so branch protection is unavailable and most gates are soft. The table shows where each control lives.
+The repository is private on GitHub Free, so branch protection is unavailable and most controls are soft. The table shows where each control lives.
 
 | Control | Mechanism | Strength |
 | --- | --- | --- |
 | No raw git writes, `gh pr create`, `gh pr merge` or `but land` from Claude Code | [`.claude/hooks/guard-vcs.mjs`](../../.claude/hooks/guard-vcs.mjs) | Guardrail (Claude Code only). Catches common command forms; not a security boundary |
 | Merge commits only; merged branches deleted | Repository settings | Hard |
-| Title, Linear ID, evidence | `pr-policy` check | Soft (red check) |
 | G1 behavior | CI `G1` job | Soft |
 | Codeowner review | CI requests it; maintainer verifies | Soft |
-| G3 authoritative review, final approval, merge | Maintainer, locally | Human-controlled |
+| Final approval, merge | Maintainer, locally | Human-controlled |
 | Merges without maintainer approval, direct pushes to `main` | `merge-audit` workflow comments on the PR and adds a label, or opens an issue | Audit |
 
 Upgrading to GitHub Pro would allow a ruleset on `main` with required checks and approvals, which would make the soft rows hard.
@@ -167,7 +121,5 @@ Upgrading to GitHub Pro would allow a ruleset on `main` with required checks and
 
 ## 10. Not yet in place
 
-- The real G1 command and the `npm run shots` capture tool, which arrive with TEE-40. The `G1 behavior` job already runs `npm run gate`; CI-01 extends it with caching, end-to-end tests and stack-parent checks.
 - `CODEOWNERS` area lines, to be added as the app, backend and database directories appear.
-- A named delegate maintainer.
-- A ruleset on `main`, if soft gates prove insufficient (needs GitHub Pro).
+- A ruleset on `main`, if soft controls prove insufficient (needs GitHub Pro).
