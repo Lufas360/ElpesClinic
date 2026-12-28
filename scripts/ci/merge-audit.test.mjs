@@ -11,7 +11,7 @@ test('maintainer approval on the merged head passes', () => {
 
 test('no maintainer approval is flagged', () => {
   const problems = auditMerge({ pr: pr(), reviews: [review('peer', 'APPROVED')], maintainers: ['Lufas360'] });
-  assert.deepEqual(problems, ['No maintainer approval (G4c).']);
+  assert.deepEqual(problems, ['No maintainer approval.']);
 });
 
 test('stale approval is flagged', () => {
@@ -36,6 +36,6 @@ test('merged by a non-maintainer and into a stack branch are flagged', () => {
 test('a sole maintainer may merge their own PR; with a delegate, the other maintainer must approve', () => {
   const own = pr({ user: { login: 'Lufas360' } });
   assert.deepEqual(auditMerge({ pr: own, reviews: [], maintainers: ['Lufas360'] }), []);
-  assert.deepEqual(auditMerge({ pr: own, reviews: [], maintainers: ['Lufas360', 'delegate'] }), ['No maintainer approval (G4c).']);
+  assert.deepEqual(auditMerge({ pr: own, reviews: [], maintainers: ['Lufas360', 'delegate'] }), ['No maintainer approval.']);
   assert.deepEqual(auditMerge({ pr: own, reviews: [review('delegate', 'APPROVED')], maintainers: ['Lufas360', 'delegate'] }), []);
 });

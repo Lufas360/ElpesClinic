@@ -23,7 +23,7 @@ export function auditMerge({ pr, reviews, maintainers, inMain = pr.base.ref === 
   );
   const soleMaintainerSelfMerge = lower.includes(author) && lower.length === 1;
   if (!soleMaintainerSelfMerge) {
-    if (!approvers.length) problems.push('No maintainer approval (G4c).');
+    if (!approvers.length) problems.push('No maintainer approval.');
     else if (!approvers.some((r) => r.commit === pr.head.sha)) problems.push('Maintainer approval was on an older commit, not the merged head.');
   }
   return problems;
@@ -31,7 +31,7 @@ export function auditMerge({ pr, reviews, maintainers, inMain = pr.base.ref === 
 
 function flagPr(r, number, problems) {
   const body = [
-    `**Merge audit:** this PR reached its base without passing the gates ([workflow §4](https://github.com/${r}/blob/main/docs/engineering/workflow.md#4-merge)).`,
+    `**Merge audit:** this PR reached its base without the required review ([workflow §4](https://github.com/${r}/blob/main/docs/engineering/workflow.md#4-merge)).`,
     '',
     ...problems.map((p) => `- ${p}`),
     '',

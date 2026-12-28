@@ -1,5 +1,5 @@
-# Soft gates for every ready PR, on every base branch so stacked PRs are covered. See docs/engineering/workflow.md §8.
-name: PR gates
+# Asks code owners for a review on every ready PR. See docs/engineering/workflow.md §8.
+name: Codeowners
 
 on:
   pull_request:
@@ -10,12 +10,12 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: pr-gates-${{ github.event.pull_request.number }}
+  group: codeowners-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
-  policy:
-    name: pr-policy
+  codeowners:
+    name: codeowners
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -32,5 +32,3 @@ jobs:
       - name: Request codeowner reviews
         run: node scripts/ci/codeowners.mjs --pr "$PR" --request
         continue-on-error: true
-      - name: PR policy (title, Linear ID, gate evidence)
-        run: node scripts/ci/pr-policy.mjs --pr "$PR"

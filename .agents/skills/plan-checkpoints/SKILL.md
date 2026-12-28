@@ -18,7 +18,7 @@ The goal is one decision the human can make in a minute or two, not ten pages to
 3. **Propose checkpoints:**
    - Order them so each builds on the previous one, and size each for a few minutes of review (400 or fewer changed lines).
    - Make the first checkpoint a skeleton (routes, layout, types, empty states). Add one small section at a time, and start complex behavior only after the foundation exists.
-   - Label each one `UI` or `logic`. Logic checkpoints skip G2.
+   - Label each one `UI` or `logic`.
    - Describe each in **a few words**:
 
    ```
@@ -26,7 +26,7 @@ The goal is one decision the human can make in a minute or two, not ten pages to
    1. tee-40/1-app-skeleton    Vite + TS app, `npm run gate`       logic
    2. tee-40/2-sidebar-nav     sidebar + mobile bottom nav         UI
    3. tee-40/3-page-switcher   six routes, empty pages             UI
-   4. tee-40/4-shots-harness   `npm run shots` for G2              logic
+   4. tee-40/4-shots-harness   `npm run shots`                     logic
    Open questions: <only what blocks the plan>
    ```
 4. **Ask for approval and stop.** The human may reorder, split, merge or drop checkpoints. Also ask which autonomy mode to use: *supervised* (the default; human sign-off after every checkpoint) or *batch* (up to 3 checkpoints, then sign-off).
