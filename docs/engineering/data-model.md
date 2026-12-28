@@ -58,13 +58,13 @@ It revises the TEE-39 model (`docs/engineering/data-model/onda-model.json`) afte
 | `phone_index` 🔎 | Char(64), null | indexed, not unique (RF-04) |
 | `email` 🔒 | encrypted text, null | lower-cased before encryption |
 | `email_index` 🔎 | Char(64), null | indexed, not unique (RF-04) |
-| `citizen_card` 🔒 | encrypted text, null | ADMIN only; every read writes an `AuditEvent` (RNF-09) |
-| `address` 🔒 | encrypted text, null | |
+| `citizen_card` 🔒 | encrypted text, null | ADMIN only; every read writes an `AuditEvent` (RNF-09), so queries leave it in the database unless they name it |
+| `address` 🔒 | encrypted text, null | only ADMIN changes it (rgpd-tecnico.md §2) |
 | `source` | `LeadSource`: LANDING_PAGE, WEBSITE_FORM, META_LEAD_FORM, WHATSAPP, INSTAGRAM, MESSENGER, MANUAL, GT_IMPORT | first touch (RF-03) |
 | `campaign` | FK Campaign, null | first touch |
 | `entered_at` | DateTime | entry date; differs from `created_at` for imports (RF-23) |
-| `last_activity_at` | DateTime | drives retention (RGPD §3.1) |
-| `merged_into` | FK self, null | manual merges only (RF-04) |
+| `last_activity_at` | DateTime | when the contact was created. What pages show as "Última atividade", and retention (RGPD §3.1), is the latest of this and what happened with them: messages in linked conversations, appointments booked, moved, cancelled or attended (also in Google, if the change is synced while they are still ahead), stage history, tasks, notes and consent decisions (`contacts.selectors.last_activity`). An appointment that expires or is exported, a sync that finds an old or cancelled event again, and a merge are not activity |
+| `merged_into` | FK self, null | manual merges only (RF-04); always the contact that is still in the list, also after a second merge |
 | `archived_at`, `anonymized_at` | DateTime, null | |
 | `created_by` | FK User, null | |
 | `version` | PosInt | |
@@ -90,10 +90,19 @@ Constraints: an anonymized contact has no phone, email, citizen card, address or
 | Column | Type | Notes |
 | --- | --- | --- |
 | `contact_a`, `contact_b` | FK Contact | stored ordered, `contact_a < contact_b`; the pair is unique |
-| `reasons` | Array of PHONE, EMAIL, NAME, CHANNEL_IDENTITY | |
+| `reasons` | Array of PHONE, EMAIL, NAME, CHANNEL_IDENTITY | what the two share, up to date until staff decide |
 | `state` | OPEN, NOT_DUPLICATE, MERGED | default OPEN |
+| `kept` | FK Contact, null | who stayed: one of the pair when `state` is MERGED, otherwise null |
 | `decided_by` | FK User, null | |
 | `detected_at`, `decided_at` | DateTime, `decided_at` null | |
+
+Merging (`contacts.services.resolve_duplicate`) can't be undone. Staff choose which contact stays and send the pair's version that their page showed. It adds the versions of both contacts and their cards, so a correction to any of them since then conflicts.
+
+- Appointments, conversations, tasks, notes and lead submissions move to the contact that stays. It gets the details it lacks, and its first touch becomes that of whoever came first.
+- Its card goes as far along the board as either was, with the time they got there, and gets an active owner and service if it has none. Desistiu stays only when it was their latest step; the merge itself (`source = MERGE`) is not a step of theirs.
+- Consents and stage history can't change, so they stay with the other contact and are read together with this one (`contact_consents`, `card_history`, `last_activity`).
+- An id that a page or a link still has reads the contact that stayed (`survivor`, looked up in the statement that reads the rows, because the next merge can come right after it; the record, which takes several, reads them all from one snapshot, `get_record`), and a booking, an import from Google or a new consent decision with it is for that one. Changes to the other one are refused.
+- A merge locks the tables of Google connections and calendars first, so that nobody uses or adds one before it ends, then phones and emails, contacts, appointments and cards. A job or a consent that waited for it looks everything up again, after every merge (`follow_merge`).
 
 ## journey
 
@@ -127,7 +136,7 @@ Indexes: `(stage, stage_entered_at)`, `(owner, stage)`.
 | `card_version` | PosInt | unique with `card` |
 | `from_stage` | `JourneyStage`, null | |
 | `to_stage` | `JourneyStage` | |
-| `source` | MANUAL, LEAD_INTAKE, ATTENDANCE, IMPORT | |
+| `source` | MANUAL, LEAD_INTAKE, ATTENDANCE, IMPORT, MERGE | |
 | `appointment` | FK Appointment, null | required when `source = ATTENDANCE` (RF-11) |
 | `actor` | FK User, null | null for system changes |
 | `reason` | Text | |
@@ -144,7 +153,7 @@ Indexes: `(stage, stage_entered_at)`, `(owner, stage)`.
 | `waiting_on` | CLINIC, CONTACT | "clinic must reply" vs "waiting for the contact" |
 | `state` | OPEN, DONE, CANCELLED | `completed_at` is set exactly when DONE |
 | `completed_at` | DateTime, null | |
-| `created_by` | FK User | |
+| `created_by` | FK User, null | NULL only for trusted system-created follow-ups; staff HTTP/service uses the authenticated active actor. Historical authors are preserved. |
 | `version` | PosInt | |
 
 Indexes: `due_at` where OPEN, `(owner, state, due_at)`, `(contact, state)`.
@@ -182,7 +191,7 @@ Indexes: `due_at` where OPEN, `(owner, state, due_at)`, `(contact, state)`.
 | `service` | FK ClinicService, null | |
 | `created_by` | FK User | |
 | `state` | `AppointmentState`: CONFIRMED, CANCELLED, ATTENDED, NO_SHOW, EXPIRED | RF-11; default CONFIRMED. Never derived from Google RSVP (R-ATTENDANCE) |
-| `is_first_consultation` | Bool | the appointment whose outcome moves the card (RF-11); at most one per contact that isn't cancelled |
+| `is_first_consultation` | Bool | the appointment whose outcome moves the card (RF-11), marked once Google has it; at most one per contact that isn't cancelled |
 | `starts_at`, `ends_at` | DateTime | `ends_at > starts_at` |
 | `time_zone` | Char(64) | default `Europe/Lisbon` |
 | `client_request_key` | UUID | unique; makes create retries idempotent (R-PROVIDER-WRITES) |
@@ -220,7 +229,7 @@ Indexes: `(calendar, starts_at)` and `(personal_connection, starts_at)` includin
 | `kind` | CONFIRMATION, REMINDER_48H, REMINDER_24H | reminders stay disabled until DEC-02 |
 | `channel_identity` | FK ChannelIdentity, null | resolved at dispatch if empty |
 | `due_at` | DateTime | |
-| `state` | SCHEDULED, SENT, CANCELLED, SUPERSEDED, FAILED | |
+| `state` | SCHEDULED, SENDING, UNKNOWN, SENT, CANCELLED, SUPERSEDED, FAILED | SENDING is an admitted attempt; UNKNOWN requires reconciliation, never blind resend |
 | `message` | OneToOne Message, null | the message it sent |
 | `requested_by` | FK User, null | |
 | `attempts` | PosInt | |
@@ -228,6 +237,12 @@ Indexes: `(calendar, starts_at)` and `(personal_connection, starts_at)` includin
 | `dispatched_at` | DateTime, null | |
 
 Constraints: unique `(appointment, kind, appointment_version)`; one SCHEDULED job per `(appointment, kind)`. Dispatch locks the row and sends only if the appointment's version still matches and its state is CONFIRMED; otherwise the job becomes SUPERSEDED.
+
+SENDING and UNKNOWN prepare the messaging dispatch boundary. Both retain their
+message/source and stay outside the due-SCHEDULED selector; the choices alone do
+not implement dispatch or scheduling. The choice-only migration never rewrites
+existing rows, including on reversal. Older code must not reinterpret unresolved
+rows as scheduled retries.
 
 ## messaging
 
@@ -264,8 +279,10 @@ Credentials live in the environment, never in the database.
 | `state` | OPEN, ARCHIVED | |
 | `waiting_on` | CLINIC, CONTACT, NONE | RF-07, RF-12 pending state |
 | `unread_count` | PosInt | shared by the team |
+| `unread_revision` | PosBigInt | starts at 0; inbound/read services compare and advance it to prevent stale read acknowledgements |
+| `assignment_version` | PosBigInt | starts at 1; claim/release commands compare and advance it so a stale staff view cannot overwrite a newer owner |
 | `last_message_at`, `last_inbound_at` | DateTime, null | `last_inbound_at` decides between free text and a template on WhatsApp |
-| `assigned_to` | FK User, null | |
+| `assigned_to` | FK User, null | current staff owner; only the requester can claim an unassigned conversation or release their own claim |
 
 Indexes: `(state, last_message_at)`, `last_message_at` where unread, `(assigned_to, state)`.
 
@@ -279,8 +296,9 @@ Indexes: `(state, last_message_at)`, `last_message_at` where unread, `(assigned_
 | `kind` | TEXT, TEMPLATE, MEDIA, INTERACTIVE_REPLY, UNSUPPORTED | |
 | `body` | Text | |
 | `template_name` | Char(100), null | |
+| `template_payload` | Encrypted JSON, null | Immutable outbound template language and parameters; idempotency compares the stored payload. |
 | `media` | JSON, null | provider media IDs and MIME types, never files |
-| `state` | RECEIVED, PENDING, SENT, DELIVERED, READ, FAILED | inbound messages are always RECEIVED |
+| `state` | RECEIVED, PENDING, UNKNOWN, SENT, DELIVERED, READ, FAILED | inbound messages are always RECEIVED; UNKNOWN means an outbound result needs reconciliation, never a blind resend |
 | `provider_message_id` | Char(200), null | unique with `channel_account` |
 | `client_request_key` | UUID, null | unique; required for outbound |
 | `sent_by` | FK User, null | |
@@ -291,6 +309,42 @@ Indexes: `(state, last_message_at)`, `last_message_at` where unread, `(assigned_
 | `provider_confirmed_at` | DateTime, null | |
 
 Indexes: `(conversation, sent_at)`, `appointment`, `sent_at` where FAILED.
+
+These safety fields prepare the later read/dispatch services; they do not themselves enforce
+revision comparison or timeout handling. A schema downgrade maps UNKNOWN to PENDING with
+`error_code=dispatch_outcome_unknown`, retaining the nonretryable ambiguity marker. Runtime
+dispatch/recovery must honor that marker as well as UNKNOWN; rollback is not a resend instruction.
+
+**MessageFollowUp** (messaging-owned source context for a Journey task)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `message` | OneToOne Message | One follow-up source per message, protected from deletion |
+| `task` | OneToOne journey.FollowUp | Reuse the generic task; no parallel task system |
+| `appointment` | FK Appointment | Appointment captured when the task was created |
+| `reason` | CHANGE_REQUEST, CANCEL_REQUEST, DELIVERY_FAILURE | Historical source reason |
+
+The source command locks Contact before Message/Identity and reuses the Agenda access boundary.
+Matching retries return one task; changed appointment/reason/owner/deadline conflicts. Classification
+and provider outcomes may later change, but do not silently rewrite this captured task context.
+
+**NotificationFollowUp** (messaging-owned failed-notification work)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `job` | OneToOne scheduling.NotificationJob | Protected immutable failure source, including jobs without a Message |
+| `task` | OneToOne journey.FollowUp, null | Existing shared task; NULL until creation succeeds or an eligible owner is available |
+| `due_at` | DateTime | First detected failure + one hour, capped at appointment start; recovery cannot extend it |
+| `error_code` | Char(100), null | Fixed safe operational creation/routing refusal |
+
+created_at records the first durable detection of FAILED. Repeated work preserves
+the source/deadline, including a persisted earlier-start clamp during refused recovery.
+System tasks have no staff creator; active owner routing is
+conversation owner, send requester, then booking creator. Manual and automatic
+Message/Notification sources may share one Journey task. Source creation and DB
+work enqueue are atomic with the failure outcome. UNKNOWN is not a failure.
+Task-related Message writes and notification dispatch take Contact first, using
+NO KEY UPDATE for that initial lock to permit identity-link FK key-share checks.
 
 **MessageEvent** (delivery status from the provider)
 
@@ -361,7 +415,7 @@ Indexes: `received_at` where not PROCESSED, `(campaign, received_at)`, `contact`
 | `action` | CREATE, UPDATE, LINK, UNLINK, MERGE, ANONYMIZE, CONSENT, VIEW_SENSITIVE, EXPORT | |
 | `entity_type` | Char(50) | for example `contacts.contact` |
 | `entity_id` | UUID | |
-| `changes` | JSON | field names with old and new values; 🔒 fields are written as `"[REDACTED]"` |
+| `changes` | JSON | field names with old and new values; 🔒 fields and a contact's name are written as `"[REDACTED]"` |
 | `ip_address` | GenericIP, null | |
 | `occurred_at` | DateTime | |
 
@@ -387,7 +441,7 @@ The background job queue (`django-tasks`) adds its own tables.
 
 ## Open questions (defaults in force until decided)
 
-1. **Which appointment is the first consultation?** Default: the service sets `is_first_consultation` when a card in NOVO_CONTACTO, PENDENCIA or ACOMPANHAMENTO gets an appointment and the contact has no ATTENDED or NO_SHOW appointment; staff can correct it. A replacement after cancellation also qualifies while the card remains PRIMEIRA_CONSULTA_MARCADA, provided no active first consultation or recorded outcome exists.
+1. **Which appointment is the first consultation?** Default: the service sets `is_first_consultation` when a card in NOVO_CONTACTO, PENDENCIA or ACOMPANHAMENTO gets an appointment and the contact has no ATTENDED or NO_SHOW appointment; staff can correct it. It does so when Google has the appointment, through the booking or a later export: a reservation that Google refused, or hasn't confirmed yet, isn't the first, and the next booking can be. A replacement after cancellation also qualifies while the card remains PRIMEIRA_CONSULTA_MARCADA, provided no active first consultation or recorded outcome exists.
 2. **Does "Confirmado" mean booked or confirmed by the patient?** Default: booked and synced. The patient's reply lives in `Message.appointment_reply`.
 3. **Retention of message bodies** (not listed in RGPD §1.2). Default: kept in plain text and anonymized with the contact.
 4. **Budget level for RF-28.** Default: no campaign tables beyond `Campaign` until the client reconfirms.

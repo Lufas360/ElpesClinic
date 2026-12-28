@@ -24,6 +24,14 @@ class LeadSource(models.TextChoices):
     GT_IMPORT = "GT_IMPORT", "Importação GT"
 
 
+class ContactManager(models.Manager):
+    """Leaves the citizen card number in the database unless a query names it: every reading is
+    audited (RNF-09). Where contacts are joined, defer `selectors.private_contact_fields`."""
+
+    def get_queryset(self):
+        return super().get_queryset().defer("citizen_card")
+
+
 class Contact(BaseModel):
     """A person the clinic talks to (RF-01–RF-04). Erasure anonymizes; rows are never deleted."""
 
@@ -50,7 +58,10 @@ class Contact(BaseModel):
     )
     version = models.PositiveIntegerField(default=1)
 
+    objects = ContactManager()
+
     class Meta:
+        base_manager_name = "objects"  # also for a contact reached through another record
         permissions = [("view_citizen_card", "Can see the Cartão de Cidadão number")]
         constraints = [
             models.CheckConstraint(
@@ -106,6 +117,12 @@ class Contact(BaseModel):
             kwargs["update_fields"] = touched
         super().save(*args, **kwargs)
 
+    def refresh_from_db(self, using=None, fields=None, **kwargs):
+        # Django calls this when code reads a column that wasn't loaded.
+        if fields and "citizen_card" in fields:
+            raise ValueError("Only contacts.services.reveal_citizen_card reads the number.")
+        super().refresh_from_db(using=using, fields=fields, **kwargs)
+
     def delete(self, *args, **kwargs):
         raise ValueError("Contacts are never deleted; anonymize them (contacts.services).")
 
@@ -117,6 +134,7 @@ class ConsentRecord(UUIDModel):
         PRIVACY_TERMS = "PRIVACY_TERMS", "Termos de privacidade"
         MARKETING = "MARKETING", "Marketing"
         MESSAGING = "MESSAGING", "Mensagens da clínica"
+        REMINDERS = "REMINDERS", "Lembretes de marcações"
 
     class Decision(models.TextChoices):
         GRANTED = "GRANTED", "Aceite"
@@ -192,6 +210,9 @@ class DuplicateCandidate(UUIDModel):
     contact_b = models.ForeignKey(Contact, on_delete=models.PROTECT, related_name="+")
     reasons = ArrayField(models.CharField(max_length=20, choices=Reason.choices))
     state = models.CharField(max_length=15, choices=State.choices, default=State.OPEN)
+    kept = models.ForeignKey(
+        Contact, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
     decided_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
@@ -204,6 +225,12 @@ class DuplicateCandidate(UUIDModel):
                 name="duplicate_pair_ordered", condition=Q(contact_a__lt=F("contact_b"))
             ),
             models.UniqueConstraint(fields=["contact_a", "contact_b"], name="duplicate_pair_once"),
+            models.CheckConstraint(
+                name="duplicate_merged_keeps_one_of_the_pair",
+                condition=Q(state="MERGED", kept__isnull=False)
+                & (Q(kept=F("contact_a")) | Q(kept=F("contact_b")))
+                | ~Q(state="MERGED") & Q(kept__isnull=True),
+            ),
         ]
         indexes = [
             models.Index(fields=["detected_at"], name="duplicate_open", condition=Q(state="OPEN")),

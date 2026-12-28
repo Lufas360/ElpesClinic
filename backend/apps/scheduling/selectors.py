@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404
 
 from apps.accounts.models import GoogleCalendarSelection
 from apps.contacts.models import Contact
+from apps.contacts.selectors import private_contact_fields
 from apps.core.errors import DomainError
 from apps.integrations import providers
 from apps.integrations.calendar import event_request_key
@@ -31,6 +32,7 @@ def agenda(
             "service",
             "created_by",
         )
+        .defer(*private_contact_fields(path="contact"))
         .filter(starts_at__lt=end, ends_at__gt=start)
         .filter(Q(calendar__is_active=True) | Q(personal_connection__user=user))
     )
@@ -46,6 +48,7 @@ def reconciliation_inventory(*, start: datetime, end: datetime) -> dict:
     calendars = list(Calendar.objects.all().order_by("label", "id"))
     appointments = list(
         Appointment.objects.select_related("calendar", "contact", "service")
+        .defer(*private_contact_fields(path="contact"))
         .filter(calendar__isnull=False, starts_at__lt=end, ends_at__gt=start)
         .order_by("starts_at", "id")
     )
@@ -73,9 +76,11 @@ def reconciliation_inventory(*, start: datetime, end: datetime) -> dict:
 
         if readable and events:
             known_ids = {row.id for row in rows}
-            linked_rows = Appointment.objects.select_related(
-                "calendar", "contact", "service"
-            ).filter(calendar=calendar, google_event_id__in=events)
+            linked_rows = (
+                Appointment.objects.select_related("calendar", "contact", "service")
+                .defer(*private_contact_fields(path="contact"))
+                .filter(calendar=calendar, google_event_id__in=events)
+            )
             rows.extend(row for row in linked_rows if row.id not in known_ids)
 
         linked_ids = {row.google_event_id for row in rows if row.google_event_id}
@@ -227,8 +232,19 @@ def _linked_event_status(row: Appointment, event) -> str:
     return "MATCHED"
 
 
-def contact_appointments(*, contact_id: UUID) -> QuerySet[Appointment]:
-    return Appointment.objects.filter(contact_id=contact_id).order_by("starts_at", "id")
+def _visible_to(user) -> Q:
+    """Clinic appointments are everyone's; one in a personal Google calendar is only its owner's."""
+    return Q(calendar__isnull=False) | Q(personal_connection__user=user)
+
+
+def contact_appointments(*, contact_id: UUID, user) -> QuerySet[Appointment]:
+    """One contact's appointments that this staff member may see, earliest first."""
+    return (
+        Appointment.objects.filter(_visible_to(user), contact_id=contact_id)
+        .select_related("contact__journey_card", "calendar", "service", "created_by")
+        .defer(*private_contact_fields(path="contact"))
+        .order_by("starts_at", "id")
+    )
 
 
 def due_notifications(*, now: datetime) -> QuerySet[NotificationJob]:
@@ -241,10 +257,7 @@ def active_calendars() -> QuerySet[Calendar]:
 
 
 def get_appointment(*, appointment_id: UUID, user) -> Appointment:
-    return get_object_or_404(
-        Appointment.objects.filter(Q(calendar__isnull=False) | Q(personal_connection__user=user)),
-        id=appointment_id,
-    )
+    return get_object_or_404(Appointment.objects.filter(_visible_to(user)), id=appointment_id)
 
 
 def agenda_options(*, user) -> dict:

@@ -164,3 +164,16 @@ def test_duplicate_pairs_are_ordered_and_unique():
         DuplicateCandidate.objects.create(contact_a=first, contact_b=second, reasons=["EMAIL"])
     with pytest.raises(IntegrityError):
         DuplicateCandidate.objects.create(contact_a=second, contact_b=first, reasons=["NAME"])
+
+
+@pytest.mark.parametrize(
+    ("state", "kept"), [("MERGED", None), ("MERGED", "another"), ("OPEN", "one of them")]
+)
+def test_only_a_merged_pair_names_the_one_that_stayed_and_always_does(state, kept):
+    first, second = sorted([make_contact(), make_contact()], key=lambda c: str(c.id))
+    who = {None: None, "another": make_contact(), "one of them": first}[kept]
+
+    with pytest.raises(IntegrityError, match="duplicate_merged_keeps_one_of_the_pair"):
+        DuplicateCandidate.objects.create(
+            contact_a=first, contact_b=second, reasons=["PHONE"], state=state, kept=who
+        )

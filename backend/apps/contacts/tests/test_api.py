@@ -55,12 +55,6 @@ def test_only_admins_may_reveal_the_citizen_card(staff_client, contact):
     assert response.status_code == 403
 
 
-def test_admins_reach_the_audited_reveal_which_is_501_until_built(admin_client, contact):
-    response = admin_client.post(f"/api/v1/contacts/{contact.id}/citizen-card")
-
-    assert response.status_code == 501
-
-
 def test_invalid_phone_is_a_field_error(staff_client):
     response = staff_client.post(
         "/api/v1/contacts", {"display_name": "Rui", "phone": "12"}, content_type="application/json"
@@ -68,23 +62,6 @@ def test_invalid_phone_is_a_field_error(staff_client):
 
     assert response.status_code == 400
     assert "phone" in response.json()["error"]["details"]
-
-
-@pytest.mark.parametrize(
-    ("method", "path", "body"),
-    [
-        ("get", "/api/v1/contacts", None),
-        ("patch", "/api/v1/contacts/{id}", {"version": 1, "display_name": "Rui"}),
-        ("get", "/api/v1/duplicates", None),
-    ],
-)
-def test_unbuilt_operations_answer_501(staff_client, contact, method, path, body):
-    response = getattr(staff_client, method)(
-        path.format(id=contact.id), body, content_type="application/json"
-    )
-
-    assert response.status_code == 501
-    assert response.json()["error"]["code"] == "not_implemented"
 
 
 def test_consents_list_is_built(staff_client, contact):

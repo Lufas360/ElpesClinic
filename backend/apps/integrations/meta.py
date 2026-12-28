@@ -14,12 +14,333 @@ import hmac
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from enum import StrEnum
 from functools import partial
 from typing import Protocol
 
 from .errors import ProviderNotFound, ProviderRejected
 
 CUSTOMER_WINDOW = timedelta(hours=24)
+
+
+class InstagramAccountType(StrEnum):
+    PROFESSIONAL = "PROFESSIONAL"
+    CONSUMER = "CONSUMER"
+
+
+class InstagramMessagePermission(StrEnum):
+    GRANTED = "GRANTED"
+    MISSING = "MISSING"
+    REVOKED = "REVOKED"
+
+
+class InstagramLoginRoute(StrEnum):
+    INSTAGRAM_LOGIN = "INSTAGRAM_LOGIN"
+    FACEBOOK_LOGIN = "FACEBOOK_LOGIN"
+
+
+class InstagramAdditionalPermission(StrEnum):
+    BASIC_PROFILE = "BASIC_PROFILE"
+    MANAGE_COMMENTS = "MANAGE_COMMENTS"
+
+
+class InstagramValidationMode(StrEnum):
+    MOCK_ONLY = "MOCK_ONLY"
+
+
+class InstagramReadinessReason(StrEnum):
+    PROFESSIONAL_ACCOUNT_REQUIRED = "PROFESSIONAL_ACCOUNT_REQUIRED"
+    MESSAGE_PERMISSION_MISSING = "MESSAGE_PERMISSION_MISSING"
+    MESSAGE_PERMISSION_REVOKED = "MESSAGE_PERMISSION_REVOKED"
+
+
+class InstagramAction(StrEnum):
+    TEXT_REPLY = "TEXT_REPLY"
+    MEDIA_REPLY = "MEDIA_REPLY"
+
+
+class InstagramReplyDecision(StrEnum):
+    ALLOWED = "ALLOWED"
+    ACCESS_UNAVAILABLE = "ACCESS_UNAVAILABLE"
+    RECIPIENT_INITIATION_REQUIRED = "RECIPIENT_INITIATION_REQUIRED"
+    REPLY_WINDOW_EXPIRED = "REPLY_WINDOW_EXPIRED"
+    INVALID_INBOUND_TIMESTAMP = "INVALID_INBOUND_TIMESTAMP"
+    UNSUPPORTED_ACTION = "UNSUPPORTED_ACTION"
+
+
+class InstagramHistoryAvailability(StrEnum):
+    PARTIAL = "PARTIAL"
+    UNAVAILABLE = "UNAVAILABLE"
+
+
+class MessengerPageAvailability(StrEnum):
+    SELECTED = "SELECTED"
+    MISSING = "MISSING"
+
+
+class MessengerMessagePermission(StrEnum):
+    GRANTED = "GRANTED"
+    MISSING = "MISSING"
+    REVOKED = "REVOKED"
+
+
+class MessengerLoginRoute(StrEnum):
+    FACEBOOK_LOGIN = "FACEBOOK_LOGIN"
+    BUSINESS_LOGIN = "BUSINESS_LOGIN"
+
+
+class MessengerAdditionalPermission(StrEnum):
+    MANAGE_COMMENTS = "MANAGE_COMMENTS"
+    POST_PUBLISHING = "POST_PUBLISHING"
+
+
+class MessengerValidationMode(StrEnum):
+    MOCK_ONLY = "MOCK_ONLY"
+
+
+class MessengerReadinessReason(StrEnum):
+    PAGE_REQUIRED = "PAGE_REQUIRED"
+    MESSAGE_PERMISSION_MISSING = "MESSAGE_PERMISSION_MISSING"
+    MESSAGE_PERMISSION_REVOKED = "MESSAGE_PERMISSION_REVOKED"
+
+
+class MessengerAction(StrEnum):
+    TEXT_REPLY = "TEXT_REPLY"
+    MEDIA_REPLY = "MEDIA_REPLY"
+
+
+class MessengerReplyDecision(StrEnum):
+    ALLOWED = "ALLOWED"
+    ACCESS_UNAVAILABLE = "ACCESS_UNAVAILABLE"
+    RECIPIENT_INITIATION_REQUIRED = "RECIPIENT_INITIATION_REQUIRED"
+    REPLY_WINDOW_EXPIRED = "REPLY_WINDOW_EXPIRED"
+    INVALID_INBOUND_TIMESTAMP = "INVALID_INBOUND_TIMESTAMP"
+    UNSUPPORTED_ACTION = "UNSUPPORTED_ACTION"
+
+
+class MessengerReplyRejected(ProviderRejected):
+    """A stable mock-policy refusal for a Messenger Page text reply."""
+
+    def __init__(self, reason: MessengerReadinessReason | MessengerReplyDecision):
+        self.code = f"messenger_{reason.lower()}"
+        super().__init__(self.code)
+
+
+@dataclass(frozen=True)
+class MessengerRoutePermission:
+    login_route: MessengerLoginRoute
+    message_permission: MessengerMessagePermission
+
+
+@dataclass(frozen=True)
+class MessengerAccessProfile:
+    """Declared mock Page facts; they are not evidence of a real Meta connection."""
+
+    page_availability: MessengerPageAvailability
+    message_permission: MessengerMessagePermission
+    additional_permissions: frozenset[MessengerAdditionalPermission] = frozenset()
+    selected_login_route: MessengerLoginRoute = MessengerLoginRoute.FACEBOOK_LOGIN
+    route_permissions: tuple[MessengerRoutePermission, ...] = ()
+
+    def selected_message_permission(self) -> MessengerMessagePermission:
+        if not self.route_permissions:
+            return self.message_permission
+        selected = [
+            route_permission.message_permission
+            for route_permission in self.route_permissions
+            if route_permission.login_route == self.selected_login_route
+        ]
+        if len(selected) == 1:
+            return selected[0]
+        if MessengerMessagePermission.REVOKED in selected:
+            return MessengerMessagePermission.REVOKED
+        return MessengerMessagePermission.MISSING
+
+
+@dataclass(frozen=True)
+class MessengerReadiness:
+    text_inbound_available: bool
+    text_reply_available: bool
+    validation_mode: MessengerValidationMode
+    reason: MessengerReadinessReason | None
+
+
+@dataclass(frozen=True)
+class MessengerInbound:
+    page_id: str
+    participant_id: str
+    sent_at: datetime
+
+
+@dataclass(frozen=True)
+class MessengerReplyRequest:
+    readiness: MessengerReadiness
+    page_id: str
+    participant_id: str
+    inbounds: list[MessengerInbound]
+    action: MessengerAction
+    evaluated_at: datetime
+
+
+@dataclass(frozen=True)
+class MessengerReplyEvaluation:
+    decision: MessengerReplyDecision
+    connection_available: bool
+    readiness_reason: MessengerReadinessReason | None
+
+
+def evaluate_messenger_readiness(profile: MessengerAccessProfile) -> MessengerReadiness:
+    """Evaluate a selected mock Page route without contacting Meta."""
+    if profile.page_availability != MessengerPageAvailability.SELECTED:
+        reason = MessengerReadinessReason.PAGE_REQUIRED
+    elif profile.selected_message_permission() == MessengerMessagePermission.MISSING:
+        reason = MessengerReadinessReason.MESSAGE_PERMISSION_MISSING
+    elif profile.selected_message_permission() == MessengerMessagePermission.REVOKED:
+        reason = MessengerReadinessReason.MESSAGE_PERMISSION_REVOKED
+    else:
+        return MessengerReadiness(True, True, MessengerValidationMode.MOCK_ONLY, None)
+    return MessengerReadiness(False, False, MessengerValidationMode.MOCK_ONLY, reason)
+
+
+def evaluate_messenger_reply(request: MessengerReplyRequest) -> MessengerReplyEvaluation:
+    """Apply mock reply policy only to inbound activity from the selected Page participant pair."""
+    if not request.readiness.text_reply_available:
+        return MessengerReplyEvaluation(
+            MessengerReplyDecision.ACCESS_UNAVAILABLE, False, request.readiness.reason
+        )
+    if request.action != MessengerAction.TEXT_REPLY:
+        return MessengerReplyEvaluation(MessengerReplyDecision.UNSUPPORTED_ACTION, True, None)
+    matching_inbounds = [
+        inbound.sent_at
+        for inbound in request.inbounds
+        if inbound.page_id == request.page_id and inbound.participant_id == request.participant_id
+    ]
+    if any(inbound_at > request.evaluated_at for inbound_at in matching_inbounds):
+        return MessengerReplyEvaluation(
+            MessengerReplyDecision.INVALID_INBOUND_TIMESTAMP, True, None
+        )
+    if not matching_inbounds:
+        return MessengerReplyEvaluation(
+            MessengerReplyDecision.RECIPIENT_INITIATION_REQUIRED, True, None
+        )
+    if max(matching_inbounds) + CUSTOMER_WINDOW < request.evaluated_at:
+        return MessengerReplyEvaluation(MessengerReplyDecision.REPLY_WINDOW_EXPIRED, True, None)
+    return MessengerReplyEvaluation(MessengerReplyDecision.ALLOWED, True, None)
+
+
+@dataclass(frozen=True)
+class InstagramRoutePermission:
+    login_route: InstagramLoginRoute
+    message_permission: InstagramMessagePermission
+
+
+class InstagramReplyRejected(ProviderRejected):
+    """A safe, stable mock-policy refusal that callers may persist or display."""
+
+    def __init__(self, reason: InstagramReadinessReason | InstagramReplyDecision):
+        self.code = f"instagram_{reason.lower()}"
+        super().__init__(self.code)
+
+
+@dataclass(frozen=True)
+class InstagramAccessProfile:
+    """Declared mock account facts, never proof of a real Meta connection."""
+
+    account_type: InstagramAccountType
+    message_permission: InstagramMessagePermission
+    additional_permissions: frozenset[InstagramAdditionalPermission] = frozenset()
+    selected_login_route: InstagramLoginRoute = InstagramLoginRoute.INSTAGRAM_LOGIN
+    route_permissions: tuple[InstagramRoutePermission, ...] = ()
+
+    def selected_message_permission(self) -> InstagramMessagePermission:
+        """Return the selected login route's grant, never a grant from another route."""
+        if not self.route_permissions:
+            return self.message_permission
+        selected = [
+            route_permission.message_permission
+            for route_permission in self.route_permissions
+            if route_permission.login_route == self.selected_login_route
+        ]
+        if len(selected) == 1:
+            return selected[0]
+        if InstagramMessagePermission.REVOKED in selected:
+            return InstagramMessagePermission.REVOKED
+        return InstagramMessagePermission.MISSING
+
+
+@dataclass(frozen=True)
+class InstagramReadiness:
+    text_inbound_available: bool
+    text_reply_available: bool
+    validation_mode: InstagramValidationMode
+    reason: InstagramReadinessReason | None
+
+
+@dataclass(frozen=True)
+class InstagramReplyRequest:
+    readiness: InstagramReadiness
+    qualifying_inbound_at: list[datetime]
+    action: InstagramAction
+    evaluated_at: datetime
+
+
+@dataclass(frozen=True)
+class InstagramReplyEvaluation:
+    decision: InstagramReplyDecision
+    connection_available: bool
+    readiness_reason: InstagramReadinessReason | None
+
+
+@dataclass(frozen=True)
+class InstagramHistoryReport:
+    provider_history_available: bool
+    complete: bool
+    gap_declared: bool
+
+
+def evaluate_instagram_readiness(profile: InstagramAccessProfile) -> InstagramReadiness:
+    """Evaluate declared mock-only Instagram access without contacting Meta."""
+    if profile.account_type != InstagramAccountType.PROFESSIONAL:
+        reason = InstagramReadinessReason.PROFESSIONAL_ACCOUNT_REQUIRED
+    elif profile.selected_message_permission() == InstagramMessagePermission.MISSING:
+        reason = InstagramReadinessReason.MESSAGE_PERMISSION_MISSING
+    elif profile.selected_message_permission() == InstagramMessagePermission.REVOKED:
+        reason = InstagramReadinessReason.MESSAGE_PERMISSION_REVOKED
+    else:
+        return InstagramReadiness(True, True, InstagramValidationMode.MOCK_ONLY, None)
+    return InstagramReadiness(False, False, InstagramValidationMode.MOCK_ONLY, reason)
+
+
+def evaluate_instagram_reply(request: InstagramReplyRequest) -> InstagramReplyEvaluation:
+    """Apply the deterministic mock text-reply policy for one Instagram participant."""
+    readiness = request.readiness
+    if not readiness.text_reply_available:
+        return InstagramReplyEvaluation(
+            InstagramReplyDecision.ACCESS_UNAVAILABLE, False, readiness.reason
+        )
+    if request.action != InstagramAction.TEXT_REPLY:
+        return InstagramReplyEvaluation(InstagramReplyDecision.UNSUPPORTED_ACTION, True, None)
+    if any(inbound_at > request.evaluated_at for inbound_at in request.qualifying_inbound_at):
+        return InstagramReplyEvaluation(
+            InstagramReplyDecision.INVALID_INBOUND_TIMESTAMP, True, None
+        )
+    if not request.qualifying_inbound_at:
+        return InstagramReplyEvaluation(
+            InstagramReplyDecision.RECIPIENT_INITIATION_REQUIRED, True, None
+        )
+    latest_inbound = max(request.qualifying_inbound_at)
+    if latest_inbound + CUSTOMER_WINDOW < request.evaluated_at:
+        return InstagramReplyEvaluation(InstagramReplyDecision.REPLY_WINDOW_EXPIRED, True, None)
+    return InstagramReplyEvaluation(InstagramReplyDecision.ALLOWED, True, None)
+
+
+def report_instagram_history(availability: InstagramHistoryAvailability) -> InstagramHistoryReport:
+    """State provider-history gaps explicitly; local retained history is unaffected."""
+    return InstagramHistoryReport(
+        provider_history_available=availability == InstagramHistoryAvailability.PARTIAL,
+        complete=False,
+        gap_declared=True,
+    )
 
 
 def verify_signature(*, body: bytes, header: str | None, app_secret: str) -> bool:
@@ -143,6 +464,11 @@ def _each(items, build) -> list:
         except (KeyError, TypeError, ValueError, AttributeError, OverflowError, OSError):
             continue
     return events
+
+
+def _nonempty_identifier(value: object) -> bool:
+    """Provider identifiers are opaque strings, but a blank string is never an identity."""
+    return isinstance(value, str) and bool(value.strip())
 
 
 def parse_whatsapp(payload: dict) -> list[InboundMessage | StatusUpdate]:
@@ -342,12 +668,12 @@ def _parse_messaging_object(
     return events
 
 
-def parse_instagram(payload: dict) -> list[InboundMessage | StatusUpdate]:
+def parse_live_instagram(payload: dict) -> list[InboundMessage | StatusUpdate]:
     """Normalizes an Instagram Messaging webhook (`object="instagram"`)."""
     return _parse_messaging_object(payload, expected_object="instagram")
 
 
-def parse_messenger(payload: dict) -> list[InboundMessage | StatusUpdate]:
+def parse_live_messenger(payload: dict) -> list[InboundMessage | StatusUpdate]:
     """Normalizes a Facebook Messenger webhook (`object="page"`, `messaging[]` only; ignores
     non-messaging Page changes such as `leadgen`)."""
     return _parse_messaging_object(payload, expected_object="page")
@@ -359,10 +685,130 @@ def parse_meta_webhook(
     if provider == "WHATSAPP":
         return parse_whatsapp(payload)
     if provider == "INSTAGRAM":
-        return parse_instagram(payload)
+        return parse_live_instagram(payload)
     if provider == "MESSENGER":
-        return parse_messenger(payload)
-    return parse_whatsapp(payload) or parse_instagram(payload) or parse_messenger(payload)
+        return parse_live_messenger(payload)
+    return parse_whatsapp(payload) or parse_live_instagram(payload) or parse_live_messenger(payload)
+
+
+def _instagram_inbound(account_id: str, received_at: datetime, item: dict) -> InboundMessage | None:
+    """Normalize one deliberately small mock Instagram Messaging event.
+
+    The mock contract accepts inbound text only.  Echoes are confirmations of an outbound
+    write, not a second inbound message; unsupported content becomes an inert placeholder and
+    never persists its raw provider payload.
+    """
+    if item.get("message", {}).get("is_echo"):
+        return None
+    sender = item["sender"]
+    message = item["message"]
+    sender_id = sender["id"]
+    message_id = message["mid"]
+    if not _nonempty_identifier(sender_id) or not _nonempty_identifier(message_id):
+        return None
+    sent_at = datetime.fromtimestamp(int(item["timestamp"]) / 1000, tz=UTC)
+    if sent_at > received_at:
+        return None
+    text = message.get("text")
+    sender_name = sender.get("username", "")
+    if not isinstance(sender_name, str):
+        sender_name = ""
+    if isinstance(text, str):
+        return InboundMessage(
+            account_id=account_id,
+            sender_id=sender_id,
+            provider_message_id=message_id,
+            sent_at=sent_at,
+            kind="TEXT",
+            body=text,
+            sender_name=sender_name,
+        )
+    return InboundMessage(
+        account_id=account_id,
+        sender_id=sender_id,
+        provider_message_id=message_id,
+        sent_at=sent_at,
+        kind="UNSUPPORTED",
+        body="Conteúdo não suportado.",
+        sender_name=sender_name,
+    )
+
+
+def parse_instagram(payload: dict, *, received_at: datetime | None = None) -> list[InboundMessage]:
+    """Normalize the mock Instagram inbound shape without any live Meta integration.
+
+    `entry.id` is the configured professional account and `sender.id` is the stable,
+    provider-scoped participant identifier.  A username is presentation metadata only.
+    """
+    if not isinstance(payload, dict) or payload.get("object") != "instagram":
+        return []
+    events: list[InboundMessage] = []
+    received_at = received_at or datetime.now(UTC)
+    for entry in _each(payload.get("entry"), lambda entry: entry):
+        account_id = entry.get("id") if isinstance(entry, dict) else None
+        if not _nonempty_identifier(account_id):
+            continue
+        events += _each(
+            entry.get("messaging"), partial(_instagram_inbound, account_id, received_at)
+        )
+    return events
+
+
+def _messenger_inbound(account_id: str, received_at: datetime, item: dict) -> InboundMessage | None:
+    """Normalize one deliberately small mock Messenger Page event."""
+    if item.get("message", {}).get("is_echo"):
+        return None
+    recipient = item.get("recipient")
+    if not isinstance(recipient, dict) or recipient.get("id") != account_id:
+        return None
+    sender = item["sender"]
+    message = item["message"]
+    sender_id = sender["id"]
+    message_id = message["mid"]
+    if not _nonempty_identifier(sender_id) or not _nonempty_identifier(message_id):
+        return None
+    sent_at = datetime.fromtimestamp(int(item["timestamp"]) / 1000, tz=UTC)
+    if sent_at > received_at:
+        return None
+    text = message.get("text")
+    sender_name = sender.get("name", "")
+    if not isinstance(sender_name, str):
+        sender_name = ""
+    if isinstance(text, str):
+        return InboundMessage(
+            account_id=account_id,
+            sender_id=sender_id,
+            provider_message_id=message_id,
+            sent_at=sent_at,
+            kind="TEXT",
+            body=text,
+            sender_name=sender_name,
+        )
+    return InboundMessage(
+        account_id=account_id,
+        sender_id=sender_id,
+        provider_message_id=message_id,
+        sent_at=sent_at,
+        kind="UNSUPPORTED",
+        body="Conteúdo não suportado.",
+        sender_name=sender_name,
+    )
+
+
+def parse_messenger(payload: dict, *, received_at: datetime | None = None) -> list[InboundMessage]:
+    """Normalize the mock Page-scoped Messenger shape without a live Meta connection."""
+    if not isinstance(payload, dict) or payload.get("object") != "page":
+        return []
+    events: list[InboundMessage] = []
+    received_at = received_at or datetime.now(UTC)
+    for entry in _each(payload.get("entry"), lambda entry: entry):
+        account_id = entry.get("id") if isinstance(entry, dict) else None
+        if not _nonempty_identifier(account_id):
+            continue
+        events += _each(
+            entry.get("messaging"), partial(_messenger_inbound, account_id, received_at)
+        )
+    return events
 
 
 class MessagingProvider(Protocol):
@@ -441,7 +887,118 @@ class FakeMessaging:
     def send_template(
         self, *, account_id, recipient_id, template_name, language, parameters, request_key
     ):
-        return self._send(request_key, {"to": recipient_id, "template": template_name})
+        return self._send(
+            request_key,
+            {
+                "to": recipient_id,
+                "template": template_name,
+                "language": language,
+                "parameters": list(parameters),
+            },
+        )
+
+
+class FakeInstagramMessaging(FakeMessaging):
+    """Dedicated mock-only Instagram adapter; no live Meta client or network call exists."""
+
+    def __init__(
+        self,
+        now=lambda: datetime.now(UTC),
+        access_profile: InstagramAccessProfile | None = None,
+        history_availability: InstagramHistoryAvailability = (
+            InstagramHistoryAvailability.UNAVAILABLE
+        ),
+    ):
+        super().__init__(now=now)
+        self.access_profile = access_profile or InstagramAccessProfile(
+            account_type=InstagramAccountType.PROFESSIONAL,
+            message_permission=InstagramMessagePermission.GRANTED,
+        )
+        self.history_availability = history_availability
+
+    def readiness(self) -> InstagramReadiness:
+        return evaluate_instagram_readiness(self.access_profile)
+
+    def history_report(self) -> InstagramHistoryReport:
+        return report_instagram_history(self.history_availability)
+
+    def parse_webhook(self, payload, *, provider: str | None = None):
+        if provider not in (None, "INSTAGRAM") or not self.readiness().text_inbound_available:
+            return []
+        return parse_instagram(payload, received_at=self.now())
+
+    def send_text(self, *, last_inbound_at, **kwargs):
+        request_key = kwargs["request_key"]
+        if request_key in self.sent:
+            return self.sent[request_key]
+        evaluation = evaluate_instagram_reply(
+            InstagramReplyRequest(
+                readiness=self.readiness(),
+                qualifying_inbound_at=[] if last_inbound_at is None else [last_inbound_at],
+                action=InstagramAction.TEXT_REPLY,
+                evaluated_at=self.now(),
+            )
+        )
+        if evaluation.decision != InstagramReplyDecision.ALLOWED:
+            raise InstagramReplyRejected(evaluation.readiness_reason or evaluation.decision)
+        return self._send(request_key, {"to": kwargs["recipient_id"], "body": kwargs["body"]})
+
+    def send_template(self, **kwargs):
+        raise InstagramReplyRejected(InstagramReplyDecision.UNSUPPORTED_ACTION)
+
+
+class FakeMessengerMessaging(FakeMessaging):
+    """Dedicated mock Page adapter; it never makes a Meta network request."""
+
+    def __init__(
+        self,
+        now=lambda: datetime.now(UTC),
+        access_profile: MessengerAccessProfile | None = None,
+    ):
+        super().__init__(now=now)
+        self.access_profile = access_profile or MessengerAccessProfile(
+            page_availability=MessengerPageAvailability.SELECTED,
+            message_permission=MessengerMessagePermission.GRANTED,
+        )
+
+    def readiness(self) -> MessengerReadiness:
+        return evaluate_messenger_readiness(self.access_profile)
+
+    def parse_webhook(self, payload, *, provider: str | None = None):
+        if provider not in (None, "MESSENGER") or not self.readiness().text_inbound_available:
+            return []
+        return parse_messenger(payload, received_at=self.now())
+
+    def send_text(self, *, last_inbound_at, **kwargs):
+        request_key = kwargs["request_key"]
+        if request_key in self.sent:
+            return self.sent[request_key]
+        evaluation = evaluate_messenger_reply(
+            MessengerReplyRequest(
+                readiness=self.readiness(),
+                page_id=kwargs["account_id"],
+                participant_id=kwargs["recipient_id"],
+                inbounds=(
+                    []
+                    if last_inbound_at is None
+                    else [
+                        MessengerInbound(
+                            page_id=kwargs["account_id"],
+                            participant_id=kwargs["recipient_id"],
+                            sent_at=last_inbound_at,
+                        )
+                    ]
+                ),
+                action=MessengerAction.TEXT_REPLY,
+                evaluated_at=self.now(),
+            )
+        )
+        if evaluation.decision is not MessengerReplyDecision.ALLOWED:
+            raise MessengerReplyRejected(evaluation.readiness_reason or evaluation.decision)
+        return self._send(request_key, {"to": kwargs["recipient_id"], "body": kwargs["body"]})
+
+    def send_template(self, **kwargs):
+        raise MessengerReplyRejected(MessengerReplyDecision.UNSUPPORTED_ACTION)
 
 
 class FakeLeads:

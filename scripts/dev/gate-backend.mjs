@@ -32,7 +32,7 @@ step('uv', ['run', '--frozen', 'ruff', 'check', '.']);
 step('uv', ['run', '--frozen', 'ruff', 'format', '--check', '.']);
 step('uv', manage('check', '--fail-level', 'WARNING'));
 step('uv', manage('makemigrations', '--check', '--dry-run'));
-step('uv', ['run', '--frozen', 'pytest', '-q']);
+step('uv', ['run', '--frozen', 'python', '-m', 'pytest', '-q']);
 
 // Regenerate and validate the API contract (warnings fail) when the project has one (R-ARCH-API).
 const scripts = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts ?? {};

@@ -3,7 +3,6 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.contacts import selectors as contacts
 from apps.core.api.serializers import VersionedSerializer
 from apps.core.api.views import PAGE_PARAMETERS, ListAPIView, paginated
 from apps.journey import selectors, services
@@ -13,10 +12,10 @@ from .serializers import (
     CardSerializer,
     CardUpdateSerializer,
     ClinicServiceSerializer,
+    FollowUpQuerySerializer,
     FollowUpSerializer,
     MoveCardSerializer,
     NoteSerializer,
-    OwnerQuerySerializer,
     StageHistorySerializer,
 )
 
@@ -91,32 +90,33 @@ class NoteListView(ListAPIView):
         operation_id="contact_notes_list",
     )
     def get(self, request, contact_id):
-        contact = contacts.get_contact(contact_id=contact_id)  # 404 for unknown contacts
         return self.paginate(
-            request, selectors.contact_notes(contact_id=contact.id), NoteSerializer
+            request, selectors.contact_notes(contact_id=contact_id), NoteSerializer
         )
 
     @extend_schema(request=NoteSerializer, responses={201: NoteSerializer})
     def post(self, request, contact_id):
         data = NoteSerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        contact = contacts.get_contact(contact_id=contact_id)
         note = services.add_note(
-            contact_id=contact.id, body=data.validated_data["body"], author=request.user
+            contact_id=contact_id, body=data.validated_data["body"], author=request.user
         )
         return Response(NoteSerializer(note).data, status=status.HTTP_201_CREATED)
 
 
 class FollowUpListView(ListAPIView):
     @extend_schema(
-        parameters=[OwnerQuerySerializer, *PAGE_PARAMETERS],
+        parameters=[FollowUpQuerySerializer, *PAGE_PARAMETERS],
         responses=paginated(FollowUpSerializer),
         operation_id="follow_ups_list",
     )
     def get(self, request):
-        query = OwnerQuerySerializer(data=request.query_params)
+        query = FollowUpQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
-        follow_ups = selectors.due_follow_ups(owner_id=query.validated_data.get("owner"))
+        follow_ups = selectors.due_follow_ups(
+            owner_id=query.validated_data.get("owner"),
+            contact_id=query.validated_data.get("contact"),
+        )
         return self.paginate(request, follow_ups, FollowUpSerializer)
 
     @extend_schema(request=FollowUpSerializer, responses={201: FollowUpSerializer})

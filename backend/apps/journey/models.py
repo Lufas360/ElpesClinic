@@ -67,6 +67,7 @@ class StageHistory(UUIDModel):
         LEAD_INTAKE = "LEAD_INTAKE", "Entrada de lead"
         ATTENDANCE = "ATTENDANCE", "Presença na consulta"
         IMPORT = "IMPORT", "Importação"
+        MERGE = "MERGE", "Fusão de contactos"
 
     card = models.ForeignKey(JourneyCard, on_delete=models.PROTECT, related_name="history")
     card_version = models.PositiveIntegerField()
@@ -130,7 +131,7 @@ class FollowUp(BaseModel):
     state = models.CharField(max_length=10, choices=State.choices, default=State.OPEN)
     completed_at = models.DateTimeField(null=True, blank=True)
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
     version = models.PositiveIntegerField(default=1)
 

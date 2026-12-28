@@ -10,6 +10,14 @@ class MeSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class StaffMemberSerializer(serializers.ModelSerializer):
+    display_name = serializers.CharField(source="__str__", read_only=True)
+
+    class Meta:
+        model = User
+        fields = ["id", "display_name"]
+
+
 class GoogleConnectionStatusSerializer(serializers.Serializer):
     state = serializers.ChoiceField(
         choices=["DEMO", "DISCONNECTED", "CONNECTED", "RECONNECT_REQUIRED"]

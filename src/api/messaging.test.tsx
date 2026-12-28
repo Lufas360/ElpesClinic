@@ -197,7 +197,7 @@ describe('messaging API client', () => {
       }),
     );
 
-    expect((await markConversationRead('conv-1')).unread_count).toBe(0);
+    expect((await markConversationRead('conv-1', { unread_revision: 7 })).unread_count).toBe(0);
     expect((await linkChannelIdentity('id-1', { contact: 'c-1', version: 1 })).link_state).toBe(
       'LINKED',
     );
@@ -208,7 +208,7 @@ describe('messaging API client', () => {
     ).toBe('CONFIRMED');
 
     expect(captured).toEqual([
-      { method: 'POST', url: expect.stringContaining('/api/v1/conversations/conv-1/read'), body: null },
+      { method: 'POST', url: expect.stringContaining('/api/v1/conversations/conv-1/read'), body: { unread_revision: 7 } },
       {
         method: 'POST',
         url: expect.stringContaining('/api/v1/channel-identities/id-1/link'),
@@ -273,7 +273,7 @@ describe('messaging API client', () => {
       </ApiProvider>,
     );
     await waitFor(() => {
-      expect(errorClient.getQueryState(['messaging', 'unread'])?.status).toBe('error');
+      expect(errorClient.getQueryState(['conversations', 'unread'])?.status).toBe('error');
       const links = screen.getAllByRole('link', { name: /Mensagens/ });
       expect(links[0].querySelector('.nav-count')).toBeNull();
     });
@@ -294,7 +294,7 @@ describe('messaging API client', () => {
       return (
         <div>
           <span data-testid="review-count">{review.data?.results.length ?? 0}</span>
-          <button type="button" onClick={() => markRead.mutate('conv-1')}>
+          <button type="button" onClick={() => markRead.mutate({ conversationId: 'conv-1', unreadRevision: 7 })}>
             Marcar lida
           </button>
           <span data-testid="hooks-ready">

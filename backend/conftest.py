@@ -26,8 +26,12 @@ def staff_client(client, staff):
 
 
 @pytest.fixture
-def admin_client(client, db):
-    admin = get_user_model().objects.create_user(username="direcao", role="ADMIN")
+def admin(db):
+    return get_user_model().objects.create_user(username="direcao", role="ADMIN")
+
+
+@pytest.fixture
+def admin_client(client, admin):
     client.force_login(admin)
     return client
 

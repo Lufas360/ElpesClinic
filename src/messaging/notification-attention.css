@@ -1,0 +1,65 @@
+.notification-attention {
+  margin-bottom: 16px;
+  padding: 16px;
+  background: var(--panel);
+}
+
+.notification-attention h2 { font: 600 16px var(--heading); }
+.notification-attention h3 { font-size: 14px; }
+.notification-attention p { margin-top: 6px; }
+
+.notification-attention-controls {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.notification-attention-controls label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.notification-attention-controls select {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+}
+
+.notification-attention-controls select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.notification-attention-counts { display: flex; gap: 16px; flex-wrap: wrap; color: var(--strong); }
+
+.notification-attention-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.notification-attention-list li {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.notification-attention-detail { color: var(--muted); font-size: 12px; }
+.notification-attention .secondary-button { margin-top: 8px; }
+.notification-attention .secondary-button:disabled { cursor: not-allowed; opacity: 0.5; }
+.notification-attention-pagination { flex-wrap: wrap; }
+
+@media (max-width: 700px) {
+  .notification-attention-list { grid-template-columns: minmax(0, 1fr); }
+  .notification-attention-controls label { width: 100%; }
+}

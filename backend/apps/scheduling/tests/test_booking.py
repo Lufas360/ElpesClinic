@@ -1,15 +1,25 @@
 import uuid
 from datetime import UTC, datetime
+from unittest.mock import patch
 
 import pytest
+import time_machine
 from django.contrib.auth import get_user_model
+from django.db import transaction
 
 from apps.accounts.models import GoogleCalendarConnection
+from apps.contacts.models import Contact
+from apps.core.tests.races import finish, in_thread, is_blocked
 from apps.integrations import providers
 from apps.integrations.calendar import FakeCalendar
 from apps.integrations.errors import ProviderUnavailable
-from apps.journey.models import ClinicService
+from apps.journey.models import ClinicService, JourneyCard
 from apps.scheduling.models import Appointment, AppointmentHistory, Calendar
+from apps.scheduling.services import (
+    cancel_appointment,
+    export_backend_appointment,
+    record_attendance,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -236,11 +246,158 @@ def test_booking_moves_first_consultation_once(staff_client, booking, provider, 
     assert contact.journey_card.history.count() == 1
 
 
+@pytest.fixture
+def next_one(booking):
+    return {
+        **booking,
+        "starts_at": "2026-09-28T10:00:00+01:00",
+        "ends_at": "2026-09-28T10:30:00+01:00",
+        "client_request_key": str(uuid.uuid4()),
+    }
+
+
+def test_a_booking_after_a_cancelled_one_is_the_first_and_no_new_step(
+    staff_client, staff, booking, next_one, provider, contact
+):
+    assert post(staff_client, booking).status_code == 201
+    cancelled = Appointment.objects.get()
+    cancel_appointment(appointment=cancelled, expected_version=1, actor=staff)
+
+    assert post(staff_client, next_one).json()["is_first_consultation"]
+
+    (step,) = contact.journey_card.history.all()  # the card was there already
+    assert (step.to_stage, step.appointment) == ("PRIMEIRA_CONSULTA_MARCADA", cancelled)
+
+
+def test_a_booking_google_refused_is_not_the_first_consultation(
+    staff_client, booking, next_one, provider, contact
+):
+    """The next one is, also when the refused one is sent again later."""
+    with patch.object(provider, "create_event", side_effect=ProviderUnavailable()):
+        assert post(staff_client, booking).status_code >= 400
+    assert not Appointment.objects.get().is_first_consultation
+
+    assert post(staff_client, next_one).status_code == 201
+    assert post(staff_client, booking).status_code == 201
+
+    first = Appointment.objects.get(is_first_consultation=True)
+    assert str(first.client_request_key) == next_one["client_request_key"]
+    (step,) = contact.journey_card.history.all()
+    assert (step.to_stage, step.appointment) == ("PRIMEIRA_CONSULTA_MARCADA", first)
+
+
+def export(client, appointment, calendar):
+    return client.post(
+        f"/api/v1/appointments/{appointment.id}/reconciliation/export",
+        {"version": appointment.version, "target_calendar": str(calendar)},
+        content_type="application/json",
+    )
+
+
+def test_a_booking_that_reached_google_by_export_is_the_first_consultation(
+    staff_client, staff, booking, provider, contact
+):
+    with patch.object(provider, "create_event", side_effect=ProviderUnavailable()):
+        assert post(staff_client, booking).status_code >= 400
+
+    exported = export(staff_client, Appointment.objects.get(), booking["calendar"]).json()
+    again = post(staff_client, booking).json()
+
+    assert exported["is_first_consultation"] and again["is_first_consultation"]
+    (step,) = contact.journey_card.history.all()
+    assert (step.to_stage, step.actor) == ("PRIMEIRA_CONSULTA_MARCADA", staff)
+    with time_machine.travel(datetime(2026, 9, 25, 10, tzinfo=UTC), tick=False):
+        record_attendance(
+            appointment=Appointment.objects.get(),
+            attended=True,
+            expected_version=exported["version"],
+            actor=staff,
+        )
+    contact.journey_card.refresh_from_db()
+    assert contact.journey_card.stage == "REALIZADA"
+
+
+def test_exporting_what_google_had_already_marks_nothing(
+    staff_client, staff, booking, provider, contact
+):
+    """An event imported from a calendar the clinic no longer uses."""
+    old = Calendar.objects.create(google_calendar_id="old", label="Antiga", is_active=False)
+    imported = Appointment.objects.create(
+        contact=contact,
+        calendar=old,
+        created_by=staff,
+        starts_at=booking["starts_at"],
+        ends_at=booking["ends_at"],
+        sync_state="SYNCED",
+        google_event_id="fictional-imported-event",
+        client_request_key=uuid.uuid4(),
+    )
+
+    exported = export(staff_client, imported, booking["calendar"]).json()
+
+    assert (exported["calendar"], exported["is_first_consultation"]) == (booking["calendar"], False)
+    assert not contact.journey_card.history.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_an_export_waits_for_the_contact_before_it_holds_the_appointment(
+    staff, booking, provider, contact
+):
+    """As a booking does. Another one of theirs may be about to become the first consultation."""
+    row = Appointment.objects.create(
+        contact=contact,
+        calendar_id=booking["calendar"],
+        created_by=staff,
+        starts_at=datetime(2026, 9, 25, 9, tzinfo=UTC),
+        ends_at=datetime(2026, 9, 25, 10, tzinfo=UTC),
+        sync_state="FAILED",
+        client_request_key=uuid.uuid4(),
+    )
+
+    with transaction.atomic():
+        Contact.objects.select_for_update().get(id=contact.id)
+        thread, pid, outcome = in_thread(
+            lambda: export_backend_appointment(
+                appointment_id=row.id,
+                expected_version=1,
+                target_calendar_id=row.calendar_id,
+                actor=staff,
+            )
+        )
+        assert is_blocked(pid)
+        assert Appointment.objects.select_for_update(nowait=True).get(id=row.id)
+
+    finish(thread)
+    assert outcome[0].is_first_consultation
+
+
+@pytest.mark.parametrize("outcome", ["ATTENDED", "NO_SHOW"])
+def test_someone_who_had_a_consultation_before_books_no_first_one(
+    staff_client, staff, booking, provider, contact, outcome
+):
+    """That one was written in Google and imported, so their card never moved."""
+    Appointment.objects.create(
+        contact=contact,
+        calendar_id=booking["calendar"],
+        created_by=staff,
+        starts_at=datetime(2026, 9, 1, 9, tzinfo=UTC),
+        ends_at=datetime(2026, 9, 1, 10, tzinfo=UTC),
+        state=outcome,
+        sync_state="SYNCED",
+        google_event_id="fictional-imported-event",
+        client_request_key=uuid.uuid4(),
+    )
+
+    assert post(staff_client, booking).status_code == 201
+
+    assert not Appointment.objects.filter(is_first_consultation=True).exists()
+    contact.journey_card.refresh_from_db()
+    assert contact.journey_card.stage == "NOVO_CONTACTO"
+
+
 def test_withdrawn_contact_booking_is_not_a_first_consultation(
     staff_client, booking, provider, contact
 ):
-    from apps.journey.models import JourneyCard
-
     JourneyCard.objects.filter(contact=contact).update(stage="DESISTIU")
     assert post(staff_client, booking).status_code == 201
     assert not Appointment.objects.get().is_first_consultation
