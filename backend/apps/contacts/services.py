@@ -6,9 +6,11 @@ Unbuilt functions raise NotImplementedError (the API answers 501) and name their
 import uuid
 from datetime import datetime
 
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import validate_email
 from django.db import connection, transaction
 from django.db.models import Q
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.accounts.models import User
 from apps.core.crypto import REDACTED, blind_index
@@ -19,6 +21,7 @@ from apps.journey.models import ClinicService, JourneyCard, StageHistory
 
 from . import selectors
 from .models import ConsentRecord, Contact, DuplicateCandidate, LeadSource
+from .normalize import normalize_email, normalize_phone
 
 
 def _lock_identifiers(contact_indexes: list[str]) -> None:
@@ -50,6 +53,12 @@ def create_contact(
             if value
         ]
     )
+    if service_of_interest is not None and not (
+        ClinicService.objects.select_for_update(no_key=True)
+        .filter(pk=service_of_interest.pk, is_active=True)
+        .exists()
+    ):
+        raise DomainError({"code": "service_unavailable", "message": "Serviço indisponível."})
     contact = Contact.objects.create(
         display_name=display_name,
         source=source,
@@ -71,19 +80,36 @@ def create_contact(
 def update_contact(
     *, contact: Contact, expected_version: int, actor: User, changes: dict
 ) -> Contact:
-    """Compare-and-swap update of contact fields; 409 on a stale version. The audit names the
-    fields that changed, never their values: it outlives an erased contact (RF-22). A phone or
-    email someone else has is saved and only flagged (RF-04). Only ADMIN changes the address and
-    the citizen card (rgpd-tecnico.md §2, RNF-09)."""
+    """Compare-and-swap update of contact fields; 409 on a stale version. Phone and email are
+    normalized before locking and comparison. The audit names the fields that changed, never their
+    values: it outlives an erased contact (RF-22). A phone or email someone else has is saved and
+    only flagged (RF-04). Only ADMIN changes the address and the citizen card (rgpd-tecnico.md §2,
+    RNF-09)."""
     if {"address", "citizen_card"} & set(changes) and not actor.is_clinic_admin:
         raise PermissionDenied("Só a administração pode alterar a morada e o Cartão de Cidadão.")
-    if {"phone", "email"} & set(changes):
+    normalized = dict(changes)
+    if "phone" in normalized and normalized["phone"] is not None:
+        phone = normalize_phone(normalized["phone"])
+        if phone is None:
+            raise ValidationError({"phone": "Número de telefone inválido."})
+        normalized["phone"] = phone
+    if "email" in normalized and normalized["email"] is not None:
+        email = normalize_email(normalized["email"])
+        if email is not None:
+            try:
+                validate_email(email)
+            except DjangoValidationError:
+                email = None
+        if email is None:
+            raise ValidationError({"email": "Email inválido."})
+        normalized["email"] = email
+    if {"phone", "email"} & set(normalized):
         # Also what the contact has already: a flag names everything a pair shares, and someone
         # may be giving the other contact just that.
         indexes = [contact.phone_index, contact.email_index]
         for field in ("phone", "email"):
-            if changes.get(field):
-                indexes.append(blind_index(changes[field], purpose=field))
+            if normalized.get(field):
+                indexes.append(blind_index(normalized[field], purpose=field))
         _lock_identifiers([index for index in indexes if index])
     contact = Contact.objects.select_for_update(no_key=True).get(pk=contact.pk)
     require_available(contact=contact)
@@ -92,12 +118,12 @@ def update_contact(
     # The stored citizen card is never read, so a new number always counts as a change (RNF-09).
     changed = [
         field
-        for field, value in changes.items()
+        for field, value in normalized.items()
         if field == "citizen_card" or getattr(contact, field) != value
     ]
     if changed:
         for field in changed:
-            setattr(contact, field, changes[field])
+            setattr(contact, field, normalized[field])
         contact.version += 1
         contact.save(update_fields=[*changed, "version", "updated_at"])
         record_audit(

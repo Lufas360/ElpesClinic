@@ -16,7 +16,13 @@ from rest_framework.exceptions import NotFound, ParseError, PermissionDenied, Va
 from apps.accounts.models import User
 from apps.contacts.models import ConsentRecord, Contact, LeadSource
 from apps.contacts.normalize import normalize_phone
-from apps.contacts.selectors import find_by_phone, get_contact, has_opted_out, has_reminder_opt_out
+from apps.contacts.selectors import (
+    find_by_phone,
+    get_contact,
+    has_opted_out,
+    has_reminder_opt_out,
+    private_contact_fields,
+)
 from apps.contacts.services import create_contact
 from apps.core.errors import ConflictError, DomainError
 from apps.core.models import AuditEvent
@@ -1304,7 +1310,7 @@ def _lock_notification(*, job_id):
     appointment = (
         Appointment.objects.select_for_update(of=("self",), no_key=True)
         .select_related("calendar", "contact")
-        .defer("contact__citizen_card")
+        .defer(*private_contact_fields(path="contact"))
         .get(id=appointment_id)
     )
     job = NotificationJob.objects.select_for_update().get(id=job_id)
@@ -1731,7 +1737,7 @@ def queue_booking_confirmation(
     appointment = (
         Appointment.objects.select_for_update(of=("self",), no_key=True)
         .select_related("calendar", "contact")
-        .defer("contact__citizen_card")
+        .defer(*private_contact_fields(path="contact"))
         .get(id=appointment_id)
     )
     now = timezone.now()
@@ -1787,7 +1793,7 @@ def queue_booking_reminder(
     appointment = (
         Appointment.objects.select_for_update(of=("self",), no_key=True)
         .select_related("calendar", "contact")
-        .defer("contact__citizen_card")
+        .defer(*private_contact_fields(path="contact"))
         .get(id=appointment_id)
     )
     now = timezone.now()

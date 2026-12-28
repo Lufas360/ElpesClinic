@@ -6,7 +6,7 @@ import pytest
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.contacts.models import ANONYMIZED_NAME, Contact, DuplicateCandidate
 from apps.contacts.services import create_contact, reveal_citizen_card, update_contact
@@ -84,7 +84,14 @@ def test_a_field_can_be_cleared(staff_client, contact):
 
 @pytest.mark.parametrize(
     "changes",
-    [{"display_name": " "}, {"phone": "12"}, {"email": "sem-arroba"}, {"address": "x" * 501}],
+    [
+        {"display_name": " "},
+        {"phone": "12"},
+        {"email": "sem-arroba"},
+        {"address": "x" * 501},
+        {"citizen_card": " "},
+        {"citizen_card": "x" * 31},
+    ],
 )
 def test_invalid_values_are_field_errors_and_nothing_is_saved(admin_client, contact, changes):
     response = edit(admin_client, contact, **changes)
@@ -145,9 +152,7 @@ def test_a_contact_that_left_the_list_cannot_be_edited(staff_client, how):
     "field, value, reason",
     [("phone", "+351912345678", "PHONE"), ("email", "ana@example.invalid", "EMAIL")],
 )
-def test_what_someone_else_has_is_saved_and_only_flagged(
-    staff_client, contact, field, value, reason
-):
+def test_what_someone_else_has_is_saved_and_only_flagged(staff_client, field, value, reason):
     first = create_contact(display_name="Ana Fictícia", source="MANUAL", **{field: value})
     other = create_contact(display_name="Outra Fictícia", source="MANUAL")
 
@@ -326,3 +331,45 @@ def test_a_contact_is_loaded_without_its_citizen_card(contact):
     for person in loaded:
         with pytest.raises(ValueError, match="reveal_citizen_card"):
             person.citizen_card  # noqa: B018
+
+
+def test_direct_update_normalizes_and_validates_phone_and_email(contact, staff):
+    other = create_contact(display_name="Outra Fictícia", source="MANUAL", phone="+351912345678")
+
+    unchanged = update_contact(
+        contact=contact,
+        expected_version=1,
+        actor=staff,
+        changes={"phone": "910 000 001"},
+    )
+    assert unchanged.version == 1
+    assert not edits(contact).exists()
+
+    updated = update_contact(
+        contact=contact,
+        expected_version=1,
+        actor=staff,
+        changes={"phone": "912 345 678", "email": " Ana@Example.Invalid "},
+    )
+    assert (updated.phone, updated.email, updated.version) == (
+        "+351912345678",
+        "ana@example.invalid",
+        2,
+    )
+    assert DuplicateCandidate.objects.filter(
+        contact_a_id__in=[contact.id, other.id],
+        contact_b_id__in=[contact.id, other.id],
+        reasons=["PHONE"],
+    ).exists()
+
+    with pytest.raises(ValidationError) as phone_error:
+        update_contact(
+            contact=updated, expected_version=2, actor=staff, changes={"phone": "sem telefone"}
+        )
+    assert "phone" in phone_error.value.detail
+
+    with pytest.raises(ValidationError) as email_error:
+        update_contact(
+            contact=updated, expected_version=2, actor=staff, changes={"email": "sem-arroba"}
+        )
+    assert "email" in email_error.value.detail

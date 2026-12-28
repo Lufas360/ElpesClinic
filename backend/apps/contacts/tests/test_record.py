@@ -7,14 +7,16 @@ from functools import partial
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.db import connection
+from django.db import connection, transaction
+from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from apps.accounts.services import save_google_connection
 from apps.contacts.models import Contact
 from apps.contacts.services import create_contact, update_contact
-from apps.core.tests.races import after_statement, finish, in_thread
+from apps.core.errors import DomainError
+from apps.core.tests.races import after_statement, finish, in_thread, is_blocked
 from apps.journey.models import ClinicService
 from apps.journey.services import assign_owner, move_card
 from apps.messaging.models import ChannelAccount, ChannelIdentity, Conversation, Message
@@ -266,4 +268,48 @@ def test_a_contact_is_created_with_its_interest(staff_client, service):
 
     retired = ClinicService.objects.create(code="antigo", label="Antigo", is_active=False)
     assert "service_of_interest" in create(retired).json()["error"]["details"]
+    with pytest.raises(DomainError) as error:
+        create_contact(display_name="Sem Serviço", source="MANUAL", service_of_interest=retired)
+    assert error.value.detail["code"] == "service_unavailable"
+    assert not Contact.objects.filter(display_name="Sem Serviço").exists()
     assert create(None).status_code == 201  # as the form sends it when nothing is chosen
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_service_retired_while_creating_a_contact_is_refused(staff, service):
+    with transaction.atomic():
+        ClinicService.objects.select_for_update().get(id=service.id)
+
+        def create():
+            client = Client()
+            client.force_login(staff)
+            return client.post(
+                "/api/v1/contacts",
+                {"display_name": "Rui Fictício", "service_of_interest": str(service.id)},
+                content_type="application/json",
+            )
+
+        thread, pid, outcome = in_thread(create)
+        assert is_blocked(pid)
+        ClinicService.objects.filter(id=service.id).update(is_active=False)
+
+    finish(thread)
+    assert outcome[0].status_code == 400
+    assert outcome[0].json()["error"]["code"] == "service_unavailable"
+    assert not Contact.objects.filter(display_name="Rui Fictício").exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_retiring_a_service_waits_for_the_contact_that_chose_it(service):
+    with transaction.atomic():
+        create_contact(display_name="Rui Fictício", source="MANUAL", service_of_interest=service)
+        thread, pid, outcome = in_thread(
+            lambda: ClinicService.objects.filter(id=service.id).update(is_active=False)
+        )
+        assert is_blocked(pid)
+
+    finish(thread)
+    assert outcome == [1]
+    assert Contact.objects.get(display_name="Rui Fictício").journey_card.service_of_interest == (
+        service
+    )
