@@ -184,6 +184,11 @@ def open_duplicates() -> QuerySet[DuplicateCandidate]:
     )
 
 
+def get_contact_ref(*, contact_id: UUID) -> Contact:
+    """Lightweight PK-only existence check when callers don't need contact summaries or activity."""
+    return get_object_or_404(Contact.objects.only("id"), pk=contact_id)
+
+
 def get_contact(*, contact_id: UUID) -> Contact:
     """One contact or 404. Says whether a citizen card is stored without reading it (RNF-09)."""
     contacts = Contact.objects.select_related("campaign").annotate(

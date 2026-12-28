@@ -92,7 +92,7 @@ class CitizenCardView(APIView):
 class ConsentListView(APIView):
     @extend_schema(responses=ConsentSerializer(many=True))
     def get(self, request, contact_id):
-        selectors.get_contact(contact_id=contact_id)  # an unknown one is a 404
+        selectors.get_contact_ref(contact_id=contact_id)  # an unknown one is a 404
         consents = selectors.contact_consents(contact_id=contact_id)
         return Response(ConsentSerializer(consents, many=True).data)
 
@@ -101,7 +101,7 @@ class ConsentListView(APIView):
         data = ConsentSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         consent = services.record_consent(
-            contact=selectors.get_contact(contact_id=contact_id),
+            contact=selectors.get_contact_ref(contact_id=contact_id),
             actor=request.user,
             **data.validated_data,
         )

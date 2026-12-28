@@ -376,3 +376,85 @@ def test_a_booking_that_is_off_moves_no_card(card, refused, reserve):
     upgrade()
 
     assert outcome(card) == (booked, [], NOVO)
+
+
+@pytest.mark.parametrize(("moved_at", "stage"), [(1, MARCADA), (2.5, MARCADA), (2.5, "PENDENCIA")])
+def test_an_old_no_show_after_a_manual_move_returns_to_where_staff_put_it(
+    card, refused, reserve, staff, moved_at, stage
+):
+    """Staff put the card in MARCADA or PENDENCIA, then another booking's old-rule no-show moved it
+    to FALTOU. The upgrade brings it back so the real first consultation works normally."""
+    booked = google_takes(reserve(2), 2)
+    with minute(moved_at):
+        move_card(card=card, to_stage=stage, expected_version=1, actor=staff)
+    google_takes(refused, 3)
+    if stage != MARCADA:
+        old_rule_moves(card, refused)
+    attend(refused, attended=False)
+    card.refresh_from_db()
+    assert card.stage == "FALTOU"
+
+    upgrade()
+    upgrade()
+
+    card.refresh_from_db()
+    assert Appointment.objects.get(is_first_consultation=True) == booked
+    assert card.stage == stage
+    if stage == MARCADA:
+        attend(booked, attended=True)
+        card.refresh_from_db()
+        assert card.stage == REALIZADA
+
+
+@pytest.mark.parametrize(("refused_attended", "expected"), [(False, NOVO), (True, REALIZADA)])
+def test_an_old_no_show_card_recovers_when_the_real_first_consultation_was_cancelled(
+    card, refused, reserve, refused_attended, expected
+):
+    """Another booking's old-rule no-show must not leave the card stuck in FALTOU when the real
+    first consultation was cancelled; someone who actually attended stays in Realizada."""
+    booked = google_takes(reserve(2), 2)
+    google_takes(refused, 3)
+    old_rule_moves(card, refused)
+    attend(refused, attended=refused_attended)
+    cancel(booked, 5)
+
+    upgrade()
+    upgrade()
+
+    card.refresh_from_db()
+    assert Appointment.objects.get(is_first_consultation=True) == booked
+    assert card.stage == expected
+
+
+def test_same_instant_no_show_keeps_first_consultation_mark(card, reserve):
+    """Seeded or frozen-clock records whose CREATED and FALTOU share a timestamp stay marked."""
+    first = google_takes(reserve(1, marked=True), 1)
+    old_rule_moves(card, first)
+    with minute(1):
+        Appointment.objects.filter(id=first.id).update(state="NO_SHOW", version=2)
+        AppointmentHistory.objects.create(
+            appointment=first,
+            appointment_version=2,
+            event_type="ATTENDANCE_RECORDED",
+            starts_at=first.starts_at,
+            ends_at=first.ends_at,
+            state="NO_SHOW",
+            actor=first.created_by,
+        )
+        card.refresh_from_db()
+        card.history.create(
+            card_version=card.version + 1,
+            from_stage=MARCADA,
+            to_stage="FALTOU",
+            source="ATTENDANCE",
+            appointment=first,
+            actor=first.created_by,
+        )
+        JourneyCard.objects.filter(id=card.id).update(
+            stage="FALTOU", version=card.version + 1, stage_entered_at=timezone.now()
+        )
+
+    upgrade()
+    upgrade()
+
+    assert outcome(card) == (first, [MARCADA, "FALTOU"], "FALTOU")
