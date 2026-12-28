@@ -745,15 +745,10 @@ def test_reconciliation_does_not_change_final_or_already_unknown_results(thread)
 
     assert reconcile_interrupted_dispatches(now=NOW) == 0
 
-    assert list(
-        Message.objects.filter(id__in=[message.id for message in messages]).values_list(
-            "state", "error_code"
-        )
-    ) == [
-        ("SENT", "provider_unavailable"),
-        ("FAILED", "provider_unavailable"),
-        ("UNKNOWN", "provider_unavailable"),
-    ]
+    assert {
+        row.id: (row.state, row.error_code)
+        for row in Message.objects.filter(id__in=[message.id for message in messages])
+    } == {message.id: (message.state, message.error_code) for message in messages}
 
 
 def test_dispatch_grace_starts_when_the_request_is_claimed(thread):

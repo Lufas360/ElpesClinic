@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 import pytest
 
@@ -171,6 +172,59 @@ def test_history_pages_are_bounded(staff_client, accounts):
         staff_client.get(f"/api/v1/conversations/{thread.id}/messages", {"page": 9}).status_code
         == 404
     )
+
+
+@pytest.fixture
+def same_second_messages(accounts):
+    thread = conversation(accounts["WHATSAPP"], "fictional-same-second")
+    rows = []
+    for identifier, body, created_at in (
+        (2, "Primeira mensagem fictícia", NOW),
+        (1, "Segunda mensagem fictícia", NOW + timedelta(milliseconds=1)),
+    ):
+        row = Message.objects.create(
+            id=UUID(int=identifier),
+            conversation=thread,
+            channel_account=thread.channel_identity.channel_account,
+            direction="INBOUND",
+            state="RECEIVED",
+            body=body,
+            sent_at=NOW,
+        )
+        Message.objects.filter(pk=row.pk).update(created_at=created_at)
+        rows.append(row)
+    return thread, rows
+
+
+def test_same_second_history_pages_follow_local_creation_order(staff_client, same_second_messages):
+    thread, (older, newer) = same_second_messages
+    path = f"/api/v1/conversations/{thread.id}/messages"
+
+    first = staff_client.get(path, {"page_size": 1})
+    second = staff_client.get(path, {"page_size": 1, "page": 2})
+
+    assert ids(first) == [str(newer.id)]
+    assert ids(second) == [str(older.id)]
+
+
+def test_same_second_preview_matches_the_newest_stored_message(staff_client, same_second_messages):
+    thread, (_, newer) = same_second_messages
+
+    [row] = staff_client.get("/api/v1/conversations").json()["results"]
+
+    assert row["id"] == str(thread.id)
+    assert row["last_message"]["preview"] == newer.body
+
+
+def test_equal_creation_times_keep_a_stable_history_tie_break(staff_client, same_second_messages):
+    thread, rows = same_second_messages
+    Message.objects.filter(conversation=thread).update(created_at=NOW)
+    path = f"/api/v1/conversations/{thread.id}/messages"
+
+    response = staff_client.get(path)
+
+    expected = sorted(rows, key=lambda row: row.id, reverse=True)
+    assert ids(response) == [str(row.id) for row in expected]
 
 
 def test_opening_a_conversation_clears_unread_and_the_badge(staff_client, accounts):
