@@ -33,22 +33,6 @@ def test_unknown_stage_is_rejected(staff_client, contact):
     assert response.status_code == 400
 
 
-@pytest.mark.parametrize(
-    ("method", "path", "body"),
-    [
-        ("get", "/api/v1/journey/board", None),
-        ("post", "/api/v1/journey/cards/{card}/move", {"to_stage": "PENDENCIA", "version": 1}),
-        ("post", "/api/v1/contacts/{contact}/notes", {"body": "Ligar amanhã"}),
-    ],
-)
-def test_unbuilt_journey_operations_answer_501(staff_client, contact, method, path, body):
-    url = path.format(card=contact.journey_card.id, contact=contact.id)
-
-    assert (
-        getattr(staff_client, method)(url, body, content_type="application/json").status_code == 501
-    )
-
-
 def test_journey_requires_sign_in(client):
     assert client.get("/api/v1/journey/board").status_code == 401
 
@@ -60,18 +44,6 @@ def test_notes_list_shows_the_decrypted_body_in_a_paginated_page(staff_client, c
 
     assert page["count"] == 1
     assert page["results"][0]["body"] == "Prefere ser contactada à tarde"
-
-
-def test_changing_the_owner_reaches_its_service_and_is_501_until_built(
-    staff_client, contact, staff
-):
-    response = staff_client.patch(
-        f"/api/v1/journey/cards/{contact.journey_card.id}",
-        {"version": 1, "owner": str(staff.id)},
-        content_type="application/json",
-    )
-
-    assert response.status_code == 501
 
 
 @pytest.mark.parametrize(

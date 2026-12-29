@@ -7,10 +7,12 @@ from .views import (
     GoogleOAuthCallbackView,
     GoogleOAuthStartView,
     MeView,
+    StaffListView,
 )
 
 urlpatterns = [
     path("me", MeView.as_view(), name="me"),
+    path("staff", StaffListView.as_view(), name="staff"),
     path(
         "google-calendar/connection", GoogleConnectionStatusView.as_view(), name="google-connection"
     ),

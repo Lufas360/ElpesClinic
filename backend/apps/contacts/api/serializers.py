@@ -5,6 +5,10 @@ from rest_framework import serializers
 from apps.contacts.models import ConsentRecord, Contact, DuplicateCandidate, LeadSource
 from apps.contacts.normalize import normalize_email, normalize_phone
 from apps.core.api.serializers import VersionedSerializer
+from apps.journey.api.serializers import CardSerializer
+from apps.journey.models import ClinicService, JourneyStage
+from apps.messaging.api.serializers import ConversationSerializer
+from apps.scheduling.api.serializers import AppointmentSerializer
 
 
 class PhoneField(serializers.CharField):
@@ -31,23 +35,44 @@ class EmailField(serializers.CharField):
 
 class ContactSummarySerializer(serializers.ModelSerializer):
     # Encrypted fields show as [REDACTED] unless declared, so exposure is always explicit.
-    phone = serializers.CharField(read_only=True)
-    email = serializers.CharField(read_only=True)
-    stage = serializers.CharField(source="journey_card.stage", read_only=True)
+    phone = serializers.CharField(read_only=True, allow_null=True)
+    email = serializers.CharField(read_only=True, allow_null=True)
+    stage = serializers.ChoiceField(
+        source="journey_card.stage", choices=JourneyStage.choices, read_only=True
+    )
+    service_of_interest = serializers.CharField(
+        source="journey_card.service_of_interest.label",
+        default=None,
+        allow_null=True,
+        read_only=True,
+    )
+    last_activity_at = serializers.DateTimeField(source="last_activity", read_only=True)
 
     class Meta:
         model = Contact
-        fields = ["id", "display_name", "phone", "email", "source", "stage", "last_activity_at"]
+        fields = [
+            "id",
+            "display_name",
+            "phone",
+            "email",
+            "source",
+            "stage",
+            "service_of_interest",
+            "last_activity_at",
+        ]
 
 
 class ContactDetailSerializer(serializers.ModelSerializer):
     """Never includes the Cartão de Cidadão; ADMIN reveals it through its own audited call."""
 
-    phone = serializers.CharField(read_only=True)
-    email = serializers.CharField(read_only=True)
-    address = serializers.CharField(read_only=True)
-    has_citizen_card = serializers.SerializerMethodField()
-    campaign = serializers.CharField(source="campaign.label", default=None, read_only=True)
+    phone = serializers.CharField(read_only=True, allow_null=True)
+    email = serializers.CharField(read_only=True, allow_null=True)
+    address = serializers.CharField(read_only=True, allow_null=True)
+    has_citizen_card = serializers.BooleanField(read_only=True)
+    last_activity_at = serializers.DateTimeField(source="last_activity", read_only=True)
+    campaign = serializers.CharField(
+        source="campaign.label", default=None, allow_null=True, read_only=True
+    )
 
     class Meta:
         model = Contact
@@ -65,9 +90,17 @@ class ContactDetailSerializer(serializers.ModelSerializer):
             "archived_at",
             "version",
         ]
+        read_only_fields = fields
 
-    def get_has_citizen_card(self, contact) -> bool:
-        return contact.citizen_card is not None
+
+class ContactRecordSerializer(serializers.Serializer):
+    """One contact as every page knows them: the same rows the board, the inbox and the agenda
+    show, so opening it anywhere tells the same story."""
+
+    contact = ContactDetailSerializer()
+    card = CardSerializer()
+    conversations = ConversationSerializer(many=True)
+    appointments = AppointmentSerializer(many=True)
 
 
 class ContactSearchSerializer(serializers.Serializer):
@@ -78,6 +111,7 @@ class ContactSearchSerializer(serializers.Serializer):
         max_length=200,
         help_text="Name, phone or email",
     )
+    source = serializers.ChoiceField(choices=LeadSource.choices, required=False)
 
 
 class ContactCreateSerializer(serializers.Serializer):
@@ -85,6 +119,9 @@ class ContactCreateSerializer(serializers.Serializer):
     phone = PhoneField(required=False)
     email = EmailField(required=False)
     source = serializers.ChoiceField(choices=LeadSource.choices, default=LeadSource.MANUAL)
+    service_of_interest = serializers.PrimaryKeyRelatedField(
+        queryset=ClinicService.objects.filter(is_active=True), allow_null=True, required=False
+    )
 
 
 class ContactUpdateSerializer(VersionedSerializer):
@@ -93,7 +130,7 @@ class ContactUpdateSerializer(VersionedSerializer):
     display_name = serializers.CharField(max_length=200, required=False)
     phone = PhoneField(required=False, allow_null=True)
     email = EmailField(required=False, allow_null=True)
-    address = serializers.CharField(required=False, allow_null=True)
+    address = serializers.CharField(required=False, allow_null=True, max_length=500)
     citizen_card = serializers.CharField(required=False, allow_null=True, max_length=30)
 
 

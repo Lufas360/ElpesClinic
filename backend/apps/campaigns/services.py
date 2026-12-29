@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from apps.contacts import services as contacts
 from apps.contacts.models import ConsentRecord, LeadSource
-from apps.core.errors import ConflictError
+from apps.core.errors import ConflictError, DomainError
 from apps.journey.models import ClinicService, StageHistory
 
 from .models import Campaign, LeadSubmission
@@ -143,15 +143,35 @@ def _intake(
         campaign=campaign,
         **utm,
     )
-    contact = contacts.create_contact(
-        display_name=name,
-        source=LeadSource(source),
-        phone=phone,
-        email=email,
-        campaign_id=campaign.id if campaign else None,
-        service_of_interest=service,
-        stage_source=StageHistory.Source.LEAD_INTAKE,
-    )
+    try:
+        contact = contacts.create_contact(
+            display_name=name,
+            source=LeadSource(source),
+            phone=phone,
+            email=email,
+            campaign_id=campaign.id if campaign else None,
+            service_of_interest=service,
+            stage_source=StageHistory.Source.LEAD_INTAKE,
+        )
+    except DomainError as error:
+        if (
+            service is None
+            or not isinstance(error.detail, dict)
+            or str(error.detail.get("code")) != "service_unavailable"
+        ):
+            raise
+        # A service retired after the lookup above must not drop a public lead submission.
+        submission.submitted_service = None
+        submission.save(update_fields=["submitted_service", "updated_at"])
+        contact = contacts.create_contact(
+            display_name=name,
+            source=LeadSource(source),
+            phone=phone,
+            email=email,
+            campaign_id=campaign.id if campaign else None,
+            service_of_interest=None,
+            stage_source=StageHistory.Source.LEAD_INTAKE,
+        )
     consent = {
         "contact": contact,
         "lead_submission_id": submission.id,

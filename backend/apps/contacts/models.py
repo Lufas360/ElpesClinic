@@ -24,6 +24,14 @@ class LeadSource(models.TextChoices):
     GT_IMPORT = "GT_IMPORT", "Importação GT"
 
 
+class ContactManager(models.Manager):
+    """Leaves the citizen card number in the database unless a query names it: every reading is
+    audited (RNF-09). Where contacts are joined, defer `selectors.private_contact_fields`."""
+
+    def get_queryset(self):
+        return super().get_queryset().defer("citizen_card")
+
+
 class Contact(BaseModel):
     """A person the clinic talks to (RF-01–RF-04). Erasure anonymizes; rows are never deleted."""
 
@@ -50,7 +58,10 @@ class Contact(BaseModel):
     )
     version = models.PositiveIntegerField(default=1)
 
+    objects = ContactManager()
+
     class Meta:
+        base_manager_name = "objects"  # also for a contact reached through another record
         permissions = [("view_citizen_card", "Can see the Cartão de Cidadão number")]
         constraints = [
             models.CheckConstraint(
@@ -105,6 +116,12 @@ class Contact(BaseModel):
                 touched.add("email_index")
             kwargs["update_fields"] = touched
         super().save(*args, **kwargs)
+
+    def refresh_from_db(self, using=None, fields=None, **kwargs):
+        # Django calls this when code reads a column that wasn't loaded.
+        if fields and "citizen_card" in fields:
+            raise ValueError("Only contacts.services.reveal_citizen_card reads the number.")
+        super().refresh_from_db(using=using, fields=fields, **kwargs)
 
     def delete(self, *args, **kwargs):
         raise ValueError("Contacts are never deleted; anonymize them (contacts.services).")

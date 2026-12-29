@@ -1,6 +1,5 @@
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
-from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -14,6 +13,7 @@ from .serializers import (
     ConsentSerializer,
     ContactCreateSerializer,
     ContactDetailSerializer,
+    ContactRecordSerializer,
     ContactSearchSerializer,
     ContactSummarySerializer,
     ContactUpdateSerializer,
@@ -31,7 +31,9 @@ class ContactListView(ListAPIView):
     def get(self, request):
         query = ContactSearchSerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
-        contacts = selectors.search_contacts(query=query.validated_data["q"])
+        contacts = selectors.search_contacts(
+            query=query.validated_data["q"], source=query.validated_data.get("source")
+        )
         return self.paginate(request, contacts, ContactSummarySerializer)
 
     @extend_schema(request=ContactCreateSerializer, responses={201: ContactDetailSerializer})
@@ -53,8 +55,6 @@ class ContactDetailView(APIView):
         data.is_valid(raise_exception=True)
         changes = dict(data.validated_data)
         version = changes.pop("version")
-        if "citizen_card" in changes and not request.user.is_clinic_admin:
-            raise PermissionDenied("Só a administração pode alterar o Cartão de Cidadão.")
         contact = services.update_contact(
             contact=selectors.get_contact(contact_id=contact_id),
             expected_version=version,
@@ -62,6 +62,13 @@ class ContactDetailView(APIView):
             changes=changes,
         )
         return Response(ContactDetailSerializer(contact).data)
+
+
+class ContactRecordView(APIView):
+    @extend_schema(responses=ContactRecordSerializer)
+    def get(self, request, contact_id):
+        record = selectors.get_record(contact_id=contact_id, user=request.user)
+        return Response(ContactRecordSerializer(record).data)
 
 
 class CitizenCardView(APIView):

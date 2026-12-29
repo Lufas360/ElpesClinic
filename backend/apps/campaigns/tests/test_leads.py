@@ -2,13 +2,14 @@ import threading
 
 import pytest
 from django.core.cache import cache
-from django.db import connection
+from django.db import connection, transaction
 
 from apps.campaigns.api.views import LeadThrottle
 from apps.campaigns.models import Campaign, LeadSubmission
 from apps.campaigns.services import submit_lead
 from apps.contacts.models import ConsentRecord, Contact, DuplicateCandidate
 from apps.core.models import AuditEvent
+from apps.core.tests.races import finish, in_thread, is_blocked
 from apps.journey.models import ClinicService, StageHistory
 
 pytestmark = pytest.mark.django_db
@@ -206,3 +207,32 @@ def test_blank_optional_fields_from_a_plain_html_form_are_accepted(client):
     assert response.status_code == 201
     submission = LeadSubmission.objects.get()
     assert submission.utm_source is None and submission.campaign is None
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_service_retired_during_lead_intake_does_not_drop_the_lead():
+    service = ClinicService.objects.create(code="avaliacao", label="Consulta de avaliação")
+    with transaction.atomic():
+        ClinicService.objects.select_for_update().get(id=service.id)
+        thread, pid, outcome = in_thread(
+            lambda: submit_lead(
+                source="LANDING_PAGE",
+                idempotency_key="race-service-0001",
+                name="Joana Teste",
+                phone="+351910000009",
+                email=None,
+                service_code="avaliacao",
+                privacy_accepted=True,
+                marketing_opt_in=False,
+                policy_version="1.0",
+            )
+        )
+        assert is_blocked(pid)
+        ClinicService.objects.filter(id=service.id).update(is_active=False)
+
+    finish(thread)
+    result = outcome[0]
+    assert result.created is True
+    submission = LeadSubmission.objects.get(id=result.submission.id)
+    assert submission.submitted_service is None
+    assert submission.contact.journey_card.service_of_interest is None
