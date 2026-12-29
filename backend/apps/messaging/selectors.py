@@ -48,7 +48,9 @@ def get_inbox_conversation(*, conversation_id: UUID) -> Conversation:
 
 
 def _with_last_message(conversations: QuerySet[Conversation]) -> QuerySet[Conversation]:
-    last = Message.objects.filter(conversation=OuterRef("pk")).order_by("-sent_at", "-id")
+    last = Message.objects.filter(conversation=OuterRef("pk")).order_by(
+        "-sent_at", "-created_at", "-id"
+    )
     return (
         conversations.select_related(
             "assigned_to", "channel_identity__channel_account", "channel_identity__contact"
