@@ -58,3 +58,12 @@ def has_opted_out(*, contact_id: UUID, purpose: ConsentRecord.Purpose) -> bool:
 
 def get_duplicate(*, duplicate_id: UUID) -> DuplicateCandidate:
     return get_object_or_404(DuplicateCandidate, id=duplicate_id)
+
+
+def exportable_contacts() -> QuerySet[Contact]:
+    """Ordered contacts for ADMIN bulk export without loading citizen_card (RGPD §2, RNF-09)."""
+    return (
+        Contact.objects.select_related("journey_card", "campaign")
+        .defer("citizen_card")
+        .order_by("entered_at", "id")
+    )
