@@ -36,3 +36,21 @@ coexistence and channel acceptance remain deferred by the user.
 
 These corrections are covered by focused regression tests or matched visual review;
 they do not introduce a new design or account-connection workflow.
+
+## Review follow-up: deterministic same-time messages
+
+The TEE-53 handoff identifies two Messaging fixes to finish before downstream work.
+For messages sharing a provider timestamp, order by local creation time before
+the UUID fallback, newest first. Inbox previews and paginated history must select
+the same latest message; a true creation-time tie still uses the UUID consistently.
+This is a deterministic local receipt order, not proof of provider event ordering.
+
+Regression fixtures deliberately reverse UUID order and exercise separate history
+pages, the inbox preview and a true timestamp tie. The interrupted-dispatch test
+must verify each original message's state and error by ID, without assuming the
+order of an unordered SQL query. Its preservation assertions remain unchanged.
+
+Keep the published delivery commit intact: add a follow-up commit on the existing
+delivery branch, run G1 and two independent G3 reviews, and push without rewriting
+history. G2 is N/A for this backend/test-only delta; inherited UI evidence keeps
+its original scope. No migration, frontend design or other module change.

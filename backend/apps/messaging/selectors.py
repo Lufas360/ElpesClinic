@@ -64,10 +64,10 @@ def _with_last_message(conversations: QuerySet[Conversation]) -> QuerySet[Conver
 
 
 def conversation_messages(*, conversation_id: UUID) -> QuerySet[Message]:
-    """One conversation's messages, newest first so page 1 is the latest; 404 if unknown."""
+    """Newest provider time, then local creation and id; page 1 is latest, unknown is 404."""
     conversation = get_conversation(conversation_id=conversation_id)
     return conversation.messages.select_related("follow_up_source__task").order_by(
-        "-sent_at", "-id"
+        "-sent_at", "-created_at", "-id"
     )
 
 
