@@ -212,13 +212,43 @@ if ! check_edge_health "$PREVIOUS_SLOT"; then
   fi
   exit 1
 fi
-rm -f "$BACKUP_UPSTREAM" 2>/dev/null || true
-
 echo "▸ Handing off single active db_worker back to '$PREVIOUS_SLOT'"
-slot_compose "$ACTIVE_SLOT" "$ACTIVE_API_IMAGE" "$ACTIVE_WEB_IMAGE" \
-  --profile worker stop worker >/dev/null 2>&1 || true
-slot_compose "$PREVIOUS_SLOT" "$PREVIOUS_API_IMAGE" "$PREVIOUS_WEB_IMAGE" \
-  --profile worker up -d --force-recreate worker
+WORKER_HANDOFF_FAILED=0
+if ! slot_compose "$ACTIVE_SLOT" "$ACTIVE_API_IMAGE" "$ACTIVE_WEB_IMAGE" \
+  --profile worker stop --timeout 30 worker; then
+  WORKER_HANDOFF_FAILED=1
+fi
+if [[ "$WORKER_HANDOFF_FAILED" -eq 0 ]] \
+  && ! slot_compose "$PREVIOUS_SLOT" "$PREVIOUS_API_IMAGE" "$PREVIOUS_WEB_IMAGE" \
+    --profile worker up -d --wait --wait-timeout 60 --force-recreate worker; then
+  WORKER_HANDOFF_FAILED=1
+fi
+
+if [[ "$WORKER_HANDOFF_FAILED" -eq 1 ]]; then
+  echo "ERROR: Worker handoff to '$PREVIOUS_SLOT' failed; attempting to restore '$ACTIVE_SLOT'." >&2
+  PREVIOUS_WORKER_STOPPED=1
+  if ! slot_compose "$PREVIOUS_SLOT" "$PREVIOUS_API_IMAGE" "$PREVIOUS_WEB_IMAGE" \
+    --profile worker stop --timeout 30 worker; then
+    echo "ERROR: Could not confirm the rollback target worker stopped; refusing to start another worker." >&2
+    PREVIOUS_WORKER_STOPPED=0
+  fi
+
+  write_upstream_atomic "$ACTIVE_SLOT"
+  if ! infra_compose exec -T proxy nginx -t; then
+    echo "ERROR: Could not validate the active upstream during worker recovery." >&2
+  elif ! infra_compose exec -T proxy nginx -s reload; then
+    echo "ERROR: Could not reload the active upstream during worker recovery." >&2
+  elif ! check_edge_health "$ACTIVE_SLOT"; then
+    echo "ERROR: Active slot failed edge verification during worker recovery." >&2
+  elif [[ "$PREVIOUS_WORKER_STOPPED" -eq 1 ]] \
+    && ! slot_compose "$ACTIVE_SLOT" "$ACTIVE_API_IMAGE" "$ACTIVE_WEB_IMAGE" \
+      --profile worker up -d --wait --wait-timeout 60 worker; then
+    echo "ERROR: Could not restore the active slot's worker." >&2
+  fi
+  exit 1
+fi
+
+rm -f "$BACKUP_UPSTREAM" 2>/dev/null || true
 
 ROLLED_BACK_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 TMP_RELEASE="$(mktemp "$STATE_DIR/.release.env.XXXXXX")"

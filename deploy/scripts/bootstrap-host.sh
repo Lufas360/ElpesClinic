@@ -20,6 +20,11 @@ if ! docker compose version >/dev/null 2>&1; then
   exit 1
 fi
 
+if ! docker compose up --help 2>&1 | grep -q -- '--wait-timeout'; then
+  echo "ERROR: Docker Compose with 'up --wait-timeout' support (v2.17+) is required." >&2
+  exit 1
+fi
+
 if ! id "$DEPLOY_USER" >/dev/null 2>&1; then
   echo "ERROR: Deploy user '$DEPLOY_USER' does not exist." >&2
   exit 1

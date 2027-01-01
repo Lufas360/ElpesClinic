@@ -202,6 +202,14 @@ case "$*" in
     if [[ "\${FAIL_SLOT_UP:-0}" == "1" ]]; then exit 1; fi
     exit 0
     ;;
+  *"up -d --wait --wait-timeout 60 --force-recreate worker"*)
+    if [[ "\${FAIL_WORKER_UP:-}" == "\${ELPES_SLOT:-}" ]]; then exit 1; fi
+    exit 0
+    ;;
+  *"up -d --wait --wait-timeout 60 worker"*)
+    if [[ "\${FAIL_WORKER_UP:-}" == "\${ELPES_SLOT:-}" ]]; then exit 1; fi
+    exit 0
+    ;;
   *"exec -T -e HEALTH_HOST="*web*api/health*)
     if [[ "\${FAIL_SLOT_HEALTH:-0}" == "1" ]]; then exit 1; fi
     printf '  HTTP/1.1 200 OK\\n  Content-Type: application/json\\n{"status": "ok", "database": "ok"}\\n'
@@ -386,8 +394,8 @@ test('deploy-blue-green.sh executes blue -> green cutover with reload verificati
     assert.match(calls, /migrate --noinput/);
     assert.match(calls, /exec -T proxy nginx -t/);
     assert.match(calls, /exec -T proxy nginx -s reload/);
-    assert.match(calls, /-p elpes-staging-blue --profile worker stop worker/);
-    assert.match(calls, /-p elpes-staging-green --profile worker up -d --force-recreate worker/);
+    assert.match(calls, /-p elpes-staging-blue --profile worker stop --timeout 30 worker/);
+    assert.match(calls, /-p elpes-staging-green --profile worker up -d --wait --wait-timeout 60 --force-recreate worker/);
 
     // Explicit rollback switches back to blue, reloads nginx, and hands off worker.
     h.clearLog();
@@ -400,8 +408,8 @@ test('deploy-blue-green.sh executes blue -> green cutover with reload verificati
     assert.equal(rel3.PREVIOUS_SLOT, 'green');
     const rbCalls = h.readLog();
     assert.match(rbCalls, /exec -T proxy nginx -s reload/);
-    assert.match(rbCalls, /-p elpes-staging-green --profile worker stop worker/);
-    assert.match(rbCalls, /-p elpes-staging-blue --profile worker up -d --force-recreate worker/);
+    assert.match(rbCalls, /-p elpes-staging-green --profile worker stop --timeout 30 worker/);
+    assert.match(rbCalls, /-p elpes-staging-blue --profile worker up -d --wait --wait-timeout 60 --force-recreate worker/);
   } finally {
     h.cleanup();
   }
@@ -441,7 +449,7 @@ test('deploy-blue-green.sh stops failed slots, enforces SPA HTTP 200, guards ngi
     assert.match(readFileSync(join(h.stateDir, 'loaded-upstream.conf'), 'utf8'), /web-blue:8080/);
     assert.match(h.readLog(), /-p elpes-staging-green stop api web/);
     assert.doesNotMatch(h.readLog(), /nginx -s reload/);
-    assert.doesNotMatch(h.readLog(), /-p elpes-staging-blue --profile worker stop worker/);
+    assert.doesNotMatch(h.readLog(), /-p elpes-staging-blue --profile worker stop --timeout 30 worker/);
 
     // 2. Unhealthy inactive slot /api/health aborts, stops green, leaves blue & worker untouched.
     h.clearLog();
@@ -451,7 +459,7 @@ test('deploy-blue-green.sh stops failed slots, enforces SPA HTTP 200, guards ngi
     assert.match(readFileSync(join(h.stateDir, 'loaded-upstream.conf'), 'utf8'), /web-blue:8080/);
     assert.match(h.readLog(), /-p elpes-staging-green stop api web/);
     assert.doesNotMatch(h.readLog(), /nginx -s reload/);
-    assert.doesNotMatch(h.readLog(), /-p elpes-staging-blue --profile worker stop worker/);
+    assert.doesNotMatch(h.readLog(), /-p elpes-staging-blue --profile worker stop --timeout 30 worker/);
 
     // 3. Broken SPA (500 or 404 WITH X-Elpes-Slot: green) must fail readiness and never cut over.
     for (const flag of [{ FAIL_SLOT_SPA_500: '1' }, { FAIL_SLOT_SPA_STATUS_ONLY: '1' }]) {
@@ -472,7 +480,7 @@ test('deploy-blue-green.sh stops failed slots, enforces SPA HTTP 200, guards ngi
     assert.match(readFileSync(join(h.stateDir, 'loaded-upstream.conf'), 'utf8'), /web-blue:8080/);
     assert.match(h.readLog(), /-p elpes-staging-green stop api web/);
     assert.doesNotMatch(h.readLog(), /nginx -s reload/);
-    assert.doesNotMatch(h.readLog(), /-p elpes-staging-blue --profile worker stop worker/);
+    assert.doesNotMatch(h.readLog(), /-p elpes-staging-blue --profile worker stop --timeout 30 worker/);
 
     // 5. Post-cutover edge failure (/api/health 502 OR SPA / 500) restores AND reloads blue, stops green, preserves worker-blue.
     for (const flag of [{ FAIL_EDGE_HEALTH: '1' }, { FAIL_EDGE_SPA: '1' }]) {
@@ -483,8 +491,17 @@ test('deploy-blue-green.sh stops failed slots, enforces SPA HTTP 200, guards ngi
       assert.match(readFileSync(join(h.stateDir, 'loaded-upstream.conf'), 'utf8'), /web-blue:8080/);
       assert.equal(parseEnvFile(readFileSync(join(h.stateDir, 'release.env'), 'utf8')).ACTIVE_SLOT, 'blue');
       assert.match(h.readLog(), /-p elpes-staging-green stop api web/);
-      assert.doesNotMatch(h.readLog(), /-p elpes-staging-blue --profile worker stop worker/);
+      assert.doesNotMatch(h.readLog(), /-p elpes-staging-blue --profile worker stop --timeout 30 worker/);
     }
+
+    h.clearLog();
+    const badWorker = h.run('deploy-blue-green.sh', deployArgs, { FAIL_WORKER_UP: 'green' });
+    assert.notEqual(badWorker.status, 0);
+    assert.match(readFileSync(join(h.stateDir, 'upstreams/active.conf'), 'utf8'), /web-blue:8080/);
+    assert.match(readFileSync(join(h.stateDir, 'loaded-upstream.conf'), 'utf8'), /web-blue:8080/);
+    assert.equal(parseEnvFile(readFileSync(join(h.stateDir, 'release.env'), 'utf8')).ACTIVE_SLOT, 'blue');
+    assert.match(h.readLog(), /-p elpes-staging-green --profile worker stop --timeout 30 worker/);
+    assert.match(h.readLog(), /-p elpes-staging-blue --profile worker up -d --wait --wait-timeout 60 worker/);
   } finally {
     h.cleanup();
   }
@@ -524,7 +541,7 @@ test('rollback.sh fails closed on unhealthy previous slot, nginx -t error, and e
     assert.match(readFileSync(join(h.stateDir, 'loaded-upstream.conf'), 'utf8'), /web-green:8080/);
     assert.equal(parseEnvFile(readFileSync(join(h.stateDir, 'release.env'), 'utf8')).ACTIVE_SLOT, 'green');
     assert.doesNotMatch(h.readLog(), /nginx -s reload/);
-    assert.doesNotMatch(h.readLog(), /-p elpes-staging-green --profile worker stop worker/);
+    assert.doesNotMatch(h.readLog(), /-p elpes-staging-green --profile worker stop/);
 
     // 2. Failed nginx -t during rollback restores active.conf to green without reloading.
     h.clearLog();
@@ -533,7 +550,7 @@ test('rollback.sh fails closed on unhealthy previous slot, nginx -t error, and e
     assert.match(readFileSync(join(h.stateDir, 'loaded-upstream.conf'), 'utf8'), /web-green:8080/);
     assert.equal(parseEnvFile(readFileSync(join(h.stateDir, 'release.env'), 'utf8')).ACTIVE_SLOT, 'green');
     assert.doesNotMatch(h.readLog(), /nginx -s reload/);
-    assert.doesNotMatch(h.readLog(), /-p elpes-staging-green --profile worker stop worker/);
+    assert.doesNotMatch(h.readLog(), /-p elpes-staging-green --profile worker stop/);
 
     // 3. Edge health failure after rollback reload restores AND reloads green, preserving release.env and worker-green.
     h.clearLog();
@@ -541,7 +558,16 @@ test('rollback.sh fails closed on unhealthy previous slot, nginx -t error, and e
     assert.match(readFileSync(join(h.stateDir, 'upstreams/active.conf'), 'utf8'), /web-green:8080/);
     assert.match(readFileSync(join(h.stateDir, 'loaded-upstream.conf'), 'utf8'), /web-green:8080/);
     assert.equal(parseEnvFile(readFileSync(join(h.stateDir, 'release.env'), 'utf8')).ACTIVE_SLOT, 'green');
-    assert.doesNotMatch(h.readLog(), /-p elpes-staging-green --profile worker stop worker/);
+    assert.doesNotMatch(h.readLog(), /-p elpes-staging-green --profile worker stop --timeout 30 worker/);
+
+    h.clearLog();
+    const badWorker = h.run('rollback.sh', rbArgs, { FAIL_WORKER_UP: 'blue' });
+    assert.notEqual(badWorker.status, 0);
+    assert.match(readFileSync(join(h.stateDir, 'upstreams/active.conf'), 'utf8'), /web-green:8080/);
+    assert.match(readFileSync(join(h.stateDir, 'loaded-upstream.conf'), 'utf8'), /web-green:8080/);
+    assert.equal(parseEnvFile(readFileSync(join(h.stateDir, 'release.env'), 'utf8')).ACTIVE_SLOT, 'green');
+    assert.match(h.readLog(), /-p elpes-staging-blue --profile worker stop --timeout 30 worker/);
+    assert.match(h.readLog(), /-p elpes-staging-green --profile worker up -d --wait --wait-timeout 60 worker/);
   } finally {
     h.cleanup();
   }

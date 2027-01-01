@@ -26,7 +26,7 @@ flowchart LR
 
 Existing shared website hosting (e.g., WordPress/cPanel) is **not** automatically sufficient. An approved staging VM must provide:
 
-1. Linux VM (Ubuntu 24.04 LTS or Debian 12) with Docker Engine + Docker Compose v2 and SSH key-only login (no password auth, dedicated non-root deploy user in `docker` group).
+1. Linux VM (Ubuntu 24.04 LTS or Debian 12) with Docker Engine + Docker Compose v2.17 or later and SSH key-only login (no password auth, dedicated non-root deploy user in `docker` group).
 2. Dedicated DNS subdomain (e.g., `staging.<clinic-domain>`) pointing to the VM's public IP with ports `80` and `443` reachable for Let's Encrypt TLS and Meta/Google HTTPS callbacks.
 3. Persistent volume storage for PostgreSQL 17 and off-host snapshot/backup support (`RNF-06`).
 4. EU data residency (RGPD compliance).

@@ -272,14 +272,47 @@ if ! check_edge_health "$TARGET_SLOT"; then
   exit 1
 fi
 
-rm -f "$BACKUP_UPSTREAM" 2>/dev/null || true
-
 echo "▸ Handing off single active db_worker to '$TARGET_SLOT'"
+WORKER_HANDOFF_FAILED=0
 if [[ -n "$PREVIOUS_SLOT" ]]; then
   slot_compose "$PREVIOUS_SLOT" "${ACTIVE_API_IMAGE:-$API_IMAGE}" "${ACTIVE_WEB_IMAGE:-$WEB_IMAGE}" \
-    --profile worker stop worker >/dev/null 2>&1 || true
+    --profile worker stop --timeout 30 worker || WORKER_HANDOFF_FAILED=1
 fi
-slot_compose "$TARGET_SLOT" "$API_IMAGE" "$WEB_IMAGE" --profile worker up -d --force-recreate worker
+if [[ "$WORKER_HANDOFF_FAILED" -eq 0 ]] \
+  && ! slot_compose "$TARGET_SLOT" "$API_IMAGE" "$WEB_IMAGE" \
+    --profile worker up -d --wait --wait-timeout 60 --force-recreate worker; then
+  WORKER_HANDOFF_FAILED=1
+fi
+
+if [[ "$WORKER_HANDOFF_FAILED" -eq 1 ]]; then
+  echo "ERROR: Worker handoff to '$TARGET_SLOT' failed; attempting to restore the previous slot." >&2
+  TARGET_WORKER_STOPPED=1
+  if ! slot_compose "$TARGET_SLOT" "$API_IMAGE" "$WEB_IMAGE" \
+    --profile worker stop --timeout 30 worker; then
+    echo "ERROR: Could not confirm the target worker stopped; refusing to start another worker." >&2
+    TARGET_WORKER_STOPPED=0
+  fi
+
+  if [[ -n "$PREVIOUS_SLOT" ]]; then
+    write_upstream_atomic "$PREVIOUS_SLOT"
+    if ! infra_compose exec -T proxy nginx -t; then
+      echo "ERROR: Could not validate the previous upstream during worker recovery." >&2
+    elif ! infra_compose exec -T proxy nginx -s reload; then
+      echo "ERROR: Could not reload the previous upstream during worker recovery." >&2
+    elif ! check_edge_health "$PREVIOUS_SLOT"; then
+      echo "ERROR: Previous slot failed edge verification during worker recovery." >&2
+    elif [[ "$TARGET_WORKER_STOPPED" -eq 1 ]] \
+      && ! slot_compose "$PREVIOUS_SLOT" "${ACTIVE_API_IMAGE:-$API_IMAGE}" "${ACTIVE_WEB_IMAGE:-$WEB_IMAGE}" \
+        --profile worker up -d --wait --wait-timeout 60 worker; then
+      echo "ERROR: Could not restore the previous slot's worker." >&2
+    fi
+  else
+    echo "ERROR: No previous slot exists; the target web/API remain active without a verified worker." >&2
+  fi
+  exit 1
+fi
+
+rm -f "$BACKUP_UPSTREAM" 2>/dev/null || true
 
 DEPLOYED_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 TMP_RELEASE="$(mktemp "$STATE_DIR/.release.env.XXXXXX")"
