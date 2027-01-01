@@ -1,0 +1,97 @@
+# Edge Nginx reverse proxy for staging (rgpd-tecnico.md §1.1, §4.1, TEE-36).
+# - Rejects unmatched Host headers on ports 80 and 443 (prevents Host-header open redirects).
+# - Redirects all HTTP to canonical HTTPS ${ELPES_SERVER_NAME} (except Let's Encrypt ACME HTTP-01 challenge).
+# - Enforces TLS 1.3 only with GCM/Poly1305 ciphers and 2-year HSTS preload.
+# - Sets X-Forwarded-For to $remote_addr (1 trusted hop, prevents client spoofing).
+# - Omits query strings ($uri only) from access logs so PII and OAuth/webhook tokens are never logged.
+# - Routes atomically to blue or green via /etc/nginx/upstreams/active.conf.
+
+log_format elpes_edge_rgpd '$remote_addr [$time_iso8601] '
+                           '"$request_method $uri $server_protocol" '
+                           '$status $body_bytes_sent ${request_time}s upstream=$elpes_upstream';
+
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+
+    server_tokens off;
+    set $elpes_upstream "-";
+    access_log /dev/stdout elpes_edge_rgpd;
+    error_log /dev/stderr warn;
+
+    return 444;
+}
+
+server {
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    server_name _;
+
+    server_tokens off;
+    ssl_reject_handshake on;
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${ELPES_SERVER_NAME};
+
+    server_tokens off;
+    set $elpes_upstream "-";
+    access_log /dev/stdout elpes_edge_rgpd;
+    error_log /dev/stderr warn;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+        default_type text/plain;
+    }
+
+    location / {
+        return 301 https://${ELPES_SERVER_NAME}$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name ${ELPES_SERVER_NAME};
+
+    server_tokens off;
+    client_max_body_size 2m;
+    set $elpes_upstream "-";
+
+    # TLS 1.3 only + AEAD ciphers (rgpd-tecnico.md §1.1).
+    ssl_certificate /etc/letsencrypt/live/${ELPES_SERVER_NAME}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${ELPES_SERVER_NAME}/privkey.pem;
+    ssl_protocols TLSv1.3;
+    ssl_conf_command Ciphersuites TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256;
+    ssl_prefer_server_ciphers off;
+    ssl_session_timeout 10m;
+    ssl_session_cache shared:TLS:10m;
+    ssl_session_tickets off;
+
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    access_log /dev/stdout elpes_edge_rgpd;
+    error_log /dev/stderr warn;
+
+    # Docker embedded DNS: re-resolve blue/green service IPs automatically without stale cache.
+    resolver 127.0.0.11 valid=5s ipv6=off;
+
+    location / {
+        include /etc/nginx/upstreams/active.conf;
+        proxy_pass $elpes_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 60s;
+        proxy_connect_timeout 5s;
+    }
+}
